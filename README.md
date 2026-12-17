@@ -1,5 +1,7 @@
 # nemo
 
+[![CI](https://github.com/bbotella/NemoTerminal/actions/workflows/ci.yml/badge.svg)](https://github.com/bbotella/NemoTerminal/actions/workflows/ci.yml)
+
 nemo is an open-source terminal multiplexer: a server that keeps your shells, programs and their
 scrollback alive, and a CLI to create, arrange, script and inspect them. It speaks the same control
 protocol as [Rex](https://www.superlogical.com/rex/docs/what-is-rex) and accepts its CLI commands,
@@ -153,6 +155,9 @@ including the clean-room rules for working from Rex's public behaviour.
 make check          # gofmt, go mod tidy, vet, spec tracing, race tests, fuzzing, conformance
 make ghostty-test   # the same tests with the libghostty-vt engine (needs make ghostty)
 ```
+
+CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux and
+macOS for every push and pull request.
 
 The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
 the real Rex, each in an isolated server with its own home and socket; it never touches a server you are

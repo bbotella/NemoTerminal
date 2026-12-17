@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # make check on both platforms: the pure-Go build with the cvt engine.
+  # The reference Rex is not installed here, so conformance runs against
+  # nemo only (the rex modes skip).
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            third_party/cvt/go.sum
+      - name: make check
+        run: make check FUZZTIME=10s
+      - name: build without cgo
+        run: CGO_ENABLED=0 go build ./...
+
+  # The libghostty-vt engine (spec/architecture/libghostty-vt.md): build the
+  # pinned library, then run its tests and conformance with the ghostty tag.
+  ghostty:
+    name: ghostty (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      NEMO_GHOSTTY_CACHE: ${{ github.workspace }}/../ghostty-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: cache libghostty-vt
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NEMO_GHOSTTY_CACHE }}
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ghostty/build-libghostty-vt.sh') }}
+      - name: build libghostty-vt
+        run: make ghostty
+      - name: make ghostty-test
+        run: make ghostty-test
