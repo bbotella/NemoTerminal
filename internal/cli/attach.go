@@ -81,6 +81,12 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
 	defer signal.Stop(winch)
+	// A hang-up (Ghostty closing the tab or surface) or a termination
+	// request ends the attach cleanly, so the server sees the client leave
+	// rather than lose its connection (ATTACH-HUP-001).
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP, syscall.SIGTERM)
+	defer signal.Stop(hup)
 
 	errc := make(chan error, 3)
 	// Input: keystrokes go to the program until the detach key. With key
@@ -135,6 +141,8 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 		select {
 		case <-winch:
 			resize()
+		case <-hup:
+			return nil
 		case code := <-exit:
 			// Leave the cursor on a fresh line in the user's terminal.
 			io.WriteString(out, "\x1b[0m\r\n")

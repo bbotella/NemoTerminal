@@ -30,6 +30,13 @@ When the program exits, the server sends EXIT; attach restores the terminal and 
 program's status (0, or N with `Error: exit status N`). A block that stays open after its program ends
 (`--keep-open`) sends EXIT too.
 
+### ATTACH-HUP-001: Hang-up
+Verification: unit
+Source: live check on Ghostty 1.4 (014 T4). When `nemo attach` gets SIGHUP (its terminal, for example a
+Ghostty tab or split, was closed) or SIGTERM, it MUST end its connection to the server cleanly, so that
+the server sees the client leave at once instead of keeping it as a lost client (SRV-CLIENT-004). The
+block keeps running.
+
 ### ATTACH-KEYS-001: Key routing
 Verification: unit
 Source: nemo-choice (attach plays the part of a Rex app client)

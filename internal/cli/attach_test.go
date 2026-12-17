@@ -274,7 +274,7 @@ func TestAttachHelperProcess(t *testing.T) {
 	os.Exit(Main(args))
 }
 
-// covers: ATTACH-DETACH-001, ARCH-ATTACH-001
+// covers: ATTACH-DETACH-001, ARCH-ATTACH-001, ATTACH-HUP-001
 func TestAttachSIGHUP(t *testing.T) {
 	g, c := ghosttyServer(t)
 	sid, bid := attachSession(t, c, "echo READY-HUP; exec cat", "READY-HUP")
@@ -317,5 +317,19 @@ func TestAttachSIGHUP(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if !blockRunning(t, c, sid, bid) {
 		t.Fatal("SIGHUP to attach ended the block")
+	}
+	// It left cleanly: the server does not keep it as a lost client.
+	var cl struct {
+		Clients []struct {
+			State string `json:"connection_state"`
+		} `json:"clients"`
+	}
+	if err := c.Call(context.Background(), "client.list", map[string]any{}, &cl); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range cl.Clients {
+		if x.State == "lost" {
+			t.Fatal("the attach that got SIGHUP is kept as a lost client")
+		}
 	}
 }
