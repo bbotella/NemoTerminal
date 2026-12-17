@@ -255,7 +255,9 @@ func Verify(payload []byte, token string, now time.Time) (Report, Outcome) {
 			vals[k] = v
 		}
 	}
-	if seen["pid"] == 1 && isPosInt(vals["pid"]) {
+	// A repeated pid still names an owner: the first occurrence, as the
+	// reference does (OSC7577-VALIDATE-001).
+	if seen["pid"] >= 1 && isPosInt(vals["pid"]) {
 		if n, err := strconv.ParseInt(vals["pid"], 10, 64); err == nil && n <= MaxPID {
 			r.Pid = int(n)
 		}

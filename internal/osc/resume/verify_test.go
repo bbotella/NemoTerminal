@@ -132,7 +132,11 @@ func TestVerifyOutcomes(t *testing.T) {
 		// covers: OSC7577-VALIDATE-001
 		{"pid too large", signed("pid=2147483648:time=" + T + ":clear=1"), docToken, docNow, Rejected, 0},
 		// covers: OSC7577-VALIDATE-001
-		{"pid repeated", signed("pid=1:pid=1:time=" + T + ":clear=1"), docToken, docNow, Rejected, 0},
+		{"pid repeated", signed("pid=1:pid=1:time=" + T + ":clear=1"), docToken, docNow, Rejected, 1},
+		// covers: OSC7577-VALIDATE-001
+		{"pid repeated, first is owner", signed("pid=7:pid=1:time=" + T + ":clear=1"), docToken, docNow, Rejected, 7},
+		// covers: OSC7577-VALIDATE-001
+		{"pid repeated, unusable first", signed("pid=x7:pid=1:time=" + T + ":clear=1"), docToken, docNow, Rejected, 0},
 		// covers: OSC7577-VALIDATE-002
 		{"argv and clear", signed("pid=74877:time=" + T + ":argv=bnZpbQ==:clear=1"), docToken, docNow, Rejected, 74877},
 		// covers: OSC7577-VALIDATE-002

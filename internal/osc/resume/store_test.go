@@ -75,7 +75,14 @@ func TestStore(t *testing.T) {
 		// covers: OSC7577-RECORD-002, OSC7577-VALIDATE-006
 		{"need rejection removes", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=1:time=" + T + vim + ":need=later", 0, Rejected}}, map[int]string{}},
 		// covers: OSC7577-RECORD-002, OSC7577-VALIDATE-001
-		{"reject without owner keeps", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=1:pid=1:time=" + T + vim, 0, Rejected}, {"pid=99999999999:time=" + T + vim, 0, Rejected}}, map[int]string{1: "vim"}},
+		{"reject without owner keeps", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=x1:pid=1:time=" + T + vim, 0, Rejected}, {"pid=99999999999:time=" + T + vim, 0, Rejected}}, map[int]string{1: "vim"}},
+		// Observed on the reference: the first pid of a repeated pid is the owner.
+		// covers: OSC7577-VALIDATE-001
+		{"repeated pid removes first", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=2:time=" + T + emacs, 0, Accepted}, {"pid=1:pid=2:time=" + T + vim, 0, Rejected}}, map[int]string{2: "emacs"}},
+		// covers: OSC7577-VALIDATE-001
+		{"repeated pid removes first, reversed", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=2:time=" + T + emacs, 0, Accepted}, {"pid=2:pid=1:time=" + T + vim, 0, Rejected}}, map[int]string{1: "vim"}},
+		// covers: OSC7577-VALIDATE-001
+		{"repeated pid unusable first keeps", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=x1:pid=1:time=" + T + vim, 0, Rejected}}, map[int]string{1: "vim"}},
 		// covers: OSC7577-RECORD-006, OSC7577-RECORD-002
 		{"policy limit removes", []step{{"pid=1:time=" + T + vim, 0, Accepted}, {"pid=1:time=" + T + ":argv=" + strings.Repeat(b64("vim")+",", MaxArgv) + "eA", 0, Rejected}}, map[int]string{}},
 		// covers: OSC7577-TIME-002
