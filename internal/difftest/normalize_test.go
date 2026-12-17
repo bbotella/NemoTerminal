@@ -33,3 +33,11 @@ func TestNormalizeTable(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestNormalizeLetterOnlyShortID(t *testing.T) {
+	got := New().Normalize("LABEL  ID\nwork   ccabeb\nfacade  facade\n\nwe added a decade\n")
+	want := "LABEL  ID\nwork   ######\nfacade  facade\n\nwe added a decade\n"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

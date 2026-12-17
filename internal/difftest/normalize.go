@@ -88,5 +88,34 @@ func (n *Normalizer) Normalize(s string) string {
 		}
 		return h
 	})
+	s = maskIDColumn(s)
 	return s
 }
+
+// maskIDColumn masks the values under an "ID" table header. An ID tail can
+// be letters only ("ccabeb"), which the digit rule above leaves alone so
+// that words survive; in the ID column it is still an ID.
+func maskIDColumn(s string) string {
+	lines := strings.Split(s, "\n")
+	col := -1
+	for i, l := range lines {
+		if l == "" {
+			col = -1
+			continue
+		}
+		if j := idHeader.FindStringIndex(l); j != nil {
+			col = j[0]
+			if l[j[0]] == ' ' {
+				col++
+			}
+			continue
+		}
+		if col >= 0 && col+6 <= len(l) && reShortID.MatchString(l[col:col+6]) &&
+			(col+6 == len(l) || l[col+6] == ' ') && (col == 0 || l[col-1] == ' ') {
+			lines[i] = l[:col] + "######" + l[col+6:]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+var idHeader = regexp.MustCompile(`(^| )ID( |$)`)
