@@ -9,6 +9,8 @@ package cvt
 //     character does not fit there). The state moves with the line and is
 //     cleared when the line is erased to its end or replaced.
 //   - Resizing the main screen reflows it with its scrollback (reflow below).
+//     Growing it taller brings rows back from the scrollback only when the
+//     cursor is on the bottom row; otherwise blank rows are added below.
 //     The reflow lays lines out from the newest back and stops once the
 //     screen and a full scrollback are filled, so that a resize costs about
 //     what it keeps, however long the scrollback and however narrow the new
@@ -148,7 +150,8 @@ func rowText(line uv.Line, wrap Wrap, width int) uv.Line {
 // reflow resizes the screen to width×height and lays its lines and the
 // scrollback's out again at the new width: rows joined by soft wraps form one
 // line of text, which is wrapped anew. The cursor stays on the same
-// character. Growing taller brings lines back from the scrollback;
+// character. Growing taller brings lines back from the scrollback when the
+// cursor is on the bottom row, and adds blank rows below otherwise;
 // shrinking, or rows added by narrower wrapping, first drop blank lines
 // below the cursor and then move lines from the top into the scrollback.
 // phantom is the pending-wrap state of the cursor; the new one is returned.
@@ -178,9 +181,21 @@ func (s *Screen) reflow(width, height int, phantom bool) bool {
 	if keep {
 		l.sb, l.first = sb, sb.Len()
 	}
-	l.screen = make([]uv.Line, oldH)
+	l.screen = make([]uv.Line, oldH, max(oldH, height))
 	for y := range l.screen {
 		l.screen[y] = s.buf.Lines[y][:min(max(s.used[y], 0), oldW)]
+	}
+	// Growing taller brings rows back from the scrollback only when the
+	// cursor is on the bottom row. Elsewhere the screen gains blank rows at
+	// the bottom, and the cursor keeps its row, before the width is laid
+	// out again (as the reference does; spec/behavior/resize-height.txtar).
+	if height > oldH && s.cur.Y < oldH-1 {
+		l.wraps = append(make([]Wrap, 0, height), s.wrap[:oldH]...)
+		for range height - oldH {
+			l.screen = append(l.screen, nil)
+			l.wraps = append(l.wraps, NoWrap)
+		}
+		oldH = height
 	}
 	n := l.first + oldH
 	curRow, curCol := l.first+s.cur.Y, s.cur.X

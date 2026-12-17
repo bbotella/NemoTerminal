@@ -135,11 +135,11 @@ switch to the tag (step 6 below); until then they hold for the libghostty-vt eng
    NUL byte before its terminator. That is a libghostty-vt 1.1.0 formatter bug, seen with the
    library's own API too; to be reported upstream. Also, the charsets extra does not re-designate G1 when
    it is the default.
-3. **Engine: growing the height does not pull rows back from the scrollback in one case**
-   (`TestReflowHeightUsesScrollback`), when the cursor was moved to the top before the resize.
-   TERM-RESIZE-003 was observed on the reference, which also uses libghostty-vt, so the next step is to
-   repeat the case against the reference: the library may have changed since the reference's version, or
-   the test may encode cvt's behaviour.
+3. **Closed: growing the height** (`TestReflowHeightUsesScrollback`). The reference agrees with
+   libghostty-vt (`spec/behavior/resize-height.txtar`, recorded against Rex 1.0.1): growing the height
+   brings rows back from the scrollback only when the cursor is on the bottom row; with the cursor
+   higher up, blank rows are added at the bottom and the cursor keeps its row. cvt always pulled rows
+   back, so cvt's reflow was changed to match, and TERM-RESIZE-003 and the test now say so.
 4. Fixed during the spike (adapter gaps, now closed): OSC 7501 never reached its handler, because the
    library parses 7501 itself; grapheme clustering was off by default; Format built the whole output
    before checking its limit; the vt format dropped trailing blank rows. A reference golden pointed to the

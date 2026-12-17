@@ -49,6 +49,13 @@ func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 	for y := 0; y < oldH; y++ {
 		rows = append(rows, refRow{s.buf.Lines[y][:min(max(s.used[y], 0), oldW)], s.wrap[y]})
 	}
+	// Growing taller with the cursor above the bottom row adds blank rows.
+	if height > oldH && s.cur.Y < oldH-1 {
+		for range height - oldH {
+			rows = append(rows, refRow{nil, NoWrap})
+		}
+		oldH = height
+	}
 	curRow, curCol := first+s.cur.Y, s.cur.X
 	out := rows
 	if width != oldW {

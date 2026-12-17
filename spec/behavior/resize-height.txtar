@@ -1,0 +1,67 @@
+# covers: TERM-RESIZE-003
+# Changing the height. Shrinking drops the blank rows below the cursor, then
+# moves rows from the top into the scrollback, and a cursor that was there
+# stays on the top row. Growing brings rows back from the scrollback only
+# when the cursor is on the bottom row; with the cursor higher up, blank
+# rows are added at the bottom and the cursor keeps its row.
+
+cli new work
+cli run -s work --label h --keep-open -- sh $WORK/height.sh
+sleep 1s
+cli block call -s work -b h resize '{"columns":80,"rows":24}'
+cli block call -s work -b h write '{"data":"\n"}'
+sleep 1s
+cli capture -s work -b h
+golden start
+cli block call -s work -b h resize '{"columns":80,"rows":10}'
+cli block call -s work -b h write '{"data":"\n"}'
+sleep 1s
+cli capture -s work -b h
+golden shrunk
+cli block call -s work -b h resize '{"columns":80,"rows":15}'
+cli block call -s work -b h write '{"data":"\n"}'
+sleep 1s
+cli capture -s work -b h
+golden grown
+cli block call -s work -b h format '{"format":"vt","extra_cursor":true}'
+golden grown-vt
+
+# With the cursor on the bottom row, growing brings rows back from the
+# scrollback, as many as it holds, and then adds blank rows.
+cli run -s work --label b --keep-open -- sh $WORK/bottom.sh
+sleep 1s
+cli block call -s work -b b resize '{"columns":80,"rows":24}'
+cli block call -s work -b b write '{"data":"\n"}'
+sleep 1s
+cli block call -s work -b b resize '{"columns":80,"rows":10}'
+cli block call -s work -b b resize '{"columns":80,"rows":15}'
+cli block call -s work -b b write '{"data":"\n"}'
+sleep 1s
+cli block call -s work -b b format '{"format":"vt","extra_cursor":true}'
+golden bottom-grown
+cli block call -s work -b b resize '{"columns":80,"rows":40}'
+cli block call -s work -b b write '{"data":"\n"}'
+sleep 1s
+cli block call -s work -b b format '{"format":"vt","extra_cursor":true}'
+golden bottom-all
+
+-- bottom.sh --
+stty -echo
+read x
+i=1; while [ $i -le 30 ]; do printf 'B%02d\n' $i; i=$((i+1)); done
+printf 'END'
+read x
+printf 'X'
+read x
+printf 'Y'
+exec sleep 600
+-- height.sh --
+stty -echo
+read x
+i=1; while [ $i -le 20 ]; do printf 'L%02d\n' $i; i=$((i+1)); done
+printf '\033[5;1H'
+read x
+printf '\033[1;1HTOP'
+read x
+printf '\033[1;1HUP'
+exec sleep 600

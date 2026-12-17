@@ -395,7 +395,9 @@ A change of width reflows the main screen and its scrollback (observed): rows jo
 line, which is wrapped again at the new width, so `capture` and `capture --unwrap` show the text laid out
 for the new size and no text is cut. The cursor stays on the same character. When reflowing adds rows, or
 the height shrinks, blank rows below the cursor are dropped first and then rows from the top move into the
-scrollback; when the height grows, rows come back from the scrollback. The alternate screen is not
+scrollback. When the height grows with the cursor on the bottom row, rows come back from the scrollback,
+as many as it holds, and blank rows make up the rest; with the cursor on any other row, blank rows are added
+at the bottom and the cursor keeps its row (observed, `resize-height`). The alternate screen is not
 reflowed: it is cut or padded and its soft wraps are dropped when the width changes.
 
 ### TERM-RESIZE-004: Reflow cost

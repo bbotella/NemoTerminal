@@ -172,7 +172,6 @@ func TestReflowKeepsPendingWrap(t *testing.T) {
 
 // covers: TERM-RESIZE-003
 func TestReflowHeightUsesScrollback(t *testing.T) {
-	knownGap(t, 3, "growing the height does not pull rows back when the cursor is at the top")
 	term := New(Options{Cols: 80, Rows: 24})
 	defer term.Close()
 	for i := 1; i <= 20; i++ {
@@ -187,12 +186,29 @@ func TestReflowHeightUsesScrollback(t *testing.T) {
 	if len(got) != 20 || got[10] != "TOP" || got[19] != "L20" {
 		t.Fatalf("after shrinking: %q", got)
 	}
-	// Growing brings lines back from the scrollback.
+	// Growing with the cursor above the bottom row adds blank rows below
+	// and keeps the cursor's row, as the reference does
+	// (spec/behavior/resize-height.txtar).
 	term.Resize(80, 15)
 	term.Write([]byte("\x1b[1;1HUP"))
 	got = strings.Split(text(t, term, false), "\n")
-	if len(got) != 20 || got[5] != "UP6" {
-		t.Fatalf("after growing: %q", got)
+	if len(got) != 20 || got[10] != "UPP" || got[5] != "L06" {
+		t.Fatalf("after growing above the bottom: %q", got)
+	}
+	// With the cursor on the bottom row, growing brings lines back from the
+	// scrollback, as many as it holds, and then adds blank rows.
+	term.Write([]byte("\x1b[15;1HEND"))
+	term.Resize(80, 18)
+	term.Write([]byte("X\x1b[1;1HUP\x1b[18;5H"))
+	got = strings.Split(text(t, term, false), "\n")
+	if len(got) != 25 || got[7] != "UP8" || got[24] != "ENDX" {
+		t.Fatalf("after growing at the bottom: %q", got)
+	}
+	term.Resize(80, 40)
+	term.Write([]byte("Y\x1b[1;1HZ"))
+	got = strings.Split(text(t, term, false), "\n")
+	if len(got) != 25 || got[0] != "Z01" || got[24] != "ENDXY" {
+		t.Fatalf("after growing past the scrollback: %q", got)
 	}
 }
 
