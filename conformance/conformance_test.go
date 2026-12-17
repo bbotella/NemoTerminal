@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	nemoBin = filepath.Join(dir, "nemo")
-	build := exec.Command("go", "build", "-o", nemoBin, "../cmd/nemo")
+	build := exec.Command("go", append(append([]string{"build"}, nemoBuildFlags...), "-o", nemoBin, "../cmd/nemo")...)
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		panic("building nemo: " + err.Error())

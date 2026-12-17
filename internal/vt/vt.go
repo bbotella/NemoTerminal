@@ -93,8 +93,12 @@ type cvtTerm struct {
 	oscPalette map[int]color.Color // set by the program with OSC 4
 }
 
-// New returns a Terminal backed by charm.land/cvt.
-func New(o Options) Terminal {
+// New returns a Terminal backed by the engine compiled in (Engine):
+// charm.land/cvt by default, libghostty-vt with the ghostty build tag.
+func New(o Options) Terminal { return newEngine(o) }
+
+// newCVT returns a Terminal backed by charm.land/cvt.
+func newCVT(o Options) Terminal {
 	if o.Cols <= 0 {
 		o.Cols = 80
 	}

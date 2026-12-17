@@ -76,7 +76,7 @@ func (s *syncBuf) String() string {
 func TestScrollbackBounds(t *testing.T) {
 	term := New(Options{Cols: 80, Rows: 5})
 	defer term.Close()
-	sb := term.(*cvtTerm).e.Scrollback()
+	sb := asCVT(t, term).e.Scrollback()
 	if sb.MaxLines() != DefaultScrollbackLines || sb.MaxBytes() != MaxScrollbackBytes {
 		t.Fatalf("limits %d lines, %d bytes", sb.MaxLines(), sb.MaxBytes())
 	}
@@ -86,7 +86,7 @@ func TestScrollbackBounds(t *testing.T) {
 	term = New(Options{Cols: 80, Rows: 5, ScrollbackLines: 2000})
 	defer term.Close()
 	term.Write([]byte(strings.Repeat("0123456789abcdef", 32<<10)))
-	sb = term.(*cvtTerm).e.Scrollback()
+	sb = asCVT(t, term).e.Scrollback()
 	if sb.Len() != 2000 || sb.Bytes() > 2000*200 {
 		t.Fatalf("long line: %d rows in %d bytes", sb.Len(), sb.Bytes())
 	}
@@ -97,7 +97,7 @@ func TestScrollbackBounds(t *testing.T) {
 
 	// Past the byte limit, the oldest lines go even when fewer than the
 	// line limit are kept.
-	ct := term.(*cvtTerm)
+	ct := asCVT(t, term)
 	ct.mu.Lock()
 	ct.e.Scrollback().SetMaxBytes(64 << 10)
 	ct.mu.Unlock()
@@ -190,4 +190,15 @@ func TestSnapshotAltScreen(t *testing.T) {
 	if !strings.Contains(string(src.Snapshot()), "\x1b[?1049h") {
 		t.Fatal("snapshot does not enter the alternate screen")
 	}
+}
+
+// asCVT returns the cvt engine behind term, or skips a test that checks
+// cvt's own bookkeeping when another engine is built in (the ghostty tag).
+func asCVT(t testing.TB, term Terminal) *cvtTerm {
+	t.Helper()
+	ct, ok := term.(*cvtTerm)
+	if !ok {
+		t.Skipf("checks the cvt engine's internals; built with %s", Engine)
+	}
+	return ct
 }

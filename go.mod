@@ -10,6 +10,7 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/gopher-lua v1.1.2
+	go.mitchellh.com/libghostty v0.0.0-20261210190507-cb560b30038f
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 )

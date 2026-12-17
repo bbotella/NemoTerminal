@@ -13,7 +13,7 @@ import (
 // scrollback stays within lines.
 func checkState(t *testing.T, term Terminal, lines int) {
 	t.Helper()
-	ct := term.(*cvtTerm)
+	ct := asCVT(t, term)
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
 	if err := ct.e.CheckState(); err != nil {

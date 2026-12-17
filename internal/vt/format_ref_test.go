@@ -21,7 +21,7 @@ import (
 // every format and with every option.
 func sameAsReference(t *testing.T, term Terminal, extras Extra) {
 	t.Helper()
-	ct := term.(*cvtTerm)
+	ct := asCVT(t, term)
 	for _, f := range []string{FormatText, FormatHTML, FormatVT} {
 		for _, trim := range []bool{false, true} {
 			for _, unwrap := range []bool{false, true} {
