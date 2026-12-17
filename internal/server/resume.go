@@ -6,6 +6,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -245,22 +246,19 @@ func (t *termBlock) resumeRecords(full bool) []any {
 	st := t.rs()
 	st.mu.Lock()
 	recs := st.store.List()
+	// Newest report first (RESUME-SRV-003, observed).
+	sort.SliceStable(recs, func(i, j int) bool { return newer(recs[i].Time, recs[i].Pid, recs[j].Time, recs[j].Pid) })
 	metas := make([]*resumeMeta, len(recs))
 	for i, r := range recs {
 		metas[i] = st.meta[r.Pid]
 	}
 	st.mu.Unlock()
-	// One record per block is chosen: trusted before untrusted, then the
-	// owner closest to the block's first process.
-	better := func(a, b *resumeMeta) bool {
-		if a.decision.Trusted != b.decision.Trusted {
-			return a.decision.Trusted
-		}
-		return a.depth < b.depth
-	}
+	// One record per block is chosen: the owner closest to the block's
+	// first process, then the newest report; trust plays no part
+	// (RESUME-SRV-003, observed). Records are already newest first.
 	chosen := -1
 	for i, m := range metas {
-		if m != nil && (chosen < 0 || metas[chosen] == nil || better(m, metas[chosen])) {
+		if m != nil && (chosen < 0 || metas[chosen] == nil || m.depth < metas[chosen].depth) {
 			chosen = i
 		}
 	}
@@ -301,8 +299,8 @@ func recordJSON(pid int, m *resumeMeta, argv []string, cwd string, at int64, sou
 		r = append(r, kv{"cwd", cwd})
 	}
 	r = append(r, kv{"reported_at", time.Unix(at, 0).UTC().Format(time.RFC3339)})
-	if source == "" || d.Trusted {
-		r = append(r, kv{"chosen", chosen}) // untrusted detected records have none (observed)
+	if chosen {
+		r = append(r, kv{"chosen", true}) // records not chosen carry no field (observed)
 	}
 	if d.Trusted {
 		r = append(r, kv{"trusted", true})
@@ -413,11 +411,23 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 		return nil
 	}
 	home, _ := os.UserHomeDir()
-	var best *persist.ResumeRecord
-	var bestCmd []string
+	// Only the record that was chosen can resume: the closest owner, then
+	// the newest report. If the rules no longer trust it, nothing resumes,
+	// even when another record is trusted (RESUME-SRV-006, observed).
+	var pick *persist.ResumeRecord
 	for i := range saved {
 		r := &saved[i]
 		if r.InFlight {
+			continue
+		}
+		if pick == nil || r.Depth < pick.Depth || (r.Depth == pick.Depth && newer(r.Time, r.Pid, pick.Time, pick.Pid)) {
+			pick = r
+		}
+	}
+	var best *persist.ResumeRecord
+	var bestCmd []string
+	for _, r := range []*persist.ResumeRecord{pick} {
+		if r == nil {
 			continue
 		}
 		in := ResumeInput{Reported: r.Argv, Launch: r.Launch, ProgramPath: r.ProgramPath, Cwd: r.Cwd, Home: home, Wrapped: r.Wrapped}
@@ -434,9 +444,7 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 		if !d.Trusted || len(d.Command) == 0 {
 			continue
 		}
-		if best == nil || r.Depth < best.Depth {
-			best, bestCmd = r, d.Command
-		}
+		best, bestCmd = r, d.Command
 	}
 	if best == nil {
 		return nil
@@ -514,4 +522,13 @@ func shellLine(kind string, argv []string) string {
 		}
 	}
 	return strings.Join(q, " ")
+}
+
+// newer orders reports newest first; for the same second the later pid
+// wins, as it most likely reported last.
+func newer(at int64, pid int, bt int64, bpid int) bool {
+	if at != bt {
+		return at > bt
+	}
+	return pid > bpid
 }

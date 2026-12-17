@@ -123,8 +123,12 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	if cmd.Dir == "" {
 		cmd.Dir, _ = os.UserHomeDir()
 	}
-	if t.token, err = resume.NewToken(); err != nil {
-		return err
+	// Without restore nothing could be resumed, so panes get no token and
+	// every resume report is ignored (OSC7577-TOKEN-006, observed).
+	if s.cfg.Restore {
+		if t.token, err = resume.NewToken(); err != nil {
+			return err
+		}
 	}
 	cmd.Env = s.childEnv(b, sess, opts.Env, t.token)
 	t.vt = vt.New(vt.Options{
@@ -179,8 +183,10 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		"REX_BLOCK="+b.ID, "NEMO_BLOCK="+b.ID,
 		"REX_SESSION="+sess.ID, "NEMO_SESSION="+sess.ID,
 		"REX_SERVER="+ep, "NEMO_SERVER="+ep,
-		resume.EnvToken+"="+token,
 	)
+	if token != "" {
+		env = append(env, resume.EnvToken+"="+token)
+	}
 	return env
 }
 

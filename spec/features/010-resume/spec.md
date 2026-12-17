@@ -29,9 +29,12 @@ Verification: unit
 {pid, name}`, `program`, `program_path` (only for an absolute reported program), `cwd`, `reported_at`
 (RFC 3339 UTC, whole seconds), `chosen`, then for a trusted record `trusted: true` and `rule`,
 `source: "detected"` for detected programs, `untrusted_reason` for an untrusted record, and `command` (plus
-`reported_command` when it differs). `cwd` is the reported directory, else the reporting process's. Exactly
-one record per block is chosen: trusted before untrusted, then the owner closest to the block's first
-process. Untrusted records carry no `rule`, and untrusted detected records no `chosen` (observed).
+`reported_command` when it differs). `cwd` is the reported directory, else the reporting process's.
+Records are listed newest report first (observed). Exactly one record per block is chosen: the owner
+closest to the block's first process, then the newest report. Whether a record is trusted plays no part
+in the choice, so an untrusted report from the block's own shell is chosen over a trusted one from its
+child (observed). Only the chosen record has `chosen: true`; the others leave the field out, and so does
+an untrusted detected record (observed). Untrusted records carry no `rule`.
 
 ### RESUME-SRV-004: Through the shell
 Verification: unit
@@ -47,8 +50,9 @@ a record is listed with `source: "detected"` and saved when trusted.
 
 ### RESUME-SRV-006: Restart
 Verification: unit
-At restore, each block's saved records are judged again by the rules in force now. The chosen trusted
-one is resumed if the server does not run as root, the record's user is the server's, its directory
+At restore, only the record that would be chosen among a block's saved records (RESUME-SRV-003, records
+in flight left out) can resume, judged again by the rules in force now. When that record is not trusted,
+nothing resumes even if another record is (observed). The chosen record is resumed if the server does not run as root, the record's user is the server's, its directory
 still exists, and its program file resolves to an executable (an absolute path, the saved executable
 when the names agree, else a `PATH` lookup); otherwise the block only starts its shell in its saved
 directory. The in-flight mark is saved before the attempt (OSC7577-RESTORE-007), and the attempt consumes

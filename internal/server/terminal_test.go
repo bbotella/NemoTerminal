@@ -126,7 +126,7 @@ func TestChildEnvironment(t *testing.T) {
 	t.Setenv("REX_LEAK", "leaked")
 	t.Setenv("NEMO_LEAK", "leaked")
 	t.Setenv("TMUX", "/tmp/tmux-fake,1,0")
-	ts := startServer(t, nil)
+	ts := startServer(t, func(c *Config) { c.Restore = true })
 	c := dial(t, ts)
 	script := `printf 'T=%s\nRB=%s\nNB=%s\nRS=%s\nSV=%s\nTERM=%s\nCT=%s\nFOO=%s\nLEAK=%s%s%s\nPWD=%s\nEND\n' ` +
 		`"$OSC7577_TOKEN" "$REX_BLOCK" "$NEMO_BLOCK" "$REX_SESSION" "$REX_SERVER" "$TERM" "$COLORTERM" "$FOO" "$REX_LEAK" "$NEMO_LEAK" "$TMUX" "$(pwd -P)"`
@@ -235,3 +235,29 @@ func TestDefaultShellAndHome(t *testing.T) {
 }
 
 func syscallGetenv(k string) (string, bool) { return syscall.Getenv(k) }
+
+// covers: OSC7577-TOKEN-006
+func TestNoTokenWithoutRestore(t *testing.T) {
+	ts := startServer(t, nil) // restore off
+	c := dial(t, ts)
+	cr := c.createSession("tok", &layout{Block: &blockSpec{Options: map[string]any{
+		"command": []string{"/bin/sh", "-c", `printf 'T=[%s]\nEND\n' "${OSC7577_TOKEN-unset}"`},
+		"env":     map[string]string{"OSC7577_TOKEN": "inherited"},
+		"exit":    map[string]any{"on_completion": false},
+	}}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		text := c.capture(sid, bid)
+		if strings.Contains(text, "END") {
+			if !strings.Contains(text, "T=[unset]") {
+				t.Fatalf("pane environment has a token without restore: %q", text)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no output: %q", text)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

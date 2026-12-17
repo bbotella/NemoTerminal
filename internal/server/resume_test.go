@@ -341,3 +341,86 @@ func TestResumeRecordsHeldWhileRulesNotReady(t *testing.T) {
 		t.Fatalf("saved resume records %+v, want the held record", blk)
 	}
 }
+
+// covers: RESUME-SRV-003
+func TestResumeRecordsNewestFirst(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := shortDir(t)
+	prog, _ := resumeFixture(t, dir)
+	ts, _ := runResumeServer(t, dir)
+	c := dial(t, ts)
+	cr := c.createSession("ord", &layout{Block: &blockSpec{Label: "shell", Options: map[string]any{"cwd": dir}}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	// Two children of the shell, one report per second: same depth.
+	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "write",
+		"args": map[string]any{"data": prog + " old & sleep 1.2; " + prog + " new &\r"}}, nil)
+	var out struct {
+		Records []map[string]any `json:"records"`
+	}
+	waitFor(t, 10*time.Second, "two records", func() bool {
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "program_resume_records"}, &out)
+		return len(out.Records) == 2
+	})
+	first, second := out.Records[0], out.Records[1]
+	if first["reported_at"].(string) < second["reported_at"].(string) {
+		t.Errorf("records not newest first: %v then %v", first["reported_at"], second["reported_at"])
+	}
+	if first["chosen"] != true {
+		t.Errorf("newest record not chosen: %v", first)
+	}
+	if _, ok := second["chosen"]; ok {
+		t.Errorf("a record not chosen carries chosen: %v", second)
+	}
+}
+
+// savedBlock writes a snapshot with one block holding recs.
+func savedBlock(t *testing.T, dir string, recs []persist.ResumeRecord) {
+	t.Helper()
+	ep := "unix://" + filepath.Join(dir, "s.sock")
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
+			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir, Resume: recs,
+		}}}}}}}
+	if err := persist.Save(persist.Dir(filepath.Join(dir, "state"), ep), snap); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// covers: RESUME-SRV-006
+func TestResumeOnlyTheChosenRecord(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	now := time.Now().Unix()
+	trusted := func(prog, arg string, pid int, at int64, depth int) persist.ResumeRecord {
+		return persist.ResumeRecord{Pid: pid, Time: at, Argv: []string{prog, arg}, UID: os.Getuid(),
+			Command: []string{prog, arg}, Depth: depth}
+	}
+	t.Run("closest untrusted wins", func(t *testing.T) {
+		dir := shortDir(t)
+		prog, marker := resumeFixture(t, dir)
+		savedBlock(t, dir, []persist.ResumeRecord{
+			trusted(prog, "child", 500, now-5, 1),
+			{Pid: 400, Time: now - 1, Argv: []string{"/bin/sh", "x"}, UID: os.Getuid(), Depth: 0},
+		})
+		runResumeServer(t, dir)
+		time.Sleep(1500 * time.Millisecond)
+		if b, err := os.ReadFile(marker); err == nil {
+			t.Fatalf("resumed a record that was not chosen: %s", b)
+		}
+	})
+	t.Run("newest of the closest", func(t *testing.T) {
+		dir := shortDir(t)
+		prog, marker := resumeFixture(t, dir)
+		savedBlock(t, dir, []persist.ResumeRecord{
+			trusted(prog, "older", 900, now-5, 1),
+			trusted(prog, "newer", 800, now-1, 1),
+		})
+		runResumeServer(t, dir)
+		waitFor(t, 10*time.Second, "the resumed start", func() bool {
+			b, _ := os.ReadFile(marker)
+			return len(b) > 0
+		})
+		if b, _ := os.ReadFile(marker); strings.TrimSpace(string(b)) != "start newer" {
+			t.Fatalf("starts = %q, want the newer record only", b)
+		}
+	})
+}
