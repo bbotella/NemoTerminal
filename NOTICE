@@ -18,3 +18,35 @@ NOTICE file reads:
 ----------------------------------------------------------------------
 This product includes github.com/yuin/gopher-lua (https://github.com/yuin/gopher-lua),
 licensed under the MIT License. Copyright (c) 2015 Yusuke Inuzuka.
+
+----------------------------------------------------------------------
+Builds made with the `ghostty` build tag (spec/architecture/libghostty-vt.md)
+also include the following. Builds without the tag include none of it.
+
+go.mitchellh.com/libghostty (Go bindings), MIT License.
+  Copyright (c) 2026 Mitchell Hashimoto
+
+libghostty-vt 1.1.0 (https://github.com/ghostty-org/ghostty), MIT License.
+  Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+
+libghostty-vt links the following into its library:
+
+Highway (https://github.com/google/highway), Apache License 2.0 or
+BSD-3-Clause, at the recipient's choice.
+  Copyright (c) The Highway Project Authors. All rights reserved.
+
+simdutf (https://github.com/simdutf/simdutf), Apache License 2.0 or MIT
+License, at the recipient's choice.
+  Copyright 2021 The simdutf authors
+  It includes a half-precision conversion routine from PyTorch, under the
+  BSD-3-Clause License: Copyright (c) 2016- Facebook, Inc (Adam Paszke) and
+  the other holders listed in simdutf.h.
+
+Wuffs (https://github.com/google/wuffs), Apache License 2.0 or MIT License,
+at the recipient's choice.
+  Copyright 2023 The Wuffs Authors
+
+uucode (https://github.com/jacobsandlund/uucode), MIT License.
+  Copyright (c) 2026 Jacob Sandlund
+  Its tables are generated from the Unicode Character Database, under the
+  Unicode License v3 (Unicode-3.0): Copyright (c) Unicode, Inc.

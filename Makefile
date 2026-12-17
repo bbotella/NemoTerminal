@@ -2,9 +2,13 @@
 GO ?= go
 CLEAN_ENV = env -u REX_BLOCK -u REX_SERVER -u REX_SESSION -u OSC7577_TOKEN
 
-.PHONY: check fmt vet test cvt fuzz conformance spectrace ghostty ghostty-test
+.PHONY: check fmt tidy vet test cvt fuzz conformance spectrace ghostty ghostty-test
 
-check: fmt vet spectrace test cvt fuzz conformance
+check: fmt tidy vet spectrace test cvt fuzz conformance
+
+# go.mod and go.sum must be what `go mod tidy` makes of them.
+tidy:
+	$(GO) mod tidy -diff
 
 fmt:
 	@out=$$(gofmt -l $$(git ls-files '*.go')); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
