@@ -107,7 +107,7 @@ func Main(args []string) int {
 
 func isUsage(err error) bool {
 	s := err.Error()
-	for _, p := range []string{"unknown flag", "unknown command", "unknown shorthand", "accepts ", "requires at least", "invalid argument", "flag needs an argument", "required flag", "if any flags in the group"} {
+	for _, p := range []string{"unknown flag", "unknown command", "unknown shorthand", "accepts ", "requires at least", "invalid argument", "flag needs an argument", "required flag", "if any flags in the group", "at least one of the flags in the group"} {
 		if strings.Contains(s, p) {
 			return true
 		}
@@ -131,7 +131,7 @@ func newRoot(g *globals) *cobra.Command {
 		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g),
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
-		newFocusCmd(g), newZoomCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
+		newFocusCmd(g), newZoomCmd(g), newMoveCmd(g), newSwapCmd(g), newResizeCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
 		newGhosttyCmd(g), newSkillCmd(g), newInternalCmd(g),
 		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g),
 	)

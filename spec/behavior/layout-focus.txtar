@@ -1,0 +1,70 @@
+# covers: LAYOUT-FOCUS-001 LAYOUT-FOCUS-002 LAYOUT-FOCUS-003 LAYOUT-CLI-FOCUS-001 LAYOUT-CLI-WINFOCUS-001 LAYOUT-RESOLVE-001
+# Focus moves by direction, by layout order and by window order.
+
+# l1 above l2 on the left (30/70), r1 above r2 on the right (70/30).
+cli new foc
+cli window rename -s foc 1 Grid
+cli block rename -s foc shell l1
+cli split -s foc --split=right --label r1
+cli split -s foc -b l1 --split=below --label l2
+cli split -s foc -b r1 --split=below --label r2
+cli move -s foc l2 below l1 --ratio 70
+cli move -s foc r2 below r1 --ratio 30
+# Number the blocks in a known order for the goldens below.
+cli block ls -s foc --json
+golden blocks
+
+# From l2, right reaches r1, whose top-left corner is nearest.
+cli focus -s foc l2
+cli focus -s foc right
+cli session inspect foc
+golden right
+
+# At the edge nothing changes without --wrap.
+cli focus -s foc right
+cli session inspect foc
+golden edge
+
+# From l1, up --wrap goes round to r2.
+cli focus -s foc l1
+cli focus -s foc up --wrap
+cli session inspect foc
+golden wrap
+
+# next and prev follow the layout order.
+cli focus -s foc next
+cli session inspect foc
+golden next-edge
+cli focus -s foc next --wrap
+cli focus -s foc prev
+cli focus -s foc prev --wrap
+cli session inspect foc
+golden prev-wrap
+
+# -w names a block of a window; a number names a window.
+cli window new -s foc Other
+cli focus -s foc -w Grid r1
+cli session inspect foc
+golden window-scope
+cli focus -s foc 2
+cli window ls -s foc
+golden window-number
+cli window focus -s foc next
+cli window focus -s foc next --wrap
+cli window ls -s foc
+golden window-wrap
+
+! cli focus -s foc
+stderr 'direction or target is required'
+! cli focus -s foc a b
+stderr 'accepts 1 arg, received 2'
+! cli focus -s foc -w Grid left
+stderr '--window cannot be used with directions, next, or prev'
+! cli focus -s foc l1 --wrap
+stderr '--wrap can only be used with directions, next, or prev'
+! cli focus -s foc nosuch
+stderr 'block or window target "nosuch" not found'
+! cli focus -s foc -w nosuch l1
+stderr 'window scope: window "nosuch" not found'
+! cli window focus -s foc Grid --wrap
+stderr '--wrap can only be used with next or prev'

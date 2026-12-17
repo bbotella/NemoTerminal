@@ -1,0 +1,909 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"encoding/json"
+	"math"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+)
+
+// Layout operations (spec/features/017-layout-ops): moving, swapping and
+// resizing panes, moving focus by direction or order, reordering windows and
+// sessions, moving a window to another session, and stepping back through
+// focus history.
+
+// layoutMethods is merged into the dispatch table by methods.go.
+var layoutMethods = map[string]handler{
+	"session.move_block":            (*Server).mMoveBlock,
+	"session.swap_blocks":           (*Server).mSwapBlocks,
+	"session.resize_pane":           (*Server).mResizePane,
+	"session.focus_direction":       (*Server).mFocusDirection,
+	"session.focus_next_pane":       (*Server).mFocusNextPane,
+	"session.focus_previous_pane":   (*Server).mFocusPreviousPane,
+	"session.focus_next_window":     (*Server).mFocusNextWindow,
+	"session.focus_previous_window": (*Server).mFocusPreviousWindow,
+	"session.move_window":           (*Server).mMoveWindow,
+	"session.transfer_window":       (*Server).mTransferWindow,
+	"session.move":                  (*Server).mSessionMove,
+	"focus_history.reverse":         (*Server).mFocusHistoryReverse,
+}
+
+// ---- focus --------------------------------------------------------------------
+
+// setFocus makes b the focused block of w and w the active window. A zoom on
+// another block of w ends (LAYOUT-FOCUS-001). It reports whether anything
+// changed; the caller bumps the revision. Called with s.mu held.
+func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
+	changed := false
+	if sess.Active != w.ID {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+		changed = true
+	}
+	if w.Focused != b.ID {
+		w.Focused = b.ID
+		changed = true
+	}
+	if w.Zoomed != "" && w.Zoomed != b.ID {
+		w.Zoomed = ""
+		changed = true
+	}
+	return changed
+}
+
+// focusResult finishes a focus request: the revision goes up only when the
+// focus changed (LAYOUT-FOCUS-001), and the new place joins the caller's
+// focus history. Called with s.mu held.
+func (s *Server) focusResult(c *conn, sess *Session, changed bool) (any, *proto.Error) {
+	if !changed {
+		return o("revision", sess.Revision), nil
+	}
+	rev := s.bump(sess)
+	s.noteFocus(c, sess)
+	return o("revision", rev), nil
+}
+
+type wrapReq struct {
+	SessionID string `json:"session_id"`
+	Wrap      bool   `json:"wrap"`
+}
+
+// paneRect is a block and its rect in its window (TREE-RECT-001 arithmetic).
+type paneRect struct {
+	id string
+	r  rect
+}
+
+// paneRects lists a window's blocks in layout order with their rects.
+func paneRects(w *Window) []paneRect {
+	var out []paneRect
+	var walk func(n LayoutNode)
+	walk = func(n LayoutNode) {
+		if n.Split == nil {
+			out = append(out, paneRect{n.BlockID, n.Rect})
+			return
+		}
+		walk(n.Split.Before)
+		walk(n.Split.After)
+	}
+	if w.Root != nil {
+		walk(layoutJSON(w.Root, rect{0, 0, 1, 1}))
+	}
+	return out
+}
+
+// pickDirection chooses the block to focus from the block self with rect f
+// moving in dir (LAYOUT-FOCUS-002): among the other blocks lying wholly on
+// that side of f, the one whose top-left corner is nearest to f's. Ties go to
+// the first in layout order. With wrap and nothing on that side, f is moved
+// one layer across to the opposite side and the search runs again. It
+// returns "" when nothing qualifies.
+func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool) string {
+	pick := func(f rect) string {
+		best, bestD := "", math.Inf(1)
+		for _, p := range panes {
+			if p.id == self {
+				continue
+			}
+			x, y, w, h := p.r[0], p.r[1], p.r[2], p.r[3]
+			var gap float64
+			switch dir {
+			case "left":
+				gap = f[0] - (x + w)
+			case "right":
+				gap = x - (f[0] + f[2])
+			case "up":
+				gap = f[1] - (y + h)
+			default:
+				gap = y - (f[1] + f[3])
+			}
+			if gap < 0 {
+				continue
+			}
+			dx, dy := x-f[0], y-f[1]
+			if d := dx*dx + dy*dy; d < bestD {
+				best, bestD = p.id, d
+			}
+		}
+		return best
+	}
+	if id := pick(f); id != "" || !wrap {
+		return id
+	}
+	switch dir {
+	case "left":
+		f[0]++
+	case "right":
+		f[0]--
+	case "up":
+		f[1]++
+	default:
+		f[1]--
+	}
+	return pick(f)
+}
+
+func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string `json:"session_id"`
+		Direction string `json:"direction"`
+		Wrap      bool   `json:"wrap"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	switch req.Direction {
+	case "left", "right", "up", "down":
+	default:
+		return nil, proto.Errorf("bad_request", "input: validating: direction must be left, right, up, or down")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := sess.activeWindow()
+	if w == nil {
+		return o("revision", sess.Revision), nil
+	}
+	panes := paneRects(w)
+	var f rect
+	for _, p := range panes {
+		if p.id == w.Focused {
+			f = p.r
+		}
+	}
+	id := pickDirection(panes, w.Focused, f, req.Direction, req.Wrap)
+	if id == "" {
+		return o("revision", sess.Revision), nil
+	}
+	b, _ := findBlock(sess, id)
+	return s.focusResult(c, sess, s.setFocus(sess, w, b))
+}
+
+// stepPane moves focus through the active window's blocks in layout order
+// (LAYOUT-FOCUS-003).
+func (s *Server) stepPane(c *conn, payload json.RawMessage, step int) (any, *proto.Error) {
+	var req wrapReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := sess.activeWindow()
+	if w == nil {
+		return o("revision", sess.Revision), nil
+	}
+	bs := w.blocks()
+	i := 0
+	for j, b := range bs {
+		if b.ID == w.Focused {
+			i = j
+		}
+	}
+	n, ok := stepIndex(i, step, len(bs), req.Wrap)
+	if !ok {
+		return o("revision", sess.Revision), nil
+	}
+	return s.focusResult(c, sess, s.setFocus(sess, w, bs[n]))
+}
+
+// stepIndex moves i by step within [0, n), wrapping when asked.
+func stepIndex(i, step, n int, wrap bool) (int, bool) {
+	j := i + step
+	if j < 0 || j >= n {
+		if !wrap || n < 2 {
+			return i, false
+		}
+		j = (j + n) % n
+	}
+	return j, j != i
+}
+
+func (s *Server) mFocusNextPane(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	return s.stepPane(c, payload, 1)
+}
+
+func (s *Server) mFocusPreviousPane(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	return s.stepPane(c, payload, -1)
+}
+
+// stepWindow moves the active window through the session's window order
+// (LAYOUT-FOCUS-003).
+func (s *Server) stepWindow(c *conn, payload json.RawMessage, step int) (any, *proto.Error) {
+	var req wrapReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	cur := sess.activeWindow()
+	if cur == nil {
+		return o("revision", sess.Revision), nil
+	}
+	n, ok := stepIndex(windowOrdinal(sess, cur)-1, step, len(sess.Windows), req.Wrap)
+	if !ok {
+		return o("revision", sess.Revision), nil
+	}
+	w := sess.Windows[n]
+	sess.Active = w.ID
+	s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	return s.focusResult(c, sess, true)
+}
+
+func (s *Server) mFocusNextWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	return s.stepWindow(c, payload, 1)
+}
+
+func (s *Server) mFocusPreviousWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	return s.stepWindow(c, payload, -1)
+}
+
+// ---- moving and swapping blocks -------------------------------------------------
+
+// detachLeaf takes block id's leaf out of w's layout; its sibling takes the
+// parent split's place. It returns the removed split's ID ("" when the block
+// was the whole layout, which leaves w empty) and the node that took the
+// parent's place. Focus and zoom are left to the caller. Called with s.mu
+// held.
+func detachLeaf(w *Window, id string) (string, *Node) {
+	n := w.Root.find(id)
+	if n == nil {
+		return "", nil
+	}
+	p := n.parent
+	if p == nil {
+		w.Root = nil
+		return "", nil
+	}
+	sib := p.Before
+	if sib == n {
+		sib = p.After
+	}
+	removed := p.SplitID
+	*p = Node{Block: sib.Block, SplitID: sib.SplitID, Direction: sib.Direction, Ratio: sib.Ratio,
+		Before: sib.Before, After: sib.After, parent: p.parent}
+	if p.Before != nil {
+		p.Before.parent, p.After.parent = p, p
+	}
+	return removed, p
+}
+
+// insertBeside splits the leaf anchor into a new split holding the anchor and
+// b, with b on side, and returns the new split's ID.
+func insertBeside(anchor *Node, b *Block, direction, side string, ratio float64) string {
+	kept := &Node{Block: anchor.Block, parent: anchor}
+	leaf := &Node{Block: b, parent: anchor}
+	anchor.Block = nil
+	anchor.SplitID, anchor.Direction, anchor.Ratio = proto.NewID("split"), direction, ratio
+	if side == "before" {
+		anchor.Before, anchor.After = leaf, kept
+	} else {
+		anchor.Before, anchor.After = kept, leaf
+	}
+	return anchor.SplitID
+}
+
+// dropEmptyWindow removes a window whose last block moved away: it emits
+// window_closed, then, when the window was active, active_window_changed for
+// the window that replaces it (want, when not empty, or the neighbour).
+// Called with s.mu held.
+func (s *Server) dropEmptyWindow(sess *Session, w *Window, want string) {
+	idx := windowOrdinal(sess, w) - 1
+	if idx < 0 {
+		return
+	}
+	sess.Windows = append(sess.Windows[:idx], sess.Windows[idx+1:]...)
+	s.emit(sess, "window_closed", o("window_id", w.ID))
+	if sess.Active != w.ID {
+		return
+	}
+	sess.Active = want
+	if want == "" && len(sess.Windows) > 0 {
+		sess.Active = sess.Windows[min(idx, len(sess.Windows)-1)].ID
+	}
+	if sess.Active == "" {
+		s.emit(sess, "active_window_changed", o())
+		return
+	}
+	s.emit(sess, "active_window_changed", o("window_id", sess.Active))
+}
+
+func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID     string   `json:"session_id"`
+		BlockID       *string  `json:"block_id"`
+		AnchorBlockID *string  `json:"anchor_block_id"`
+		Direction     *string  `json:"direction"`
+		Side          *string  `json:"side"`
+		Ratio         *float64 `json:"ratio"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	switch {
+	case req.BlockID == nil || *req.BlockID == "":
+		return nil, proto.Errorf("bad_request", "input: validating: block_id is required")
+	case req.AnchorBlockID == nil || *req.AnchorBlockID == "":
+		return nil, proto.Errorf("bad_request", "input: validating: anchor_block_id is required")
+	case *req.BlockID == *req.AnchorBlockID:
+		return nil, proto.Errorf("bad_request", "input: validating: block_id and anchor_block_id must differ")
+	}
+	direction, side, ratio := "horizontal", "after", 0.5
+	if req.Direction != nil {
+		direction = *req.Direction
+	}
+	if req.Side != nil {
+		side = *req.Side
+	}
+	if req.Ratio != nil {
+		ratio = *req.Ratio
+	}
+	if direction != "horizontal" && direction != "vertical" {
+		return nil, proto.Errorf("bad_request", "input: validating: direction must be horizontal or vertical")
+	}
+	if side != "before" && side != "after" {
+		return nil, proto.Errorf("bad_request", "input: validating: side must be before or after")
+	}
+	if !(ratio > 0 && ratio < 1) {
+		return nil, proto.Errorf("bad_request", "input: validating: split ratio must be greater than 0 and less than 1")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	b, src := findBlock(sess, *req.BlockID)
+	if b == nil {
+		return nil, blockNotFound(*req.BlockID)
+	}
+	anchorBlock, dst := findBlock(sess, *req.AnchorBlockID)
+	if anchorBlock == nil {
+		return nil, blockNotFound(*req.AnchorBlockID)
+	}
+	wasFocused := src.Focused == b.ID
+	removed, repl := detachLeaf(src, b.ID)
+	if src != dst {
+		// The window the block leaves (LAYOUT-MOVE-001).
+		if src.Zoomed == b.ID {
+			src.Zoomed = ""
+		}
+		if src.Root == nil {
+			want := ""
+			if wasFocused {
+				want = dst.ID
+			}
+			s.dropEmptyWindow(sess, src, want)
+		} else if wasFocused && repl != nil {
+			src.Focused = repl.leaves(nil)[0].ID
+		}
+	}
+	created := insertBeside(dst.Root.find(anchorBlock.ID), b, direction, side, ratio)
+	b.win = dst
+	if src != dst && wasFocused {
+		// Focus travels with the block, and its window becomes active.
+		dst.Focused = b.ID
+		if dst.Zoomed != "" && dst.Zoomed != b.ID {
+			dst.Zoomed = ""
+		}
+		if sess.Active != dst.ID {
+			sess.Active = dst.ID
+			s.emit(sess, "active_window_changed", o("window_id", dst.ID))
+		}
+	}
+	rev := s.bump(sess)
+	out := o("created_split_id", created)
+	if removed != "" {
+		out = append(out, kv{"removed_split_id", removed})
+	}
+	return append(out, kv{"revision", rev}), nil
+}
+
+func blockNotFound(id string) *proto.Error {
+	return proto.Errorf("not_found", "block %s not found in any window", id)
+}
+
+func (s *Server) mSwapBlocks(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID    string  `json:"session_id"`
+		BlockID      *string `json:"block_id"`
+		OtherBlockID *string `json:"other_block_id"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	switch {
+	case req.BlockID == nil || *req.BlockID == "":
+		return nil, proto.Errorf("bad_request", "input: validating: block_id is required")
+	case req.OtherBlockID == nil || *req.OtherBlockID == "":
+		return nil, proto.Errorf("bad_request", "input: validating: other_block_id is required")
+	case *req.BlockID == *req.OtherBlockID:
+		return nil, proto.Errorf("bad_request", "input: validating: block_id and other_block_id must differ")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	a, wa := findBlock(sess, *req.BlockID)
+	if a == nil {
+		return nil, blockNotFound(*req.BlockID)
+	}
+	b, wb := findBlock(sess, *req.OtherBlockID)
+	if b == nil {
+		return nil, blockNotFound(*req.OtherBlockID)
+	}
+	swapBlocks(sess, a, wa, b, wb, func(w *Window) {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	})
+	return o("revision", s.bump(sess)), nil
+}
+
+// swapBlocks exchanges the places of a (in wa) and b (in wb)
+// (LAYOUT-SWAP-001). Within one window, focus and zoom stay on the same
+// blocks. Across windows, a window whose focused block left focuses the
+// block that took its place, a zoom on a block that left ends, and when the
+// active window's focused block moved, activate is called with the window it
+// moved to.
+func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activate func(*Window)) {
+	na, nb := wa.Root.find(a.ID), wb.Root.find(b.ID)
+	na.Block, nb.Block = b, a
+	a.win, b.win = wb, wa
+	if wa == wb {
+		return
+	}
+	var follow *Window
+	var followed *Block
+	if sess.Active == wa.ID && wa.Focused == a.ID {
+		follow, followed = wb, a
+	} else if sess.Active == wb.ID && wb.Focused == b.ID {
+		follow, followed = wa, b
+	}
+	if wa.Focused == a.ID {
+		wa.Focused = b.ID
+	}
+	if wb.Focused == b.ID {
+		wb.Focused = a.ID
+	}
+	if wa.Zoomed == a.ID {
+		wa.Zoomed = ""
+	}
+	if wb.Zoomed == b.ID {
+		wb.Zoomed = ""
+	}
+	if follow != nil {
+		follow.Focused = followed.ID
+		activate(follow)
+	}
+}
+
+// ---- resizing ----------------------------------------------------------------
+
+func (s *Server) mResizePane(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID     string   `json:"session_id"`
+		Direction     *string  `json:"direction"`
+		BeforeBlockID *string  `json:"before_block_id"`
+		AfterBlockID  *string  `json:"after_block_id"`
+		Ratio         *float64 `json:"ratio"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	var missing []string
+	if req.Direction == nil {
+		missing = append(missing, "direction")
+	}
+	if req.BeforeBlockID == nil {
+		missing = append(missing, "before_block_id")
+	}
+	if req.AfterBlockID == nil {
+		missing = append(missing, "after_block_id")
+	}
+	if req.Ratio == nil {
+		missing = append(missing, "ratio")
+	}
+	if len(missing) > 0 {
+		return nil, proto.Errorf("bad_request", "validating input: validating root: required: missing properties: %q", missing)
+	}
+	if *req.Direction != "horizontal" && *req.Direction != "vertical" {
+		return nil, proto.Errorf("bad_request", "input: validating: direction must be horizontal or vertical")
+	}
+	if r := *req.Ratio; !(r > 0 && r < 1) {
+		return nil, proto.Errorf("bad_request", "input: validating: ratio must be finite, greater than 0, and less than 1")
+	}
+	if *req.BeforeBlockID == *req.AfterBlockID {
+		return nil, proto.Errorf("bad_request", "input: validating: before_block_id and after_block_id must differ")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	before, wb := findBlock(sess, *req.BeforeBlockID)
+	if before == nil {
+		return nil, blockNotFound(*req.BeforeBlockID)
+	}
+	after, wa := findBlock(sess, *req.AfterBlockID)
+	if after == nil {
+		return nil, blockNotFound(*req.AfterBlockID)
+	}
+	if wa != wb {
+		return nil, proto.Errorf("bad_request", "blocks %s and %s are not in the same window", before.ID, after.ID)
+	}
+	split := splitBetween(wb.Root, before.ID, after.ID)
+	if split == nil || split.Direction != *req.Direction {
+		return nil, proto.Errorf("bad_request", "no %s split has block %s before it and block %s after it", *req.Direction, before.ID, after.ID)
+	}
+	split.Ratio = *req.Ratio
+	return o("revision", s.bump(sess)), nil
+}
+
+// splitBetween returns the split whose before side holds block x and whose
+// after side holds block y (LAYOUT-RESIZE-001), or nil.
+func splitBetween(n *Node, x, y string) *Node {
+	for n != nil && n.Block == nil {
+		bx, by := n.Before.find(x) != nil, n.Before.find(y) != nil
+		switch {
+		case bx && !by:
+			if n.After.find(y) != nil {
+				return n
+			}
+			return nil
+		case bx && by:
+			n = n.Before
+		case !bx && !by:
+			n = n.After
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// ---- window and session order -------------------------------------------------
+
+// reorder moves item i of n items before item before (-1: to the end) and
+// returns the new order as indexes.
+func reorder(n, i, before int) []int {
+	out := make([]int, 0, n)
+	for j := 0; j < n; j++ {
+		if j == i {
+			continue
+		}
+		if j == before {
+			out = append(out, i)
+		}
+		out = append(out, j)
+	}
+	if before < 0 {
+		out = append(out, i)
+	}
+	return out
+}
+
+func identity(order []int) bool {
+	for i, j := range order {
+		if i != j {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) mMoveWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID      string  `json:"session_id"`
+		WindowID       *string `json:"window_id"`
+		BeforeWindowID *string `json:"before_window_id"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	if req.WindowID == nil || *req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "input: validating: window_id is required")
+	}
+	before := ""
+	if req.BeforeWindowID != nil {
+		before = *req.BeforeWindowID
+	}
+	if before == *req.WindowID {
+		return nil, proto.Errorf("bad_request", "input: validating: before_window_id must identify a different window")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := findWindow(sess, *req.WindowID)
+	if w == nil {
+		return nil, proto.Errorf("not_found", "window %s not found", *req.WindowID)
+	}
+	bi := -1
+	if before != "" {
+		bw := findWindow(sess, before)
+		if bw == nil {
+			return nil, proto.Errorf("not_found", "window %s not found", before)
+		}
+		bi = windowOrdinal(sess, bw) - 1
+	}
+	order := reorder(len(sess.Windows), windowOrdinal(sess, w)-1, bi)
+	if identity(order) {
+		return o("revision", sess.Revision), nil
+	}
+	ws := make([]*Window, len(order))
+	for i, j := range order {
+		ws[i] = sess.Windows[j]
+	}
+	sess.Windows = ws
+	return o("revision", s.bump(sess)), nil
+}
+
+func (s *Server) mSessionMove(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID       string  `json:"session_id"`
+		BeforeSessionID *string `json:"before_session_id"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	before := ""
+	if req.BeforeSessionID != nil {
+		before = *req.BeforeSessionID
+	}
+	if before == req.SessionID {
+		return nil, proto.Errorf("bad_request", "before_session_id must identify a different session")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	idx := func(x *Session) int {
+		for i, y := range s.sessions {
+			if y == x {
+				return i
+			}
+		}
+		return -1
+	}
+	bi := -1
+	if before != "" {
+		bs, perr := s.session(before)
+		if perr != nil {
+			return nil, perr
+		}
+		bi = idx(bs)
+	}
+	order := reorder(len(s.sessions), idx(sess), bi)
+	if identity(order) {
+		return o(), nil
+	}
+	ss := make([]*Session, len(order))
+	for i, j := range order {
+		ss[i] = s.sessions[j]
+	}
+	s.sessions = ss
+	ev := o("session_id", sess.ID)
+	if before != "" {
+		ev = append(ev, kv{"before_session_id", before})
+	}
+	// A server-level event, like session_created (LAYOUT-SESSMOVE-001).
+	s.watchers(o("type", "session_moved", "payload", ev), false, nil)
+	s.requestSave()
+	return o(), nil
+}
+
+func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID      string  `json:"session_id"`
+		WindowID       string  `json:"window_id"`
+		ToSessionID    string  `json:"to_session_id"`
+		BeforeWindowID *string `json:"before_window_id"`
+		Focus          *bool   `json:"focus"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	if req.ToSessionID == req.SessionID {
+		return nil, proto.Errorf("bad_request", "input: validating: to_session_id must identify a different session")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	dst, perr := s.session(req.ToSessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := findWindow(src, req.WindowID)
+	if w == nil {
+		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
+	}
+	var before *Window
+	if req.BeforeWindowID != nil && *req.BeforeWindowID != "" {
+		if before = findWindow(dst, *req.BeforeWindowID); before == nil {
+			return nil, proto.Errorf("not_found", "window %s not found", *req.BeforeWindowID)
+		}
+	}
+	blocks := w.blocks()
+	// Leave the source session. It stays even when this was its last window
+	// (LAYOUT-TRANSFER-001).
+	s.dropEmptyWindow(src, w, "")
+	srcRev := s.bump(src)
+	for _, b := range blocks {
+		b.owner = nil
+		s.emit(src, "block_closed", o("block_id", b.ID))
+	}
+	// Join the destination.
+	w.sess = dst
+	if before != nil {
+		i := windowOrdinal(dst, before) - 1
+		dst.Windows = append(dst.Windows[:i], append([]*Window{w}, dst.Windows[i:]...)...)
+	} else {
+		dst.Windows = append(dst.Windows, w)
+	}
+	for _, b := range blocks {
+		s.emit(dst, "block_created", o("block_id", b.ID))
+		if c != nil && dst.clients[c] {
+			b.owner = c
+			s.emit(dst, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
+		}
+	}
+	s.emit(dst, "window_created", o("window_id", w.ID, "label", w.Label))
+	if (req.Focus != nil && *req.Focus) || dst.Active == "" {
+		dst.Active = w.ID
+		s.emit(dst, "active_window_changed", o("window_id", w.ID))
+	}
+	dstRev := s.bump(dst)
+	if req.Focus != nil && *req.Focus {
+		s.noteFocus(c, dst)
+	}
+	return o("revision", srcRev, "to_revision", dstRev), nil
+}
+
+// ---- focus history -------------------------------------------------------------
+
+// focusEntry is one place in a principal's focus history.
+type focusEntry struct {
+	seq     uint64
+	session string
+	block   string
+}
+
+// layoutState is the server's layout bookkeeping, guarded by Server.mu.
+type layoutState struct {
+	seq     uint64
+	history map[int][]focusEntry // by principal UID
+}
+
+// maxFocusHistory bounds each principal's history.
+const maxFocusHistory = 512
+
+// noteFocus records where focus is in sess as the newest place in the
+// calling principal's history, unless it is already the newest
+// (LAYOUT-HISTORY-001). Called with s.mu held.
+func (s *Server) noteFocus(c *conn, sess *Session) {
+	if c == nil {
+		return
+	}
+	w := sess.activeWindow()
+	if w == nil || w.Focused == "" {
+		return
+	}
+	st := &s.layout
+	if st.history == nil {
+		st.history = map[int][]focusEntry{}
+	}
+	h := st.history[c.principal.UID]
+	if n := len(h); n > 0 && h[n-1].block == w.Focused {
+		return
+	}
+	st.seq++
+	h = append(h, focusEntry{seq: st.seq, session: sess.ID, block: w.Focused})
+	if len(h) > maxFocusHistory {
+		h = append([]focusEntry(nil), h[len(h)-maxFocusHistory:]...)
+	}
+	st.history[c.principal.UID] = h
+}
+
+func (s *Server) mFocusHistoryReverse(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID    string `json:"session_id"`
+		NotSessionID string `json:"not_session_id"`
+		WindowID     string `json:"window_id"`
+		NotWindowID  string `json:"not_window_id"`
+		Cursor       uint64 `json:"cursor"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.layout.history[c.principal.UID]
+	if len(h) == 0 {
+		return o("reversed", false), nil
+	}
+	current := h[len(h)-1].block
+	// A client attached to sessions only goes back within them, or to the
+	// session it names.
+	attached := map[string]bool{}
+	for _, sess := range s.sessions {
+		if sess.clients[c] {
+			attached[sess.ID] = true
+		}
+	}
+	for i := len(h) - 1; i >= 0; i-- {
+		e := h[i]
+		if (req.Cursor > 0 && e.seq >= req.Cursor) || e.block == current {
+			continue
+		}
+		var sess *Session
+		for _, x := range s.sessions {
+			if x.ID == e.session {
+				sess = x
+			}
+		}
+		if sess == nil {
+			continue
+		}
+		b, w := findBlock(sess, e.block)
+		switch {
+		case b == nil,
+			req.SessionID != "" && sess.ID != req.SessionID,
+			req.NotSessionID != "" && sess.ID == req.NotSessionID,
+			req.WindowID != "" && w.ID != req.WindowID,
+			req.NotWindowID != "" && w.ID == req.NotWindowID,
+			len(attached) > 0 && !attached[sess.ID] && sess.ID != req.SessionID:
+			continue
+		}
+		if s.setFocus(sess, w, b) {
+			s.bump(sess)
+		}
+		s.noteFocus(c, sess)
+		return o("reversed", true, "cursor", e.seq, "session_id", sess.ID, "window_id", w.ID, "block_id", b.ID), nil
+	}
+	return o("reversed", false), nil
+}
+
+// ---- window scope ----------------------------------------------------------------

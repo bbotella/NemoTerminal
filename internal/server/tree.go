@@ -72,6 +72,7 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 		s.emit(sess, "active_window_changed", o("window_id", w.ID))
 	}
 	rev := s.bump(sess)
+	s.noteFocus(c, sess)
 	return o("window_id", w.ID, "block_ids", blockIDs(blocks), "revision", rev), nil
 }
 
@@ -170,6 +171,9 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 	}
 	w.Zoomed = ""
 	rev := s.bump(sess)
+	if req.Focus {
+		s.noteFocus(c, sess)
+	}
 	return o("anchor_id", anchorID, "block_ids", blockIDs(blocks), "split_ids", append([]string{splitID}, splits...), "revision", rev), nil
 }
 
@@ -254,11 +258,12 @@ func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	if w == nil {
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
-	if sess.Active != w.ID {
-		sess.Active = w.ID
-		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	if sess.Active == w.ID {
+		return o("revision", sess.Revision), nil // nothing changes (LAYOUT-FOCUS-001)
 	}
-	return o("revision", s.bump(sess)), nil
+	sess.Active = w.ID
+	s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	return s.focusResult(c, sess, true)
 }
 
 func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -272,12 +277,7 @@ func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if perr != nil {
 		return nil, perr
 	}
-	w.Focused = b.ID
-	if sess.Active != w.ID {
-		sess.Active = w.ID
-		s.emit(sess, "active_window_changed", o("window_id", w.ID))
-	}
-	return o("block_id", b.ID, "revision", s.bump(sess)), nil
+	return s.focusResult(c, sess, s.setFocus(sess, w, b))
 }
 
 func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -302,16 +302,31 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if req.Zoom != nil {
 		zoom = *req.Zoom
 	}
-	// Activating the window is its own view change, as observed.
-	sess.Active = w.ID
-	s.emit(sess, "active_window_changed", o("window_id", w.ID))
-	s.bump(sess)
-	if zoom {
-		w.Zoomed, w.Focused = b.ID, b.ID
-	} else {
-		w.Zoomed = ""
+	// Activating the window, with focusing the block when zooming in, is its
+	// own view change, as observed; a request that changes nothing keeps the
+	// revision (LAYOUT-ZOOM-001).
+	focused := false
+	if sess.Active != w.ID {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+		focused = true
 	}
-	return o("block_id", b.ID, "zoomed", zoom, "revision", s.bump(sess)), nil
+	if zoom && w.Focused != b.ID {
+		w.Focused = b.ID
+		focused = true
+	}
+	if focused {
+		s.bump(sess)
+	}
+	if zoom && w.Zoomed != b.ID {
+		w.Zoomed = b.ID
+		s.bump(sess)
+	} else if !zoom && w.Zoomed != "" {
+		w.Zoomed = ""
+		s.bump(sess)
+	}
+	s.noteFocus(c, sess)
+	return o("block_id", b.ID, "zoomed", zoom, "revision", sess.Revision), nil
 }
 
 func (s *Server) mSetSessionLabel(c *conn, payload json.RawMessage) (any, *proto.Error) {

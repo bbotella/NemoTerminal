@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -49,6 +50,7 @@ func init() {
 		"client.key":               (*Server).mClientKey,
 		"target.resolve":           (*Server).mResolve,
 	}
+	maps.Copy(methods, layoutMethods) // layout_ops.go
 }
 
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {

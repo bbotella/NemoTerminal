@@ -67,6 +67,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions []*Session
+	layout   layoutState // focus history (layout_ops.go)
 
 	// Session restore (snapshot.go).
 	snapDir    string

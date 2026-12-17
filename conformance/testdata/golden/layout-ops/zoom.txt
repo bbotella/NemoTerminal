@@ -1,0 +1,124 @@
+{
+  "revision": 13,
+  "session_id": "<session:1>",
+  "label": "lay",
+  "active_window_id": "<window:1>",
+  "windows": [
+    {
+      "window_id": "<window:1>",
+      "label": "Main",
+      "focused_block_id": "<block:3>",
+      "zoomed_block_id": "<block:3>",
+      "tiled_zoomed_block_id": "<block:3>",
+      "layers": [
+        {
+          "layer_id": "<layer:1>",
+          "kind": "tiled",
+          "bounds": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "layout": {
+            "rect": [
+              0,
+              0,
+              1,
+              1
+            ],
+            "split": {
+              "split_id": "<split:1>",
+              "direction": "horizontal",
+              "ratio": 0.5,
+              "before": {
+                "rect": [
+                  0,
+                  0,
+                  0.5,
+                  1
+                ],
+                "split": {
+                  "split_id": "<split:3>",
+                  "direction": "vertical",
+                  "ratio": 0.75,
+                  "before": {
+                    "rect": [
+                      0,
+                      0,
+                      0.5,
+                      0.75
+                    ],
+                    "block_id": "<block:2>"
+                  },
+                  "after": {
+                    "rect": [
+                      0,
+                      0.75,
+                      0.5,
+                      0.25
+                    ],
+                    "block_id": "<block:3>"
+                  }
+                }
+              },
+              "after": {
+                "rect": [
+                  0.5,
+                  0,
+                  0.5,
+                  1
+                ],
+                "block_id": "<block:1>"
+              }
+            }
+          },
+          "blocks": [
+            {
+              "block_id": "<block:2>",
+              "label": "a",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "<uuid:1>"
+            },
+            {
+              "block_id": "<block:3>",
+              "label": "b",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "<uuid:1>"
+            },
+            {
+              "block_id": "<block:1>",
+              "label": "c",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "<uuid:1>"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "client_id": "<client:3>",
+      "principal": {
+        "kind": "peer",
+        "transport": "unix",
+        "display": "uid 501",
+        "uid": 501,
+        "gid": 20,
+        "pid":<pid>
+      },
+      "info": {
+        "kind": "cli",
+        "platform": "macos",
+        "name": "rex",
+        "version": "<version>"
+      },
+      "connected_at": "<time>",
+      "connection_state": "connected"
+    }
+  ]
+}

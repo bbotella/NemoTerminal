@@ -115,6 +115,10 @@ type Bridge struct {
 	tabs    map[string]string // session window ID -> Ghostty tab ID
 	terms   map[string]string // block ID -> Ghostty terminal ID
 	shapes  map[string]string // session window ID -> shape last mirrored
+	trees   map[string]*Node  // session window ID -> tree last mirrored
+	owner   map[string]string // block ID -> session window whose tab holds its terminal
+	win     string            // session window syncWindow is working on
+	left    map[string]bool   // session windows whose tab shows a block that moved away
 	active  string            // session window last made the selected tab
 	focused string            // block whose surface the bridge last focused
 }
@@ -140,6 +144,7 @@ func (b *Bridge) Tab(windowID string) (string, bool) {
 func (b *Bridge) Sync(ctx context.Context, v View) error {
 	if b.tabs == nil {
 		b.tabs, b.terms, b.shapes = map[string]string{}, map[string]string{}, map[string]string{}
+		b.trees, b.owner = map[string]*Node{}, map[string]string{}
 	}
 	roots := map[string]*Node{}
 	shapes := map[string]string{}
@@ -170,6 +175,7 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	for id := range b.shapes {
 		if roots[id] == nil {
 			delete(b.shapes, id)
+			delete(b.trees, id)
 			delete(b.tabs, id)
 		}
 	}
@@ -194,6 +200,17 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 		}
 		b.prune(st)
 	}
+	// Note, before any tab changes, which tabs show a block that now lives
+	// in another window: syncing that window takes the block over.
+	b.left = map[string]bool{}
+	for id, old := range b.trees {
+		for _, blk := range old.leaves(nil) {
+			_, ok := b.terms[blk]
+			if ok && b.owner[blk] == id && blocks[blk] && !roots[id].has(blk) {
+				b.left[id] = true
+			}
+		}
+	}
 	for _, w := range v.Windows {
 		root := roots[w.WindowID]
 		if root == nil || b.shapes[w.WindowID] == shapes[w.WindowID] {
@@ -204,7 +221,10 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			delete(b.shapes, w.WindowID)
 			return err
 		}
-		b.shapes[w.WindowID] = shapes[w.WindowID]
+		b.shapes[w.WindowID], b.trees[w.WindowID] = shapes[w.WindowID], root
+		for _, blk := range root.leaves(nil) {
+			b.owner[blk] = w.WindowID
+		}
 		b.focused = "" // new surfaces take Ghostty's focus
 	}
 	if tab, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
@@ -255,17 +275,21 @@ func (b *Bridge) prune(st State) {
 
 // syncWindow mirrors one session window whose tree changed.
 func (b *Bridge) syncWindow(ctx context.Context, id string, root *Node) error {
+	b.win = id
 	tab, ok := b.tabs[id]
 	if !ok {
 		return b.newTab(ctx, id, root)
 	}
-	if b.knownIn(root) > 0 && b.growable(root) {
+	if b.knownIn(root) > 0 && !b.left[id] && b.kept(b.trees[id], root) && b.growable(root) {
 		return b.grow(ctx, root)
 	}
 	// Splits cannot reproduce the tree: open the tab again, then close the
-	// old one (closing it first could close the window with it).
-	for _, blk := range root.leaves(nil) {
-		delete(b.terms, blk)
+	// old one (closing it first could close the window with it). The old
+	// tab's terminals close with it.
+	for _, blk := range append(root.leaves(nil), b.trees[id].leaves(nil)...) {
+		if b.owner[blk] == id {
+			delete(b.terms, blk)
+		}
 	}
 	if err := b.newTab(ctx, id, root); err != nil {
 		return err
@@ -327,15 +351,68 @@ func (b *Bridge) build(ctx context.Context, n *Node, term string) error {
 	return b.build(ctx, n.Split.After, t2)
 }
 
-// knownIn counts the blocks of a subtree that have a terminal.
+// shown reports whether a block has a terminal in the tab of the session
+// window being synced.
+func (b *Bridge) shown(blk string) bool {
+	_, ok := b.terms[blk]
+	return ok && b.owner[blk] == b.win
+}
+
+// knownIn counts the blocks of a subtree that have a terminal in the tab
+// being synced. A block that came from another window has none there yet.
 func (b *Bridge) knownIn(n *Node) int {
 	k := 0
 	for _, blk := range n.leaves(nil) {
-		if _, ok := b.terms[blk]; ok {
+		if b.shown(blk) {
 			k++
 		}
 	}
 	return k
+}
+
+// kept reports whether the tab shows its blocks the way the new tree
+// arranges them (GHOSTTY-MIRROR-003): the shown blocks keep their order and
+// nesting. A block moved or swapped within the window fails this, and the
+// tab is rebuilt; so is a tab showing a block that left for another window
+// (Bridge.left).
+func (b *Bridge) kept(old, root *Node) bool {
+	var o, n strings.Builder
+	old.only(b.shown).shape(&o)
+	root.only(b.shown).shape(&n)
+	return o.String() == n.String()
+}
+
+func (n *Node) has(blk string) bool {
+	for _, l := range n.leaves(nil) {
+		if l == blk {
+			return true
+		}
+	}
+	return false
+}
+
+// only returns the tree with just the blocks keep accepts, closing up the
+// splits left with one side, as Ghostty does when a surface goes away.
+func (n *Node) only(keep func(string) bool) *Node {
+	switch {
+	case n == nil:
+		return nil
+	case n.Split == nil:
+		if keep(n.BlockID) {
+			return n
+		}
+		return nil
+	}
+	before, after := n.Split.Before.only(keep), n.Split.After.only(keep)
+	switch {
+	case before == nil:
+		return after
+	case after == nil:
+		return before
+	}
+	c := *n.Split
+	c.Before, c.After = before, after
+	return &Node{Split: &c}
 }
 
 // growable reports whether splitting terminals turns what Ghostty shows of

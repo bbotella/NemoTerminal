@@ -198,8 +198,8 @@ func readArgsObject(cmd *cobra.Command, arg string) (map[string]any, error) {
 	return m, nil
 }
 
-// resolveScoped is target.resolve with a full scope object.
-func resolveScoped(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scope map[string]string) (resolveResult, error) {
+// resolveOneScoped is target.resolve with a full scope object.
+func resolveOneScoped(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scope map[string]string) (resolveResult, error) {
 	req := map[string]any{"kinds": kinds, "queries": []string{query}}
 	if len(scope) > 0 {
 		req["scope"] = scope
@@ -234,14 +234,14 @@ func resolveBlockIn(ctx context.Context, c *clientcore.Conn, sess, win, blk stri
 	if s := sessionQuery(sess); s != "" {
 		scope["session"] = s
 	}
-	w, err := resolveScoped(ctx, c, []string{"window"}, win, scope)
+	w, err := resolveOneScoped(ctx, c, []string{"window"}, win, scope)
 	if err != nil {
 		return nil, err
 	}
 	if w.Status != "resolved" {
 		return nil, exitErr(exitTarget, fmt.Errorf("block target %s not found: window %q %s", queryName(blk), win, statusText(w.Status)))
 	}
-	r, err := resolveScoped(ctx, c, []string{"block"}, blk, map[string]string{"session": w.Target.SessionID, "window": w.Target.WindowID})
+	r, err := resolveOneScoped(ctx, c, []string{"block"}, blk, map[string]string{"session": w.Target.SessionID, "window": w.Target.WindowID})
 	if err != nil {
 		return nil, err
 	}

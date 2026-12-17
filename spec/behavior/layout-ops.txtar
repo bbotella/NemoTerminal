@@ -1,0 +1,44 @@
+# covers: LAYOUT-MOVE-001 LAYOUT-SWAP-001 LAYOUT-CLI-MOVE-001 LAYOUT-CLI-SWAP-001 LAYOUT-CLI-RESIZE-001 LAYOUT-ZOOM-001 LAYOUT-CLI-BLOCK-001
+# Blocks move and swap; move checks its arguments; zoom and block focus.
+
+cli new lay
+cli window rename -s lay 1 Main
+cli block rename -s lay shell a
+cli split -s lay --split=right --label b
+cli split -s lay -b b --split=below --label c
+
+# c leaves the stack and takes 30% to the left of a.
+cli move -s lay c left a --ratio 30
+cli session inspect lay --json
+golden move
+
+# b swaps places with a; the focused block stays focused.
+cli swap -s lay a b
+cli session inspect lay --json
+golden swap
+
+cli block move -s lay b below c --ratio 25
+cli block swap -s lay c a
+cli block zoom -s lay -b b --on
+cli block focus -s lay b
+cli session inspect lay --json
+golden zoom
+
+! cli move -s lay below
+stderr 'requires DIRECTION and ANCHOR, with an optional BLOCK'
+! cli move -s lay a up b
+stderr 'second-to-last argument must be a direction word: invalid split direction "up"'
+! cli move -s lay a below a
+stderr 'block and anchor are the same block'
+! cli move -s lay a below b --ratio 100
+stderr '(ratio must be between 1 and 99|--ratio takes a percentage from 1 to 99)'
+! cli move -s lay a below nosuch
+stderr 'block target "nosuch" not found'
+! cli swap -s lay a
+stderr 'accepts 2 arg\(s\), received 1'
+! cli swap -s lay a a
+stderr 'block_id and other_block_id must differ'
+! cli resize
+stderr 'command "(rex|nemo) resize" is not implemented'
+! cli block zoom -s lay a -b a
+stderr 'BLOCK and --block cannot be used together'

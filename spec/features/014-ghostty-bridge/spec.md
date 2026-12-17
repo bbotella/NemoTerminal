@@ -25,6 +25,17 @@ sibling is itself a split (for example a block split off to the right of a stack
 opens a new tab with the whole tree and then closes the old tab; the rebuilt tab ends up last in the tab
 bar. Re-reading an unchanged view issues no Ghostty commands.
 
+### GHOSTTY-MIRROR-003: Rearranging
+Verification: unit
+Ghostty cannot move a surface, so when the blocks a tab shows are rearranged (a block moved or swapped
+within the window, 017), or one of them now belongs to another session window, the bridge rebuilds the tab
+as in GHOSTTY-MIRROR-002, and the tab ends up last. A block that came from another window gets a new
+surface in its new tab; its old surface closes with the old tab. Blocks that closed and new blocks do not
+count as a rearrangement. What is not mirrored: the order of tabs after `session.move_window` (Ghostty has
+no command to move a tab), split ratios (DEV-001), and a session window moved to another session
+(`session.transfer_window`): its tab stays open, still attached to its blocks, until the user closes it;
+the bridge of the destination session shows it as a new tab.
+
 ### GHOSTTY-FOCUS-001: Focus
 Verification: unit
 When the session's active window changes, the bridge selects its tab. When the active window's focused
@@ -59,3 +70,4 @@ naming System Settings > Privacy & Security > Automation, after `--timeout`.
 - 2026-12-17: first draft.
 - 2026-12-17: review 4ac0351: only changed trees are mirrored; group splits rebuild the tab; closing in
   Ghostty detaches until the session window's tree changes.
+- 2026-12-17: GHOSTTY-MIRROR-003: moved and swapped blocks rebuild their tabs.

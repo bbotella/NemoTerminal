@@ -1,0 +1,52 @@
+# covers: LAYOUT-MOVEWIN-001 LAYOUT-SESSMOVE-001 LAYOUT-TRANSFER-001 LAYOUT-CLI-WINMOVE-001 LAYOUT-CLI-SESSMOVE-001
+# Windows and sessions change places; a window moves to another session.
+
+cli new ord
+cli window rename -s ord 1 A
+cli window new -s ord B
+cli window new -s ord C
+
+cli window move -s ord C --before A
+cli window move -s ord A --index 99
+cli window move -s ord --index 2
+cli window ls -s ord
+golden windows
+cli window move -s ord B --after C
+cli window move -s ord A --index 3
+cli window ls -s ord
+golden windows-after
+
+cli new two
+cli new three
+cli session move three --index 1
+cli session move ord --after two
+cli ls
+golden sessions
+cli session move ord --index 99
+cli session move ord --before three
+cli ls
+golden sessions-before
+
+# B moves to session two, keeps running and becomes active there.
+cli window move -s ord B --to two --index 1 --focus
+cli window ls -s two
+golden transfer-to
+cli window ls -s ord
+golden transfer-from
+
+! cli window move -s ord C
+stderr 'at least one of the flags in the group \[before after index to\] is required'
+! cli window move -s ord C --index 0
+stderr '--index must be a positive integer'
+! cli window move -s ord C --before A --after A
+stderr 'if any flags in the group \[before after index\] are set none of the others can be'
+! cli window move -s ord C --before A --focus
+stderr '--focus needs --to'
+! cli window move -s ord C --before C
+stderr 'before_window_id must identify a different window'
+! cli window move -s ord C --to ord
+stderr 'the window is already in that session'
+! cli session move ord
+stderr 'at least one of the flags in the group \[before after index\] is required'
+! cli session move ord --before ord
+stderr 'before_session_id must identify a different session'

@@ -281,3 +281,57 @@ func TestFocusWithoutSurfaceIsQuiet(t *testing.T) {
 		}
 	}
 }
+
+// covers: GHOSTTY-MIRROR-003
+func TestMirrorRebuildsRearrangedTab(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, oneWindow(split("horizontal", leaf("a"), split("vertical", leaf("b"), leaf("c")))))
+	// a and b swap places: the same blocks, arranged differently.
+	got := doSync(t, f, b, oneWindow(split("horizontal", leaf("b"), split("vertical", leaf("a"), leaf("c")))))
+	if !strings.HasPrefix(got, "list,tab W1,") || !strings.HasSuffix(got, ",close T1") {
+		t.Fatalf("swap: commands = %s, want a rebuilt tab", got)
+	}
+	if tab, _ := b.Tab("w"); tab != "T2" {
+		t.Errorf("tab = %s, want T2", tab)
+	}
+	// c moves beside b within the window: rebuilt again.
+	got = doSync(t, f, b, oneWindow(split("horizontal", split("horizontal", leaf("c"), leaf("b")), leaf("a"))))
+	if !strings.HasSuffix(got, ",close T2") {
+		t.Fatalf("move: commands = %s, want a rebuilt tab", got)
+	}
+	// A block closes and a new one splits a shown block: the shown blocks
+	// keep their arrangement, so the tab grows instead.
+	got = doSync(t, f, b, oneWindow(split("horizontal", leaf("c"), split("vertical", leaf("a"), leaf("n")))))
+	if strings.Contains(got, "tab") || !strings.Contains(got, "split") {
+		t.Fatalf("close and split: commands = %s, want a split only", got)
+	}
+}
+
+// covers: GHOSTTY-MIRROR-003
+func TestMirrorMoveAcrossWindows(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, windows("w1", "w1", split("horizontal", leaf("a"), leaf("b")), "w2", leaf("d")))
+	termB, _ := b.Terminal("b")
+	// b moves below d: w1 loses a running block, w2 gains one it never
+	// showed. w1 is rebuilt (its old tab, with b's surface, closes) and w2
+	// grows a surface for b.
+	got := doSync(t, f, b, windows("w1", "w1", leaf("a"), "w2", split("vertical", leaf("d"), leaf("b"))))
+	if !strings.Contains(got, "close T1") || !strings.Contains(got, "split S3 down") {
+		t.Fatalf("commands = %s", got)
+	}
+	if t2, _ := b.Terminal("b"); t2 == termB || t2 == "" {
+		t.Errorf("b still on %q (was %s)", t2, termB)
+	}
+	// Swapping a and d across the two windows rebuilds both.
+	got = doSync(t, f, b, windows("w1", "w1", leaf("d"), "w2", split("vertical", leaf("a"), leaf("b"))))
+	if strings.Count(got, "close ") != 2 {
+		t.Fatalf("swap across windows: commands = %s, want two tabs closed", got)
+	}
+	for _, blk := range []string{"a", "b", "d"} {
+		if _, ok := b.Terminal(blk); !ok {
+			t.Errorf("%s has no terminal", blk)
+		}
+	}
+}

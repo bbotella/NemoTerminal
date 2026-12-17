@@ -41,3 +41,12 @@ func TestNormalizeLetterOnlyShortID(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+// covers: validation §3 (version strings)
+func TestNormalizeJSONVersion(t *testing.T) {
+	in := `"client": {"name": "rex", "version": "1.0.1"}, {"version":"0.0.0-dev"}`
+	want := `"client": {"name": "rex", "version": "<version>"}, {"version": "<version>"}`
+	if got := New().Normalize(in); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

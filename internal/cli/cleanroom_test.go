@@ -27,6 +27,9 @@ func TestHelpTextOwnWords(t *testing.T) {
 		grams[strings.Join(w[i:i+6], " ")] = true
 	}
 	lit := regexp.MustCompile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|`[^`]*`")
+	// A command's usage synopsis ("move [WINDOW] (--before W | ...)") is an
+	// interface identifier, which may match the reference's.
+	synopsis := regexp.MustCompile(`^"[a-z][a-z-]*( [A-Z\[(][^"]*)?"$`)
 	files, _ := filepath.Glob("*.go")
 	more, _ := filepath.Glob("../../cmd/*/*.go")
 	for _, f := range append(files, more...) {
@@ -38,6 +41,9 @@ func TestHelpTextOwnWords(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, l := range lit.FindAllString(string(src), -1) {
+			if synopsis.MatchString(l) {
+				continue
+			}
 			text := strings.ReplaceAll(strings.ToLower(l), "nemo", "rex")
 			tw := word.FindAllString(text, -1)
 			for i := 0; i+6 <= len(tw); i++ {

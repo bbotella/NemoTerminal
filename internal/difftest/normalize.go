@@ -19,6 +19,7 @@ var (
 	rePIDJSON = regexp.MustCompile(`"(pid)": ?\d+`)
 	// Version lines differ by design (DEV-002).
 	reVersionText = regexp.MustCompile(`(?m)^version: \S+$`)
+	reVersionJSON = regexp.MustCompile(`"version": ?"[^"]*"`)
 	rePIDText     = regexp.MustCompile(`(?m)^pid: \d+$`)
 	reToken       = regexp.MustCompile(`"reconnect_token": "[A-Za-z0-9_-]+"`)
 	reSHA256      = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
@@ -76,6 +77,7 @@ func (n *Normalizer) Normalize(s string) string {
 	s = rePIDJSON.ReplaceAllString(s, `"$1":<pid>`)
 	s = rePIDText.ReplaceAllString(s, "pid: <pid>")
 	s = reVersionText.ReplaceAllString(s, "version: <version>")
+	s = reVersionJSON.ReplaceAllString(s, `"version": "<version>"`)
 	s = reToken.ReplaceAllString(s, `"reconnect_token": "<token>"`)
 	s = reSHA256.ReplaceAllString(s, "<sha256>")
 	s = reCommit.ReplaceAllString(s, "<commit>")

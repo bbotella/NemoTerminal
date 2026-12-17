@@ -435,6 +435,7 @@ func newSessionCmd(g *globals) *cobra.Command {
 		}}
 	kill := newKillCmd(g)
 	cmd.AddCommand(ls, inspect, rename, kill)
+	cmd.AddCommand(newSessionMoveCmd(g)) // layout_cmds.go
 	return cmd
 }
 
@@ -547,6 +548,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 			})
 		}}
 	cmd.AddCommand(newc, ls, rename, closec)
+	cmd.AddCommand(windowLayoutCmds(g)...) // layout_cmds.go
 	return cmd
 }
 
@@ -912,64 +914,7 @@ func newCaptureCmd(g *globals) *cobra.Command {
 
 // ---- layout -------------------------------------------------------------------
 
-func newFocusCmd(g *globals) *cobra.Command {
-	var sess string
-	c := &cobra.Command{Use: "focus TARGET", Short: "Focus a window or pane", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-				r, err := resolve(ctx, c, []string{"window", "block"}, args[0], sessionQuery(sess))
-				if err != nil {
-					return err
-				}
-				if r.Status != "resolved" {
-					return targetErr("focus", args[0], r.Status)
-				}
-				if err := attach(ctx, c, r.Target.SessionID); err != nil {
-					return err
-				}
-				if r.Target.Kind == "window" {
-					return c.Call(ctx, "session.focus_window", map[string]string{"session_id": r.Target.SessionID, "window_id": r.Target.WindowID}, nil)
-				}
-				return c.Call(ctx, "session.focus_block", map[string]string{"session_id": r.Target.SessionID, "block_id": r.Target.BlockID}, nil)
-			})
-		}}
-	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
-	return c
-}
-
-func newZoomCmd(g *globals) *cobra.Command {
-	var sess, blk string
-	var on, off bool
-	c := &cobra.Command{Use: "zoom [BLOCK]", Short: "Make a pane fill its window, or undo that", Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 1 {
-				if blk != "" {
-					return exitErr(exitUsage, errors.New("name the block once: either as the argument or with --block"))
-				}
-				blk = args[0]
-			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-				t, err := resolveBlock(ctx, c, sess, blk)
-				if err != nil {
-					return err
-				}
-				if err := attach(ctx, c, t.SessionID); err != nil {
-					return err
-				}
-				req := map[string]any{"session_id": t.SessionID, "block_id": t.BlockID}
-				if on || off {
-					req["zoom"] = on
-				}
-				return c.Call(ctx, "session.zoom_block", req, nil)
-			})
-		}}
-	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
-	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
-	c.Flags().BoolVar(&on, "on", false, "zoom, whatever the current state")
-	c.Flags().BoolVar(&off, "off", false, "unzoom, whatever the current state")
-	c.MarkFlagsMutuallyExclusive("on", "off")
-	return c
-}
+// focus and zoom live in layout_cmds.go.
 
 // ---- blocks -------------------------------------------------------------------
 
@@ -1105,6 +1050,7 @@ func newBlockCmd(g *globals) *cobra.Command {
 	call.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
 	call.Flags().BoolVar(&callJSON, "json", false, "write JSON")
 	cmd.AddCommand(ls, inspect, rename, closec, call)
+	cmd.AddCommand(blockLayoutCmds(g)...) // layout_cmds.go
 	return cmd
 }
 
