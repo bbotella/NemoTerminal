@@ -7,4 +7,4 @@
 - [x] T5 ownership and release on disconnect (TREE-OWNER-001, TREE-OWNER-002)
 - [x] T6 list_blocks/describe_block, focus, zoom, labels, close/destroy (TREE-M-BLOCKS-001, TREE-M-FOCUS-001, TREE-M-LABEL-001, TREE-M-CLOSE-001)
 - [x] T7 scenarios session-lifecycle, window-run with reference goldens
-- [ ] T8 scenarios for focus/zoom/rename/close and inspect output
+- [x] T8 scenarios for focus/zoom/rename/close and inspect output

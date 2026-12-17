@@ -1,0 +1,7 @@
+# covers: SRV-STATUS-001 SRV-WHOAMI-001
+# Text output of whoami and server status outside a pane.
+
+cli whoami
+golden whoami
+cli server status
+golden status

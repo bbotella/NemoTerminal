@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -210,7 +211,11 @@ func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	out := []BlockInfo{}
 	for _, w := range sess.Windows {
-		for _, b := range w.blocks() {
+		// In creation order within each window, as the reference lists
+		// them (TREE-M-BLOCKS-001), not in layout order.
+		bs := slices.Clone(w.blocks())
+		slices.SortStableFunc(bs, func(a, b *Block) int { return a.created.Compare(b.created) })
+		for _, b := range bs {
 			out = append(out, s.placedBlockJSON(b))
 		}
 	}
@@ -278,7 +283,8 @@ func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Erro
 func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		blockReq
-		Zoomed *bool `json:"zoomed"`
+		Zoom   *bool `json:"zoom"`   // the reference's name
+		Zoomed *bool `json:"zoomed"` // accepted too
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -292,6 +298,9 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	zoom := w.Zoomed != b.ID
 	if req.Zoomed != nil {
 		zoom = *req.Zoomed
+	}
+	if req.Zoom != nil {
+		zoom = *req.Zoom
 	}
 	// Activating the window is its own view change, as observed.
 	sess.Active = w.ID

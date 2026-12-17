@@ -1,0 +1,23 @@
+# covers: TREE-M-FOCUS-001 TREE-M-LABEL-001 TREE-M-CLOSE-001 TREE-M-BLOCKS-001 TREE-CLI-INSPECT-001
+# Focus, zoom, renames and closes change the tree as listings show it.
+
+cli new tree
+cli split -s tree --split=right --label right
+cli split -s tree -b shell --split=below --label below
+cli block rename -s tree right side
+cli window rename -s tree 1 Main
+cli session rename tree tree2
+cli zoom -s tree2 side
+cli focus -s tree2 below
+cli block ls -s tree2
+golden blocks
+cli window ls -s tree2
+golden windows
+cli ls
+golden sessions
+
+cli block close -s tree2 side
+cli block ls -s tree2
+golden after-close
+cli session inspect tree2
+golden inspect

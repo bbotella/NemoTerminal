@@ -1,0 +1,12 @@
+you: uid 501 over unix
+endpoint: unix://$SOCKDIR/s.sock
+listener: unix://$SOCKDIR/s.sock (unix, peer_credentials, primary)
+pid: <pid>
+instance: <uuid:1>
+host: <uuid:2>
+started: <time>
+version: <version>
+api: revision 31 (supports 0 to 31)
+exit-empty: false
+sessions: 0
+tailscale: disabled

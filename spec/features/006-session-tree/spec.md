@@ -100,14 +100,16 @@ When an owning client disconnects, each block it owned is released with
 
 ### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
 Verification: diff
-`list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`. `describe_block` returns
+`list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`, window by window and, within a
+window, in the order the blocks were created (not layout order; observed). `describe_block` returns
 `{"block":…, "api":{events,methods}}`. nemo's `api` uses its own descriptions (constitution §4).
 
 ### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
 Verification: diff
 `focus_window` sets the active window: events `active_window_changed`, `session_view_changed`; response
-`{"revision"}`. `zoom_block` toggles zoom on a block and activates its window: response
-`{"block_id","zoomed","revision"}`.
+`{"revision"}`. `zoom_block` toggles zoom on a block, or sets it from the optional `zoom` boolean (nemo also takes
+`zoomed`), and activates its window: response `{"block_id","zoomed","revision"}`. The CLI's `zoom [BLOCK]`
+takes `--on`/`--off`.
 
 ### TREE-M-LABEL-001: set_label, set_window_label, set_block_label
 Verification: diff
@@ -119,3 +121,11 @@ Closing a block removes it from the layout (its sibling takes the parent's place
 emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
 block of a window closes the window. `session.destroy` closes every block (in reverse creation order),
 emits `session_destroyed` as a server-level event, and returns `{}`.
+
+### TREE-CLI-INSPECT-001: session inspect
+Verification: diff
+`session inspect` prints `session:`, `label:`, `active-window:` and `windows:` lines, then `clients:` with one
+indented line per attached client (`DISPLAY over TRANSPORT  AGE ago  CLIENT_ID`), a blank line, and a table
+`WINDOW LABEL ACTIVE FOCUSED BLOCK BLOCKS` with full IDs, columns two spaces apart. With `--json` it prints the
+`session.view` result with the `session.list_clients` list added as `clients`. Ages above a minute are nemo's own
+whole-unit form (`5m`, `3h`, `2d`); only `Ns` has been observed.

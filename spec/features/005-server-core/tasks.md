@@ -9,4 +9,4 @@
 - [x] T7 server.status/version/whoami, help.all (SRV-STATUS-001, SRV-VERSION-001, SRV-WHOAMI-001, SRV-API-001)
 - [x] T8 stop and exit-empty (SRV-LIFE-001, SRV-LIFE-002)
 - [x] T9 unit tests and fuzzers for T3..T8
-- [ ] T10 conformance scenarios for status/whoami text output
+- [x] T10 conformance scenarios for status/whoami text output

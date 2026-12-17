@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -384,12 +385,15 @@ func newSessionCmd(g *globals) *cobra.Command {
 				if err := attach(ctx, c, sid); err != nil {
 					return err
 				}
-				raw, err := c.CallRaw(ctx, "session.view", map[string]string{"session_id": sid})
+				view, err := c.CallRaw(ctx, "session.view", map[string]string{"session_id": sid})
 				if err != nil {
 					return err
 				}
-				_, _ = c.CallRaw(ctx, "session.list_clients", map[string]string{"session_id": sid})
-				return printRaw(cmd.OutOrStdout(), raw)
+				clients, err := c.CallRaw(ctx, "session.list_clients", map[string]string{"session_id": sid})
+				if err != nil {
+					return err
+				}
+				return printInspect(cmd.OutOrStdout(), view, clients, inspJSON, time.Now())
 			})
 		}}
 	inspect.Flags().BoolVar(&inspJSON, "json", false, "write JSON")
@@ -878,8 +882,18 @@ func newFocusCmd(g *globals) *cobra.Command {
 
 func newZoomCmd(g *globals) *cobra.Command {
 	var sess, blk string
-	c := &cobra.Command{Use: "zoom", Short: "Toggle zoom on a pane", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+	var on, off bool
+	c := &cobra.Command{Use: "zoom [BLOCK]", Short: "Make a pane fill its window, or undo that", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				if blk != "" {
+					return exitErr(exitUsage, errors.New("give the block as an argument or with --block, not both"))
+				}
+				blk = args[0]
+			}
+			if on && off {
+				return exitErr(exitUsage, errors.New("--on and --off cannot be used together"))
+			}
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
 				t, err := resolveBlock(ctx, c, sess, blk)
 				if err != nil {
@@ -888,11 +902,17 @@ func newZoomCmd(g *globals) *cobra.Command {
 				if err := attach(ctx, c, t.SessionID); err != nil {
 					return err
 				}
-				return c.Call(ctx, "session.zoom_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil)
+				req := map[string]any{"session_id": t.SessionID, "block_id": t.BlockID}
+				if on || off {
+					req["zoom"] = on
+				}
+				return c.Call(ctx, "session.zoom_block", req, nil)
 			})
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
+	c.Flags().BoolVar(&on, "on", false, "zoom, whatever the current state")
+	c.Flags().BoolVar(&off, "off", false, "unzoom, whatever the current state")
 	return c
 }
 
