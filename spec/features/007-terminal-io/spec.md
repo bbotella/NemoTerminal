@@ -90,6 +90,21 @@ Each OSC 0 or OSC 2 sequence the program writes emits the block event `title_cha
 when the foreground process is known, `"owner": {pid, name}`. Repeated and empty titles are reported too;
 OSC 1 (icon name) and RIS are not (observed).
 
+### TERM-NOTIFY-001: Desktop notifications
+Verification: unit
+OSC 9;TEXT emits the block event `desktop_notification {"title":"","body":TEXT}`, and OSC 777;notify;TITLE;BODY
+emits it with that title (the body keeps any further `;`). OSC 777;notify with no body part, and OSC 99, emit
+nothing (observed).
+
+### TERM-PROGRESS-001: Progress reports
+Verification: unit
+OSC 9;4;STATE[;N] emits the block event `progress_report {"state"[, "progress"]}`. States 0–4 are `remove`,
+`set`, `error`, `indeterminate` and `pause`. `progress` is N clamped to 0–100; `set` without N reports 0,
+`error` and `pause` without N omit it, a non-numeric N is omitted, and `remove` and `indeterminate` never
+carry it. Any other state, or none, makes the sequence an ordinary OSC 9 notification of the text after
+`9;`. Progress is not translated into program status records, and continues after OSC 7501 reports
+(observed). The reference may delay a progress report that closely follows another; nemo emits each at once.
+
 ### TERM-RESIZE-001: Size
 Verification: unit
 The PTY size follows the size set by the block's owning client (`block.event` resize, or attach). A change

@@ -5,4 +5,5 @@
 - [x] T3 removal on exit before child_exited (STATUS-EVT-002)
 - [x] T4 block.method program_status (STATUS-METHOD-001)
 - [x] T5 status scenario with reference goldens
-- [ ] T6 OSC 9;4 progress mapping (OSC7501-LIFE-007) — not observed on the reference yet
+- [x] T6 OSC 9;4: the reference does not map progress into status records (the optional hand-over in
+     OSC7501-LIFE-007 is not used); it emits `progress_report` block events instead (TERM-PROGRESS-001)

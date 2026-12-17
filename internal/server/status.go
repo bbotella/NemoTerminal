@@ -48,6 +48,10 @@ func (t *termBlock) scanStatus(p []byte) {
 				p = append(p, kv{"owner", owner})
 			}
 			t.srv.blockEvent(t.block, "title_changed", p)
+		case bytes.HasPrefix(ev.body, []byte("9;")), bytes.HasPrefix(ev.body, []byte("777;")):
+			if name, p, ok := notifyEvent(strings.ToValidUTF8(string(ev.body), "\uFFFD")); ok {
+				t.srv.blockEvent(t.block, name, p)
+			}
 		case bytes.HasPrefix(ev.body, []byte("133;A")):
 			t.statusDrop(func(s *status.Store) []string { return s.PromptStart() }, "prompt")
 		}
