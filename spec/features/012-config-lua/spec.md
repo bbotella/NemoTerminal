@@ -249,8 +249,8 @@ an action takes any arguments.
 ### CFG-SET-001: rex.set
 Verification: unit
 `rex.set(key, value)` sets a dotted setting while the file loads. The keys nemo knows are
-`resume.defaults`, `resume.trust` and everything below `resume.trust.`; feature 010 reads them
-(RESUME-RULE-060). Any other key is a warning: `rex.set: this version of Rex does not know the setting
+`resume.defaults`, `resume.trust` and everything below `resume.trust.`, which feature 010 reads
+(RESUME-RULE-060), and `terminal.program` and `terminal.program_version` (CFG-SET-003). Any other key is a warning: `rex.set: this version of Rex does not know the setting
 "KEY", so this line has no effect`.
 
 ### CFG-SET-002: Setting shapes
@@ -262,6 +262,14 @@ It also refuses a key that reaches below a value the earlier lines left that is 
 `resume.trust.a.dir.x` after `dir` was set to a word, or `resume.trust.a.flags.-x` after `flags = false`
 (RESUME-RULE-060 says how keys reach into a rule). The rest of a rule is checked by feature 010, which
 leaves out a faulty rule with a warning.
+
+### CFG-SET-003: Terminal identity settings
+Verification: unit
+Source: nemo-choice
+`terminal.program` and `terminal.program_version` set what panes get in `TERM_PROGRAM` and
+`TERM_PROGRAM_VERSION` (TERM-ENV-003). Each takes a string of 1 to 64 printable characters without
+`=`, or `false` for none; anything else is an error and records nothing. The last line setting a key
+wins. `config check` lists them among the settings, and the resume rules do not see them.
 
 ## The server
 

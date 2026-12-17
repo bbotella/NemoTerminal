@@ -11,6 +11,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -800,7 +801,33 @@ func argsSchema(v lua.LValue) (any, error) {
 // knownSetting reports whether nemo knows the setting key: resume.defaults
 // and resume.trust with what lies below it (feature 010 reads them).
 func knownSetting(key string) bool {
-	return key == "resume.defaults" || key == "resume.trust" || strings.HasPrefix(key, "resume.trust.")
+	return key == "resume.defaults" || key == "resume.trust" || strings.HasPrefix(key, "resume.trust.") ||
+		key == "terminal.program" || key == "terminal.program_version"
+}
+
+// termProgramValue checks a terminal.program or terminal.program_version
+// value (CFG-SET-003): a short printable string, or false for none.
+func termProgramValue(key string, v lua.LValue) string {
+	if v == lua.LFalse {
+		return ""
+	}
+	str, ok := v.(lua.LString)
+	if !ok {
+		return fmt.Sprintf("rex.set: %q takes a string, or false for none, not %s", key, typeName(v))
+	}
+	if str == "" || len(str) > 64 || strings.ContainsAny(string(str), "=\x00") || !printable(string(str)) {
+		return fmt.Sprintf("rex.set: %q takes 1 to 64 printable characters without \"=\"", key)
+	}
+	return ""
+}
+
+func printable(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || !utf8.ValidRune(r) {
+			return false
+		}
+	}
+	return utf8.ValidString(s)
 }
 
 // settingShape checks what rex.set itself can tell about a resume setting
@@ -811,6 +838,8 @@ func settingShape(key string, v lua.LValue) string {
 	}
 	_, isTable := v.(*lua.LTable)
 	switch {
+	case key == "terminal.program" || key == "terminal.program_version":
+		return termProgramValue(key, v)
 	case key == "resume.defaults":
 		if v.Type() != lua.LTBool {
 			return fmt.Sprintf("rex.set: %q takes true or false, not %s", key, typeName(v))

@@ -245,8 +245,7 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		// The terminal-type override is kept, so a server started inside
 		// a pane makes the same choice (TI-PICK-003).
 		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" ||
-			k == "TMUX" || k == "TMUX_PANE" || k == "TERM" || k == "COLORTERM" ||
-			k == resume.EnvToken {
+			outerTerminalVar(k) || k == resume.EnvToken {
 			continue
 		}
 		env = append(env, kv)
@@ -271,6 +270,12 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		"REX_SESSION="+sess.ID, "NEMO_SESSION="+sess.ID,
 		"REX_SERVER="+ep, "NEMO_SERVER="+ep,
 	)
+	if name, version := s.termProgram(); name != "" {
+		env = append(env, "TERM_PROGRAM="+name)
+		if version != "" {
+			env = append(env, "TERM_PROGRAM_VERSION="+version)
+		}
+	}
 	if token != "" {
 		env = append(env, resume.EnvToken+"="+token)
 	}

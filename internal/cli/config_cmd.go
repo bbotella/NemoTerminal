@@ -64,7 +64,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 			applied := rules.Apply(resumeSettings(cfg.Settings))
 			diags := append(append([]nlua.Diagnostic{}, cfg.Diagnostics...), settingWarnings(applied.Warnings)...)
 			if asJSON {
-				settings := applied.Settings
+				settings := append(otherSettings(cfg.Settings), applied.Settings...)
 				if settings == nil {
 					settings = []rules.SettingReport{}
 				}
@@ -97,7 +97,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 			} else {
 				// settings: lists the resulting settings that are not
 				// trust rules, which have a section of their own.
-				var plain []rules.SettingReport
+				plain := otherSettings(cfg.Settings)
 				for _, s := range applied.Settings {
 					if !strings.HasPrefix(s.Key, "resume.trust.") {
 						plain = append(plain, s)

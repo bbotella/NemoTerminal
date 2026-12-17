@@ -6,6 +6,7 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
@@ -27,9 +28,33 @@ func newRulesPolicy() *rulesPolicy {
 
 // resumeSettings turns the config's rex.set calls into the engine's input.
 func resumeSettings(ss []nlua.Setting) []rules.Setting {
-	out := make([]rules.Setting, len(ss))
-	for i, s := range ss {
-		out[i] = rules.Setting{Key: s.Key, Value: s.Value, Source: s.Source}
+	out := make([]rules.Setting, 0, len(ss))
+	for _, s := range ss {
+		// Only the resume settings concern the rules; the others
+		// (terminal.*, CFG-SET-003) are read by the server.
+		if s.Key == "resume.defaults" || s.Key == "resume.trust" || strings.HasPrefix(s.Key, "resume.trust.") {
+			out = append(out, rules.Setting{Key: s.Key, Value: s.Value, Source: s.Source})
+		}
+	}
+	return out
+}
+
+// otherSettings returns the settings that are not resume settings, the
+// last value of each key (CFG-SET-003), in the order of their first line.
+func otherSettings(ss []nlua.Setting) []rules.SettingReport {
+	var out []rules.SettingReport
+	at := map[string]int{}
+	for _, s := range ss {
+		if strings.HasPrefix(s.Key, "resume.") {
+			continue
+		}
+		r := rules.SettingReport{Key: s.Key, Value: s.Value, Source: s.Source}
+		if i, ok := at[s.Key]; ok {
+			out[i] = r
+			continue
+		}
+		at[s.Key] = len(out)
+		out = append(out, r)
 	}
 	return out
 }

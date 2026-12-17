@@ -38,6 +38,28 @@ it. It MUST also include `OSC7577_TOKEN` (see OSC7577 TOKEN requirements). Varia
 another multiplexer's pane are removed: `REX_*` and `NEMO_*` from the server's own environment, except
 `REX_TERM` and `NEMO_TERM` (TI-PICK-003), `TMUX` and `TMUX_PANE`.
 
+### TERM-ENV-002: The outer terminal's variables
+Verification: unit
+Source: rex-observed (the families below are those the reference leaves out of a pane; the exact list
+is nemo's)
+A pane's program talks to the server's emulator, not to the terminal the server was started from, so
+variables describing that outer terminal are left out of the child environment: `TERM`, `COLORTERM`,
+`COLORFGBG`, `TERMINFO`, `STY`, `WINDOW`, `WINDOWID`, `SCREENDIR`, `CONEMUANSI`, and every variable
+whose name starts with `TERM_`, `TERMINAL_`, `TERMINFO_`, `LC_TERMINAL`, `GHOSTTY_`, `KITTY_`, `WEZTERM_`,
+`ITERM`, `KONSOLE_`, `ALACRITTY_`, `WT_`, `VTE_`, `VSCODE_`, `WARP_`, `HYPER_`, `TABBY_`, `CONEMU`,
+`TMUX`, `ZELLIJ` or `STY_`. Other variables (`EDITOR`, `PATH`, `WINDOW_X`, …) are passed on.
+
+### TERM-ENV-003: TERM_PROGRAM
+Verification: unit
+Source: nemo-choice (the reference sets `rex` and its own version; DEV-046)
+The child environment includes `TERM_PROGRAM=nemo` and `TERM_PROGRAM_VERSION` set to the server's
+version. The `terminal.program` and `terminal.program_version` settings (CFG-SET-003) change them: a
+`terminal.program` string replaces the name and, unless `terminal.program_version` is also set, leaves
+`TERM_PROGRAM_VERSION` out; `terminal.program = false` leaves out both; `terminal.program_version`
+alone replaces the version and keeps the name. The values in force are those of the configuration the
+server last read successfully, when the pane starts (a reload does not change running panes). A
+client's `env` option cannot replace either variable.
+
 ### TERM-VT-001: Terminal state
 Verification: unit
 Every byte the process writes MUST be fed, in order, to the block's VT emulator (`internal/vt`), which
