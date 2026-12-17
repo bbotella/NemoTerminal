@@ -1,0 +1,90 @@
+# nemo validation strategy
+
+Goal: every requirement in `spec/` is shown to hold by an automated check, and compatibility with Rex is
+proven by running the **same scenarios against both programs**, not assumed from documentation.
+
+## 1. The reference Rex
+- **Pinned version:** `rex 1.0.1` (commit `fd6318a2`, built 2026-12-03), recorded in
+  `testdata/rex/VERSION`. If the installed Rex differs, the differential suite stops and asks for a
+  re-baseline instead of silently comparing against a new version.
+- **The live product outranks the docs.** Rex 1.0.1 exposes 110 API methods; the documentation snapshot
+  lists 83. Schemas are taken from `rex api list` and `rex api describe` (see §4).
+- **The docs are also ahead of the product in places:** they document `rex send --submit`, but Rex 1.0.1
+  rejects that flag. Every documented feature is checked against the pinned binary before it gets a
+  `rex-docs` requirement; features missing from the binary are marked `rex-docs-unreleased`.
+- **Isolation (hard rule):** tests never touch the user's own Rex server. Each test starts a private one:
+  ```
+  rex server run --listen unix://$T/rex.sock --state-dir $T/state \
+                 --config $T/init.lua --restore=false --exit-empty
+  ```
+  The test environment clears `REX_*` and `NEMO_*` (in particular `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`
+  and `REX_CLIENT`, which are set when the tests run inside a Rex pane). It points every client at `$T`,
+  and uses `/bin/sh` with a fixed `PS1`, `HOME=$T/home`, `TERM=xterm-256color` and `LANG=C.UTF-8`. The
+  harness refuses to start if a target socket resolves to the user's default server socket.
+- **Recording versus checking:** Rex is not available in CI. Running the suite with `-record` on a
+  developer machine executes each scenario against the reference Rex and writes normalised results to
+  `testdata/rex/<scenario>.golden`. CI checks nemo against those goldens. Goldens are committed and
+  reviewed like code.
+
+## 2. Test layers
+| # | Layer | Tool | Runs | Proves |
+|---|---|---|---|---|
+| L1 | Unit | `go test`, table-driven | every PR | Pure logic: parsers, target resolution, key notation, resume-flag rules, layout math |
+| L2 | Fuzz | Go native fuzzing, corpus seeded from spec test vectors | PR: 30 s per target; nightly: 30 min | Parsers of untrusted input (OSC 7501/7577, RPC envelope, data frames, key notation, HuJSON) never panic, stay within memory limits, and reject what the spec rejects |
+| L3 | Conformance scenarios | `testscript` `.txtar` in `spec/behavior/` | every PR | Executable behaviour against nemo: CLI output, exit codes, JSON shapes, events |
+| L4 | Differential | Same `.txtar` files, run against Rex in record mode | on record; CI compares with goldens | nemo matches Rex after normalisation (§3) |
+| L5 | API contract | JSON Schemas in `spec/api/` | every PR | Every nemo request and response in L3 is validated against its schema; the method set is compared with Rex's (coverage report) |
+| L6 | Terminal emulation | Recorded byte streams → `capture` | every PR (nemo) and on record (Rex) | The VT state matches: the same bytes replayed into both servers give the same `capture --format text`/`vt` |
+| L7 | Persistence and resilience | Go integration tests | every PR | `kill -9` then restart restores sessions, windows, blocks, labels and cwd; old snapshot formats are accepted (fixtures); newer formats are refused, never overwritten |
+| L8 | Ghostty bridge (Option B) | Go tests driving Ghostty via `osascript` | local and nightly on macOS | The mirrored state, queried through Ghostty's dictionary (tabs, terminals, titles, working directory), matches the server tree; typing through `send key` reaches the block |
+| L9 | Performance and soak | Go benchmarks, compared against Rex | nightly | Budgets in §6 hold; 24 h soak with 50 sessions shows bounded memory |
+| L10 | Dogfooding | Daily use, agents pointed at nemo | continuous | Real workflows; problems found here become scenarios |
+
+## 3. Normalisation for differential comparison
+The normaliser is itself specified and unit-tested. It:
+- Replaces IDs (`session:`, `window:`, `block:`, `split:`, `client:`, `host:` followed by a UUID) with
+  `<kind:N>`, numbered in order of first appearance, so that identity relations are still checked.
+- Replaces timestamps, durations, PIDs, temporary paths (`$T`), host names and version strings with
+  placeholders.
+- Compares JSON structurally: key order is ignored, while array order and value types are checked.
+- Leaves exit codes, error `code`, `status`, event names and event order exactly as they are.
+
+A difference that is accepted on purpose is recorded in `spec/deviations.md` (ID, reason, scenario).
+The harness consults that file and reports the difference as `deviation`, not `fail`.
+
+## 4. Getting the contracts out of the reference
+- **API schemas:** `tools/rexschema` runs `rex api list` and `rex api describe METHOD` against the
+  isolated server and writes `spec/api/<method>.json`. Each schema is then reviewed and marked phase-0,
+  later or out of scope. Go types in `pkg/proto` are generated from these files, and so is nemo's own
+  `help.all`/introspection output.
+- **CLI grammar:** `rex <cmd> --help` output is parsed into a draft `spec/cli/commands.yaml`, which is then
+  edited by hand. Golden tests compare `nemo <cmd> --help` structure (commands and flags) with it.
+- **Wire format (spikes S1, S2):** `tools/sockproxy` sits between a Rex client and the isolated Rex server
+  and logs frames, so the envelope and data-stream framing can be documented in `spec/protocols/`. This is
+  black-box observation of the interface only, as the constitution §4 requires.
+
+## 5. Traceability
+- Tests cite requirements: Go tests use `// covers: OSC7501-PARSE-003, …`; `.txtar` files use a header line
+  `# covers: CLI-TARGET-003`.
+- `tools/spectrace` collects all requirement IDs in `spec/` and all citations in tests, and writes
+  `spec/TRACE.md` (requirement → tests → last result).
+- CI fails if a requirement marked `approved` or later has no covering test, or if a test cites an unknown
+  ID.
+
+## 6. Performance budgets (initial; refined after the first Rex measurements)
+| Metric | Budget |
+|---|---|
+| Key press → echo visible in an attached pane (local) | p99 ≤ 5 ms added by nemo |
+| Throughput: `cat` of 100 MiB in a block | ≥ 80% of Rex's time on the same machine |
+| Idle server with 10 blocks | ≤ 1% CPU and ≤ 120 MiB RSS plus scrollback |
+| Restore after `kill -9` with 20 blocks | ≤ 1 s until the sessions are listed |
+
+## 7. CI
+- Linux amd64/arm64 and macOS arm64; `go test -race`; lint; short fuzz runs; spectrace.
+- Nightly: long fuzz runs, soak, benchmarks, and L8 on a macOS machine with Ghostty (TCC automation
+  permission granted once; this is a manual setup step).
+- Re-recording goldens is a manual, reviewed step on a machine with the pinned Rex.
+
+## 8. Definition of done for a requirement
+`draft` → `approved` (reviewed, with its tests written and failing) → `implemented` (tests pass locally) →
+`verified` (passes in CI, and either the differential golden matches or a deviation is recorded).

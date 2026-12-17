@@ -1,0 +1,75 @@
+# nemo architecture
+
+## Long-term shape
+```
+             ┌──────────── nemo server (Go) ────────────┐
+ programs ◀─▶│ PTY ─▶ VT state (libghostty-vt) ─▶ scrollback │
+             │ session tree · persistence · Lua · events  │
+             │ control RPC (JSON) · data stream (raw VT)  │
+             └──────▲──────────────────▲───────────────────┘
+                    │ unix / named pipe / SSH / Tailscale
+   ┌────────────────┼──────────────┬───────────────────────────┐
+ nemo CLI     nemo attach      nemo ghostty bridge      (later) native apps:
+ (scripts,    (single-pane     (mirrors the layout       Go client core +
+  agents)      relay)           into Ghostty)            libghostty-vt + native UI
+```
+The native apps follow the Tailscale model: a shared Go **client core** compiled as a C library, plus a
+native UI per platform (Swift on macOS and iOS, GTK4 on Linux, our own renderer on Windows). Phases:
+0 server and CLI → 1 client core → 2 macOS → 3 iOS → 4 Linux → 5 Windows.
+
+## Phase 0 scope (current)
+In scope:
+- The server: PTYs, VT state, sessions/windows/blocks/layout, control API, events, data stream,
+  persistence and restore, OSC 7501/7577, Lua config (`init.lua`), and the local Unix socket transport.
+- The CLI: the core command set listed in `roadmap.md`.
+- **Ghostty as the window manager (Option B)**:
+  - `nemo attach -b BLOCK` is a thin single-pane relay running inside one Ghostty split.
+  - `nemo ghostty` is a macOS bridge that mirrors server layout changes into Ghostty windows, tabs and
+    splits through Ghostty's AppleScript dictionary (Ghostty ≥ 1.3).
+
+Out of scope for phase 0: Tailscale, login server, shared server, Windows, device policy, forwards, `cp`,
+audio, pairing, and a compositor TUI (Option A).
+
+## Option B data flow
+```
+Ghostty split ──runs──▶ nemo attach -b block:… ──data stream──▶ server block
+     ▲   keys/resize ─────────────┘                     │
+     │                                                  │ events (window/block created, closed, focus…)
+     └──── AppleScript (new tab / split / focus / close) ◀── nemo ghostty (bridge, subscribed to events)
+```
+- **Attach** puts its tty in raw mode. On connect it paints the block's snapshot, then optionally replays
+  scrollback into Ghostty's own scrollback. After that it relays bytes both ways and reports size changes.
+  When its split closes, it receives SIGHUP and detaches; it MUST NOT close the block.
+- **Key handling (spike K1):** attach enables the kitty keyboard protocol so that keys arrive with their
+  full modifiers. It routes them through `client.key`, so Lua bindings and nemo actions get the first
+  chance, matching Rex. Ghostty's own Cmd-key bindings stay with Ghostty.
+- **Bridge:** keeps a map from nemo window to Ghostty tab and from nemo block to Ghostty terminal
+  (Ghostty IDs are stable). It applies server events as AppleScript calls. Split ratios are approximated
+  with `perform action` resize steps. This is a recorded deviation: layouts are mirrored only roughly.
+- The mirroring is one-way: tabs and splits created directly in Ghostty are unknown to the server. Users
+  bind keys to nemo actions instead.
+
+## Go module layout (proposed)
+| Package | Role | May import |
+|---|---|---|
+| `cmd/nemo` | Entry point; routes to the server, CLI, attach or bridge | everything |
+| `internal/server` | Session tree, RPC dispatch, events, limits | vt, pty, persist, osc, lua, proto |
+| `internal/pty` | PTY spawning and resizing (Unix first; ConPTY later) | — |
+| `internal/vt` | `Terminal` interface; `ghostty` (cgo) and fallback implementations | — |
+| `internal/osc` | OSC 7501/7577 parsers and validators (pure, fuzzed) | — |
+| `internal/persist` | Snapshot store, versioned format | — |
+| `internal/lua` | Lua 5.1 VM host, `rex`/`nemo` global tables | proto |
+| `pkg/proto` | Wire types generated from `spec/api`, envelope, data-stream framing | — |
+| `pkg/clientcore` | Connection, target resolution, keymap engine, actions. **No server imports.** | proto |
+| `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore |
+| `internal/attach` | Single-pane relay | clientcore |
+| `internal/ghostty` | AppleScript bridge (darwin build tag) | clientcore |
+
+## Spikes before feature specs are finalised
+| ID | Question | Settled by |
+|---|---|---|
+| S1 | Control RPC envelope and framing on the Unix socket | Black-box observation of the reference Rex: connect as a client and record the hello and replies |
+| S2 | Data stream framing (`/api/data`, `rex.data.terminal.v1`) | Same as S1 |
+| S3 | Is libghostty-vt usable from cgo for headless state, snapshot and capture? Compare with a pure-Go VT | Prototype plus capture golden tests |
+| K1 | Do unbound Cmd/Super keys reach attach under the kitty protocol inside Ghostty? | Prototype in Ghostty 1.4 |
+| G1 | Can AppleScript mirror a layout quickly enough (latency, flicker), and are ratios good enough? | Prototype bridge |

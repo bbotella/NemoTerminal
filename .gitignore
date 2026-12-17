@@ -1,0 +1,7 @@
+# Review records are local working files; only the reviewer brief is tracked.
+.reviews/*
+!.reviews/REVIEWER.md
+
+# Third-party documentation and our notes on it stay local (not ours to
+# redistribute). Fetch them with tools/fetch-rex-docs.sh.
+research/
