@@ -1,0 +1,19 @@
+# covers: TREE-DETACHED-001 TREE-DETACHED-002
+# session.new_block starts a block outside every window.
+
+cli new det
+cli api call -s det session.new_block '{"flavor":"com.superlogical.terminal.shell","label":"bg","options":{"command":["/bin/sh","-c","echo bg-ok; exec sleep 60"]}}'
+stdout '^\{"block_id":"block:[0-9a-f-]+","revision":1\}$'
+cli block ls -s det
+golden blocks
+cli capture -s det -b bg --trim
+stdout '^bg-ok$'
+! cli focus -s det bg
+stderr 'not found in any window'
+! cli api call -s det session.new_block '{"flavor":"com.superlogical.nosuch"}'
+stderr 'block flavor not found: "com.superlogical.nosuch"'
+cli api call -s det session.list_blocks
+stdout '"label":"bg",[^}]*"placement":"detached"}'
+cli kill det
+cli ls
+! stdout det

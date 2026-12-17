@@ -101,7 +101,8 @@ When an owning client disconnects, each block it owned is released with
 ### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
 Verification: diff
 `list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`, window by window and, within a
-window, in the order the blocks were created (not layout order; observed). `describe_block` returns
+window, in the order the blocks were created (not layout order; observed), then the session's detached
+blocks (TREE-DETACHED-001) with `"placement":"detached"` and no `window_id`. `describe_block` returns
 `{"block":…, "api":{events,methods}}`. nemo's `api` uses its own descriptions (constitution §4).
 
 ### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
@@ -121,7 +122,9 @@ emits only the view change (observed).
 Verification: diff
 Closing a block removes it from the layout (its sibling takes the parent's place), ends its process,
 emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
-block of a window closes the window. `session.destroy` closes every block (in reverse creation order),
+block of a window closes the window: `window_closed`, then `active_window_changed` when it was the active
+window, before `session_view_changed`. Closing the last window does not destroy the session
+(TREE-EMPTY-001). `session.destroy` closes every block (in reverse creation order),
 emits `session_destroyed` as a server-level event, and returns `{}`.
 
 ### TREE-CLI-INSPECT-001: session inspect
@@ -155,6 +158,26 @@ window, and an empty block query names the window's focused block. A window scop
 window, or more than one, makes every query in the request `not_found` or `ambiguous`, with a `reason`
 naming the window scope. A window scope on a request for `window` or `session` targets fails with
 `bad_request`.
+
+### TREE-M-RESOLVE-005: Ambiguity and where
+Verification: unit
+An `ambiguous` result carries `candidates`, the targets the query matched at the stage that decided it
+(for the default query, every session; for an ambiguous session or window scope, the sessions or windows
+that scope matched). Without a session scope on a server with more than one session, `where` names the
+session: `window N of LABEL` for a block, `in LABEL` for a window (which otherwise has no `where`). A
+failed result explains itself in `reason`: the default query on a server without sessions (nemo: `there
+are no sessions`), the default query with several sessions and no scope (nemo: `more than one session
+exists`, adding `; choose one with -s` when blocks or windows are asked for), the default block or window
+of a session without windows (`session has no windows`), and a session scope that fails (`session scope:
+session "Q" not found` or `is ambiguous`). Client results carry candidates too.
+
+### CLI-TARGET-ERR-001: Target errors
+Verification: conformance
+A target that does not resolve exits 3 with `KIND target NAME not found` or `KIND target NAME is ambiguous`,
+where NAME is the quoted query or `default`, followed by `: REASON` when the server gave one. An ambiguous
+target then lists its candidates, one per line, indented by two spaces, in aligned columns two spaces
+apart: the kind (only when the candidates are of more than one kind), the label, `…` and the last six
+characters of the ID, and `where`. Trailing blanks are dropped.
 
 ### TREE-M-RESOLVE-004: Client targets
 Verification: conformance
@@ -207,3 +230,83 @@ after a usage error; an unknown subcommand is a usage error (exit 2) naming the 
 `(ACTION | SCRIPT | -e CODE) [KEY=VALUE...]`, `window new` reads `[-s SESSION] [LABEL] [-- COMMAND...]`,
 and `block call`/`api call` name their argument `ARGS`. Every `ls` command may also be spelt `list`, and
 `api list` may be spelt `api ls`.
+
+### CLI-HELP-001: Help layout
+Verification: conformance
+`--help` prints the description, a blank line, then `Usage:`, `Commands:` (each name with its aliases, as
+`ls, list`), `Options:` (the command's own flags) and `Global options:` (the flags every command takes, in
+the order `-S`, `-C`, `--autostart`, `--timeout`, `--color`, `-v`), each section after a blank line and with
+no closing hint line. Flags are listed in the order they are defined, `-h` last, a flag's value is named in
+capitals (`--session SESSION`), and a default is shown unquoted. The top-level help sorts its commands into
+the reference's groups (`Common commands:`, `Layout:`, `Resources:`, `Automation:`, `Server:`, `Other:`)
+and its options by name. The `window` and `block` groups take no `-s` of their own: each subcommand that
+acts in a session has its own `-s`, and `block new`, `block types` and `block stream` refuse it as an
+unknown flag (exit 2). Descriptions are nemo's own.
+
+### CLI-COLOR-001: Color and verbosity
+Verification: conformance
+`--color WHEN` takes `auto` (the default), `always` or `never`; anything else is a usage error (exit 2)
+naming the three. Color applies to the `Error:` prefix of an error, printed bold red: with `always`
+always, with `never` never, and with `auto` when stderr is a terminal and `NO_COLOR` is unset or empty.
+`-v`/`--verbose` may be repeated and is accepted everywhere; like the reference's, it prints nothing more
+today.
+
+### CLI-SHELL-001: Shell flags
+Verification: conformance
+`new`, `session new`, `window new`, `run` and `split` take `--shell SHELL` and `--interactive`, sent as the
+terminal options `shell` and `interactive` (TERM-SHELL-001); `--shell none` also sends `login: false`.
+Both are checked before connecting, as usage errors (exit 2): `--shell` without a command, and
+`--interactive` without a command or with `--shell none`. `run` and `split` also take `-w WINDOW`, which
+picks the focused pane of that window to split, resolved with the session and window scopes together. On
+`run`, `--split DIRECTION` makes it split a pane instead of opening a window, placed by `--ratio`, `-b` and
+`-w`; any of those three without `--split` is a usage error. `run` and `split` take `--label`; only they and `window new`
+take `--focus`.
+
+## Sessions without windows
+
+### TREE-EMPTY-001: A session outlives its windows
+Verification: conformance
+A session stays when its last window closes, whether through `session.close_window`, `block.close`, its
+last program exiting, or `session.transfer_window` moving the window away; only `session.destroy` removes a
+session. `session.create` without `initial_windows` makes such a session and its reply then has no
+`initial_windows`. For a session without windows:
+- `ls` lists it, `session.view` (and the view of `session.attach`) has no `active_window_id` and no
+  `windows`, and `session.list_blocks` lists only its detached blocks;
+- `target.resolve` of the default block or window in it is `not_found` with the reason `session has no
+  windows`, so `split`, `send`, `capture`, `zoom` and `block focus` fail with exit 3 when they default to
+  it, and `session inspect` prints no window table;
+- `session.focus_next_window`, `session.focus_previous_window`, `session.focus_next_pane`,
+  `session.focus_previous_pane`, `session.focus_direction`, `session.zoom_block` and
+  `session.close_window` fail with `conflict` (409), message `session has no windows`;
+- `session.new_window` (so `window new` and `run` without `--split`) works and makes the new window the
+  active one.
+The events of the last window closing are those of TREE-M-CLOSE-001 with an empty
+`active_window_changed {}`; no `session_destroyed` follows. With `--exit-empty`, a session without windows
+still counts as a session (SRV-LIFE-002).
+
+## Detached blocks
+
+### TREE-DETACHED-001: session.new_block
+Verification: unit
+`session.new_block {session_id, flavor, label?, options?}` creates a block that belongs to the session but
+to no window (a detached block). Rex 1.0.1 offers no CLI command for it (`block new` is not implemented,
+CLI-STUB-001), only this method. `flavor` is required (`bad_request` without it); a flavor nemo cannot
+create is `not_found` with `block flavor not found: "FLAVOR"`. Options are those of a terminal block
+(TERM-SPAWN-001, TERM-SHELL-001). The session may have no windows. Events: `block_created`,
+`block_owner_changed {reason: "create"}` when the caller is attached, then `block_event process_changed`;
+the view does not change, and the reply is `{"block_id","revision"}` with the session's current revision.
+`target.resolve` finds detached blocks by ID, label and ID suffix; the target has no `window_id`, and
+`where` is `detached`, or `detached in LABEL` when it names the session (TREE-M-RESOLVE-005). A default
+(empty) block query never names a detached block. `session.describe_block` reports
+`"placement":"detached"`, and `block ls` prints `-` in its WINDOW column.
+
+### TREE-DETACHED-002: Living outside a window
+Verification: unit
+A detached block takes block methods (`write`, `capture`, …), data streams and `block.close` like any
+block. Closing it, its program exiting (with `exit.on_completion`), renaming it, and releasing it when its
+owner disconnects emit their usual block events but change no view: the revision stays and no
+`session_view_changed` is sent. `session.focus_block`, `session.zoom_block`, `session.swap_blocks`,
+`session.resize_pane`, a `session.new_split` anchor and a `session.move_block` anchor fail with
+`not_found` (`block ID not found in any window`). `session.move_block` with a detached `block_id` places it
+beside the anchor as a move would, takes it out of the detached list, and bumps the revision once.
+`session.destroy` ends detached blocks with the others.

@@ -1,0 +1,18 @@
+# covers: CLI-TARGET-ERR-001 TREE-M-RESOLVE-005
+# An ambiguous target lists its candidates.
+
+cli new dup
+cli new dup
+! cli session inspect dup
+stderr '^Error: session target "dup" is ambiguous$'
+stderr '^  dup  …[0-9a-f]{6}$'
+! cli capture -b shell
+stderr '^Error: block target "shell" is ambiguous$'
+stderr '^  shell  …[0-9a-f]{6}  window 1 of dup$'
+! cli window inspect 1
+stderr '^  Window [0-9a-f]+  …[0-9a-f]{6}  in dup$'
+! cli split
+stderr '^Error: block target default is ambiguous: '
+stderr '^  dup  …[0-9a-f]{6}$'
+! cli capture -s dup
+stderr 'session scope: session "dup" is ambiguous'

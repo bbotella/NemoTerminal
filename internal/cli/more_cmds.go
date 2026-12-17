@@ -46,7 +46,9 @@ func addMoreCommands(g *globals, root *cobra.Command) {
 		s.AddCommand(n)
 	}
 	if w := sub(root, "window"); w != nil {
-		w.AddCommand(newWindowInspectCmd(g))
+		insp := newWindowInspectCmd(g)
+		sessionFlagFirst(insp, new(string))
+		w.AddCommand(insp)
 	}
 	if b := sub(root, "block"); b != nil {
 		send, key, capture := newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g)
@@ -56,10 +58,6 @@ func addMoreCommands(g *globals, root *cobra.Command) {
 	}
 	if a := sub(root, "api"); a != nil {
 		a.AddCommand(newAPIDescribeCmd(g))
-		if l := sub(a, "list"); l != nil {
-			// The list prints names only already; -q asks for exactly that.
-			l.Flags().BoolP("quiet", "q", false, "print method names only")
-		}
 	}
 	root.AddCommand(newClientCmd(g))
 	fixGroups(root)
@@ -83,10 +81,7 @@ func addListAliases(c *cobra.Command) {
 // fixGroups gives commands that group subcommands the reference's usage line
 // and turns an unknown subcommand into a usage error (CLI-USAGE-001).
 func fixGroups(root *cobra.Command) {
-	tmpl := strings.Replace(root.UsageTemplate(),
-		"{{if .Runnable}}\n  {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}\n  {{.CommandPath}} [command]{{end}}",
-		"{{if .HasAvailableSubCommands}}\n  {{.CommandPath}} [command] [flags]{{else if .Runnable}}\n  {{.UseLine}}{{end}}", 1)
-	root.SetUsageTemplate(tmpl)
+	setHelpLayout(root)
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		for _, s := range c.Commands() {
@@ -230,7 +225,8 @@ func resolveBlockIn(ctx context.Context, c *clientcore.Conn, sess, win, blk stri
 	if win == "" {
 		return resolveBlock(ctx, c, sess, blk)
 	}
-	// One request with a window scope, as the reference sends it.
+	// One request with both scopes: the server explains a window scope
+	// that fails (TREE-M-RESOLVE-003).
 	scope := map[string]string{"window": win}
 	if s := sessionQuery(sess); s != "" {
 		scope["session"] = s
@@ -239,13 +235,8 @@ func resolveBlockIn(ctx context.Context, c *clientcore.Conn, sess, win, blk stri
 	if err != nil {
 		return nil, err
 	}
-	if r.Status != "resolved" && strings.HasPrefix(r.Reason, "window scope:") {
-		// The window itself was not found or is ambiguous.
-		return nil, exitErr(exitTarget, fmt.Errorf("block target %s not found: window %q %s", queryName(blk), win,
-			strings.TrimPrefix(r.Reason, fmt.Sprintf("window scope: window %q ", win))))
-	}
 	if r.Status != "resolved" {
-		return nil, exitErr(exitTarget, fmt.Errorf("block target %s %s", queryName(blk), statusText(r.Status)))
+		return nil, r.failure("block")
 	}
 	return r.Target, nil
 }
@@ -274,7 +265,7 @@ func resolveWindowDefault(ctx context.Context, c *clientcore.Conn, sess, q strin
 		return nil, err
 	}
 	if r.Status != "resolved" {
-		return nil, exitErr(exitTarget, fmt.Errorf("window target %s %s", queryName(q), statusText(r.Status)))
+		return nil, r.failure("window")
 	}
 	return r.Target, nil
 }
@@ -290,7 +281,7 @@ func newWindowInspectCmd(g *globals) *cobra.Command {
 				q = args[0]
 			}
 			sess, _ := cmd.Flags().GetString("session")
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				t, err := resolveWindowDefault(ctx, c, sess, q)
 				if err != nil {
 					return err
@@ -368,7 +359,7 @@ func newBlockTypesCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{Use: "types", Short: "List the kinds of block the server can create", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "block_creator.list", map[string]any{})
 				if err != nil {
 					return err
@@ -409,7 +400,7 @@ func newAPIDescribeCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{Use: "describe METHOD", Short: "Show one API method's schemas and notes", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "help.all", nil)
 				if err != nil {
 					return err
@@ -564,7 +555,7 @@ it connects, and may carry a label for people to recognise it by.`}
 	var all, asJSON, quiet, short bool
 	ls := &cobra.Command{Use: "ls", Aliases: []string{"list"}, Short: "List the connected clients", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				req := map[string]any{}
 				if sess != "" {
 					sid, err := resolveSession(ctx, c, sess)
@@ -628,27 +619,22 @@ it connects, and may carry a label for people to recognise it by.`}
 			if len(args) > 0 {
 				q = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "target.resolve", map[string]any{"kinds": []string{"client"}, "queries": []string{q}})
 				if err != nil {
 					return err
 				}
 				var res struct {
-					Results []struct {
-						Status string `json:"status"`
-						Target struct {
-							ClientID string `json:"client_id"`
-						} `json:"target"`
-					} `json:"results"`
+					Results []resolveResult `json:"results"`
 				}
 				if err := json.Unmarshal(raw, &res); err != nil || len(res.Results) != 1 {
 					return fmt.Errorf("unexpected target.resolve reply")
 				}
-				if st := res.Results[0].Status; st != "resolved" {
-					if q == "" && st == "not_found" {
+				if r := res.Results[0]; r.Status != "resolved" || r.Target == nil {
+					if q == "" && r.Status == "not_found" {
 						return exitErr(exitTarget, errors.New("client target default not found: no client of kind app is connected"))
 					}
-					return exitErr(exitTarget, fmt.Errorf("client target %s %s", queryName(q), statusText(st)))
+					return r.failure("client")
 				}
 				raw, err = c.CallRaw(ctx, "client.inspect", map[string]string{"client_id": res.Results[0].Target.ClientID})
 				if err != nil {

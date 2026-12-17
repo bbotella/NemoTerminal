@@ -1,0 +1,47 @@
+# covers: CLI-HELP-001 CLI-COLOR-001 CLI-API-003
+# Help sections, --color and -v, and api list.
+
+cli window ls --help
+stdout '^Options:$'
+stdout '^  -s, --session SESSION '
+stdout '^Global options:$'
+stdout '^  -S, --server SERVER '
+stdout '^      --timeout DURATION '
+stdout '^      --color WHEN '
+stdout '^  -v, --verbose count '
+! stdout '^Flags:$'
+cli --help
+stdout '^Common commands:$'
+stdout '^  ls, list '
+stdout '^Resources:$'
+cli block --help
+! stdout '--session'
+! cli block types -s x
+stderr 'unknown shorthand flag: ''s'' in -s'
+! cli block new -s x f
+stderr 'unknown shorthand flag'
+! cli block stream -s x b
+stderr 'unknown shorthand flag'
+
+! cli --color bogus ls
+stderr '"bogus"'
+stderr '^Usage:$'
+! cli --color always session inspect nosuch
+stderr '^\x1b\[1;31mError:\x1b\[0m session target "nosuch" not found$'
+! cli --color never session inspect nosuch
+stderr '^Error: session target'
+! cli session inspect nosuch
+stderr '^Error: session target'
+cli -vv ls
+cli --verbose ls
+
+cli api list
+stdout '^METHOD +DESCRIPTION$'
+stdout '^session\.list +\S'
+stdout '^Block methods:$'
+stdout '^CREATOR +METHOD +DESCRIPTION$'
+stdout '^com\.superlogical\.terminal +com\.superlogical\.terminal\.write +\S'
+cli api list -q
+stdout '^session\.list$'
+stdout '^com\.superlogical\.terminal\.write$'
+! stdout 'DESCRIPTION'

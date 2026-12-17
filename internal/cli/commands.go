@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -77,7 +78,7 @@ func newServerStatusCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{
 		Use: "status", Short: "Show the server's status", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				return printStatus(ctx, cmd, c, asJSON, false)
 			})
 		},
@@ -233,25 +234,57 @@ func newLsCmd(g *globals) *cobra.Command {
 
 // terminalLaunch are the shared flags that start a program.
 type terminalLaunch struct {
-	cwd      string
-	keepOpen bool
-	env      []string
-	label    string
-	focus    bool
+	cwd         string
+	keepOpen    bool
+	shell       string
+	interactive bool
+	env         []string
+	label       string
+	focus       bool
 }
 
-func (t *terminalLaunch) flags(c *cobra.Command) {
-	c.Flags().StringVarP(&t.cwd, "cwd", "c", "", "start in directory DIR")
+// flags adds the launch flags; label and focus add --label and --focus,
+// which only some commands take (as in the reference).
+func (t *terminalLaunch) flags(c *cobra.Command, label, focus bool) {
+	c.Flags().StringVarP(&t.cwd, "cwd", "c", "", "start in directory `DIR`")
 	c.Flags().BoolVar(&t.keepOpen, "keep-open", false, "keep the pane open after the program exits")
-	c.Flags().StringArrayVar(&t.env, "env", nil, "pass NAME or NAME=VALUE to the program (repeatable)")
-	c.Flags().StringVar(&t.label, "label", "", "label the new pane")
-	c.Flags().BoolVar(&t.focus, "focus", true, "focus the new pane")
+	c.Flags().StringVar(&t.shell, "shell", "", "start COMMAND through `SHELL`, reading its login files (none: start it directly)")
+	c.Flags().BoolVar(&t.interactive, "interactive", false, "have the shell read its interactive startup files too (such as ~/.zshrc)")
+	c.Flags().StringArrayVar(&t.env, "env", nil, "pass `NAME` or NAME=VALUE to the program (repeatable)")
+	if label {
+		c.Flags().StringVar(&t.label, "label", "", "label the new pane `TEXT`")
+	}
+	t.focus = true
+	if focus {
+		c.Flags().BoolVar(&t.focus, "focus", true, "focus the new pane")
+	}
+}
+
+// check refuses shell flags that cannot apply, before connecting
+// (CLI-SHELL-001).
+func (t *terminalLaunch) check(argv []string) error {
+	if t.shell != "" && len(argv) == 0 {
+		return exitErr(exitUsage, errors.New("--shell needs a command after --"))
+	}
+	if t.interactive && (len(argv) == 0 || t.shell == "none") {
+		return exitErr(exitUsage, errors.New("--interactive needs a command started through a shell"))
+	}
+	return nil
 }
 
 func (t *terminalLaunch) block(argv []string) map[string]any {
 	opts := map[string]any{}
+	if t.shell != "" {
+		opts["shell"] = t.shell
+		if t.shell == "none" {
+			opts["login"] = false
+		}
+	}
 	if len(argv) > 0 {
 		opts["command"] = argv
+	}
+	if t.interactive {
+		opts["interactive"] = true
 	}
 	if t.cwd != "" {
 		if abs, err := absPath(t.cwd); err == nil {
@@ -311,6 +344,9 @@ func newNewCmd(g *globals) *cobra.Command {
 			} else if len(args) > 0 {
 				label, argv = args[0], nil
 			}
+			if err := tl.check(argv); err != nil {
+				return err
+			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				var st map[string]any
 				_ = c.Call(ctx, "server.status", nil, &st)
@@ -339,7 +375,7 @@ func newNewCmd(g *globals) *cobra.Command {
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
 	c.Flags().StringVar(&winLabel, "window", "", "label the first window LABEL")
-	tl.flags(c)
+	tl.flags(c, false, false)
 	return c
 }
 
@@ -347,7 +383,7 @@ func newKillCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use: "kill SESSION...", Short: "Destroy sessions and end their programs", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				return destroySessions(ctx, c, args)
 			})
 		},
@@ -366,7 +402,7 @@ func destroySessions(ctx context.Context, c *clientcore.Conn, qs []string) error
 			return err
 		}
 		if r.Status != "resolved" {
-			return targetErr("session", q, r.Status)
+			return r.failure("session")
 		}
 		if !seen[r.Target.SessionID] {
 			seen[r.Target.SessionID] = true
@@ -396,7 +432,7 @@ func newSessionCmd(g *globals) *cobra.Command {
 			if len(args) > 0 {
 				q = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				sid, err := resolveSession(ctx, c, q)
 				if err != nil {
 					return err
@@ -422,7 +458,7 @@ func newSessionCmd(g *globals) *cobra.Command {
 			if len(args) == 2 {
 				q, label = args[0], args[1]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				sid, err := resolveSession(ctx, c, q)
 				if err != nil {
 					return err
@@ -444,24 +480,26 @@ func newSessionCmd(g *globals) *cobra.Command {
 func newWindowCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "window", Short: "Manage windows (tabs)"}
 	var sess string
-	cmd.PersistentFlags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 
 	var newJSON bool
 	var tl terminalLaunch
 	newc := &cobra.Command{Use: "new [-s SESSION] [LABEL] [-- COMMAND...]", Short: "Open a window",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			label, argv := splitLabel(cmd, args)
+			if err := tl.check(argv); err != nil {
+				return err
+			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				return newWindow(ctx, cmd, c, sess, label, argv, &tl, newJSON, false, false)
 			})
 		}}
 	newc.Flags().BoolVar(&newJSON, "json", false, "write JSON")
-	tl.flags(newc)
+	tl.flags(newc, false, true)
 
 	var lsJSON bool
 	ls := &cobra.Command{Use: "ls", Short: "List windows", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				sid, err := resolveSession(ctx, c, sess)
 				if err != nil {
 					return err
@@ -510,7 +548,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 			if len(args) == 2 {
 				q, label = args[0], args[1]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				t, err := resolveWindowDefault(ctx, c, sess, q)
 				if err != nil {
 					return err
@@ -523,7 +561,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 		}}
 	closec := &cobra.Command{Use: "close WINDOW...", Short: "Close windows", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				// Every target is resolved before anything closes (CLI-CLOSE-001).
 				var ts []*target
 				for _, q := range args {
@@ -532,7 +570,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 						return err
 					}
 					if r.Status != "resolved" {
-						return targetErr("window", q, r.Status)
+						return r.failure("window")
 					}
 					ts = append(ts, r.Target)
 				}
@@ -549,6 +587,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 		}}
 	cmd.AddCommand(newc, ls, rename, closec)
 	cmd.AddCommand(windowLayoutCmds(g)...) // layout_cmds.go
+	sessionFlags(cmd, &sess)
 	return cmd
 }
 
@@ -589,26 +628,23 @@ func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess
 			return err
 		}
 	}
-	if !wait {
-		if !asJSON {
-			// window new prints the window, run prints the pane.
-			var out struct {
-				WindowID string   `json:"window_id"`
-				BlockIDs []string `json:"block_ids"`
-			}
-			_ = json.Unmarshal(raw, &out)
-			if printBlock && len(out.BlockIDs) > 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), out.BlockIDs[0])
-			} else {
-				fmt.Fprintln(cmd.OutOrStdout(), out.WindowID)
-			}
-		}
-		return nil
-	}
 	var out struct {
+		WindowID string   `json:"window_id"`
 		BlockIDs []string `json:"block_ids"`
 	}
 	_ = json.Unmarshal(raw, &out)
+	if !asJSON {
+		// window new prints the window, run prints the pane, also before
+		// waiting for it (EVT-RUN-001).
+		if printBlock && len(out.BlockIDs) > 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), out.BlockIDs[0])
+		} else {
+			fmt.Fprintln(cmd.OutOrStdout(), out.WindowID)
+		}
+	}
+	if !wait {
+		return nil
+	}
 	return waitExit(c, out.BlockIDs[0], 0)
 }
 
@@ -675,48 +711,67 @@ func exitFromEvent(payload json.RawMessage, blockID string) (int, bool) {
 }
 
 func newRunCmd(g *globals) *cobra.Command {
-	var sess string
-	var asJSON, wait, split bool
+	var sess, win, blk, dir string
+	var ratio int
+	var asJSON, wait bool
 	var tl terminalLaunch
 	c := &cobra.Command{Use: "run [flags] -- COMMAND...", Short: "Start a program in a fresh window",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if split {
-				return doSplit(cmd, g, sess, "", "right", 50, args, &tl, asJSON, wait)
+			if dir == "" {
+				// -w, -b and --ratio say where a split goes (CLI-SHELL-001).
+				for _, name := range []string{"window", "block", "ratio"} {
+					if cmd.Flags().Changed(name) {
+						return exitErr(exitUsage, fmt.Errorf("--%s needs --split", name))
+					}
+				}
+			}
+			if err := tl.check(args); err != nil {
+				return err
+			}
+			if dir != "" {
+				return doSplit(cmd, g, sess, win, blk, dir, ratio, args, &tl, asJSON, wait)
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ctx = context.WithoutCancel(ctx) // --wait is not bound by --timeout
 				return newWindow(ctx, cmd, c, sess, "", args, &tl, asJSON, wait, true)
 			})
 		}}
-	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
+	c.Flags().StringVar(&dir, "split", "", "split a pane instead, putting the new one in `DIRECTION` from it (right, left, above or below)")
+	c.Flags().IntVar(&ratio, "ratio", 50, "with --split, the `PCT` percent of the space the new pane gets")
+	c.Flags().StringVarP(&blk, "block", "b", "", "with --split, split pane `BLOCK` (default: the focused one)")
+	c.Flags().StringVarP(&sess, "session", "s", "", "act on session `SESSION`")
+	c.Flags().StringVarP(&win, "window", "w", "", "with --split, split the focused pane of window `WINDOW`")
+	tl.flags(c, true, true)
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
 	c.Flags().BoolVar(&wait, "wait", false, "wait for the command and exit with its status")
-	c.Flags().BoolVar(&split, "split", false, "split the current pane instead of opening a window")
-	tl.flags(c)
 	return c
 }
 
 func newSplitCmd(g *globals) *cobra.Command {
-	var sess, blk, dir string
+	var sess, win, blk, dir string
 	var ratio int
 	var asJSON, wait bool
 	var tl terminalLaunch
 	c := &cobra.Command{Use: "split [flags] [-- COMMAND...]", Short: "Split a pane",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return doSplit(cmd, g, sess, blk, dir, ratio, args, &tl, asJSON, wait)
+			if err := tl.check(args); err != nil {
+				return err
+			}
+			return doSplit(cmd, g, sess, win, blk, dir, ratio, args, &tl, asJSON, wait)
 		}}
-	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
-	c.Flags().StringVarP(&blk, "block", "b", "", "split pane BLOCK")
-	c.Flags().StringVar(&dir, "split", "right", "where the new pane goes: left, right, above or below")
-	c.Flags().IntVar(&ratio, "ratio", 50, "percent of the space the new pane gets")
+	c.Flags().StringVar(&dir, "split", "right", "put the new pane in `DIRECTION` from the split one (right, left, above or below)")
+	c.Flags().IntVar(&ratio, "ratio", 50, "the `PCT` percent of the space the new pane gets")
+	c.Flags().StringVarP(&blk, "block", "b", "", "split pane `BLOCK` (default: the focused one)")
+	c.Flags().StringVarP(&sess, "session", "s", "", "act on session `SESSION`")
+	c.Flags().StringVarP(&win, "window", "w", "", "split the focused pane of window `WINDOW`")
+	tl.flags(c, true, true)
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
 	c.Flags().BoolVar(&wait, "wait", false, "wait for the command and exit with its status")
-	tl.flags(c)
 	return c
 }
 
-func doSplit(cmd *cobra.Command, g *globals, sess, blk, dir string, ratio int, argv []string, tl *terminalLaunch, asJSON, wait bool) error {
+func doSplit(cmd *cobra.Command, g *globals, sess, win, blk, dir string, ratio int, argv []string, tl *terminalLaunch, asJSON, wait bool) error {
 	direction, side := "horizontal", "after"
 	switch dir {
 	case "right":
@@ -738,7 +793,7 @@ func doSplit(cmd *cobra.Command, g *globals, sess, blk, dir string, ratio int, a
 		r = float64(100-ratio) / 100
 	}
 	return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-		t, err := resolveBlock(ctx, c, sess, blk)
+		t, err := resolveBlockIn(ctx, c, sess, win, blk)
 		if err != nil {
 			return err
 		}
@@ -762,7 +817,7 @@ func doSplit(cmd *cobra.Command, g *globals, sess, blk, dir string, ratio int, a
 			if err := printRaw(cmd.OutOrStdout(), raw); err != nil {
 				return err
 			}
-		} else if !wait {
+		} else {
 			fmt.Fprintln(cmd.OutOrStdout(), out.BlockIDs[0])
 		}
 		if wait {
@@ -777,7 +832,7 @@ func doSplit(cmd *cobra.Command, g *globals, sess, blk, dir string, ratio int, a
 // blockCmd runs fn against a resolved block after attaching, as the
 // reference CLI does (attach, describe_block, act).
 func blockCmd(cmd *cobra.Command, g *globals, sess, blk string, fn func(ctx context.Context, c *clientcore.Conn, t *target) error) error {
-	return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+	return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 		t, err := resolveBlockIn(ctx, c, sess, windowFlag(cmd), blk)
 		if err != nil {
 			return err
@@ -876,11 +931,10 @@ func newSendKeyCmd(g *globals) *cobra.Command {
 func newBlockCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "block", Short: "Manage panes"}
 	var sess string
-	cmd.PersistentFlags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	var lsJSON bool
 	ls := &cobra.Command{Use: "ls", Short: "List panes", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				sid, err := resolveSession(ctx, c, sess)
 				if err != nil {
 					return err
@@ -919,7 +973,11 @@ func newBlockCmd(g *globals) *cobra.Command {
 				var rows [][]string
 				for _, b := range raws.Blocks {
 					wid, _ := b["window_id"].(string)
-					rows = append(rows, []string{fmt.Sprint(ord[wid]), shortID(fmt.Sprint(b["block_id"])), fmt.Sprint(b["flavor"]), fmt.Sprint(b["label"]), fmt.Sprint(b["placement"]), "-"})
+					win := "-" // a detached block (TREE-DETACHED-001)
+					if wid != "" {
+						win = fmt.Sprint(ord[wid])
+					}
+					rows = append(rows, []string{win, shortID(fmt.Sprint(b["block_id"])), fmt.Sprint(b["flavor"]), fmt.Sprint(b["label"]), fmt.Sprint(b["placement"]), "-"})
 				}
 				table(cmd.OutOrStdout(), "WINDOW\tID\tFLAVOR\tLABEL\tPLACEMENT\tOWNER", rows)
 				return nil
@@ -956,7 +1014,7 @@ func newBlockCmd(g *globals) *cobra.Command {
 	rename.Flags().StringP("window", "w", "", "look for the pane in window WINDOW")
 	closec := &cobra.Command{Use: "close BLOCK...", Short: "Close panes and end their programs", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				// Every target is resolved before anything closes (CLI-CLOSE-001).
 				var ts []*target
 				for _, q := range args {
@@ -1006,6 +1064,7 @@ func newBlockCmd(g *globals) *cobra.Command {
 	call.Flags().BoolVar(&callJSON, "json", false, "write JSON")
 	cmd.AddCommand(ls, inspect, rename, closec, call)
 	cmd.AddCommand(blockLayoutCmds(g)...) // layout_cmds.go
+	sessionFlags(cmd, &sess)
 	return cmd
 }
 
@@ -1014,7 +1073,7 @@ func blockArgCmd(cmd *cobra.Command, g *globals, sess string, args []string, fn 
 	if len(args) > 0 {
 		blk = args[0]
 	}
-	return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+	return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 		t, err := resolveBlockIn(ctx, c, sess, windowFlag(cmd), blk)
 		if err != nil {
 			return err
@@ -1035,7 +1094,7 @@ func newWaitCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{Use: "wait TARGET", Short: "Wait for a pane's program to end", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
-			c, err := g.dial(ctx, false)
+			c, err := g.dial(ctx, true)
 			if err != nil {
 				return err
 			}
@@ -1047,7 +1106,7 @@ func newWaitCmd(g *globals) *cobra.Command {
 				return err
 			}
 			if r.Status != "resolved" {
-				return targetErr("wait", args[0], r.Status)
+				return r.failure("block or window")
 			}
 			t := r.Target
 			if err := attach(rctx, c, t.SessionID); err != nil {
@@ -1104,7 +1163,7 @@ events follows every session plus sessions appearing and going away; --all adds
 blocks' events and clients connecting and leaving (EVT-ALL-001).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := context.Background()
-			c, err := g.dial(ctx, false)
+			c, err := g.dial(ctx, true)
 			if err != nil {
 				return err
 			}
@@ -1158,10 +1217,10 @@ blocks' events and clients connecting and leaving (EVT-ALL-001).`,
 
 func newAPICmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "api", Short: "Call the server API directly"}
-	var listJSON bool
+	var listJSON, quiet bool
 	list := &cobra.Command{Use: "list", Short: "List API methods", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "help.all", nil)
 				if err != nil {
 					return err
@@ -1169,18 +1228,11 @@ func newAPICmd(g *globals) *cobra.Command {
 				if listJSON {
 					return printRaw(cmd.OutOrStdout(), raw)
 				}
-				var out struct {
-					Methods []struct {
-						Name string `json:"name"`
-					} `json:"methods"`
-				}
-				_ = json.Unmarshal(raw, &out)
-				for _, m := range out.Methods {
-					fmt.Fprintln(cmd.OutOrStdout(), m.Name)
-				}
+				printAPIList(cmd.OutOrStdout(), raw, quiet)
 				return nil
 			})
 		}}
+	list.Flags().BoolVarP(&quiet, "quiet", "q", false, "print method names only")
 	list.Flags().BoolVar(&listJSON, "json", false, "write JSON")
 	var sess string
 	call := &cobra.Command{Use: "call METHOD [ARGS]", Short: "Call an API method", Args: cobra.RangeArgs(1, 2),
@@ -1204,7 +1256,7 @@ func newAPICmd(g *globals) *cobra.Command {
 				}
 				attachTo = id
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				failed := func(err error) error {
 					return fmt.Errorf("stream response %q failed: %w", fmt.Sprintf("control-%d", c.Requests()), err)
 				}
@@ -1240,4 +1292,59 @@ func newAPICmd(g *globals) *cobra.Command {
 	call.Flags().StringVarP(&sess, "session", "s", "", "attach to session SESSION first")
 	cmd.AddCommand(list, call)
 	return cmd
+}
+
+// printAPIList prints help.all as two tables, control methods and then
+// block methods by creator, or with quiet only the names (CLI-API-003).
+func printAPIList(w io.Writer, raw json.RawMessage, quiet bool) {
+	type method struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Invoke      struct {
+			Method string `json:"method"`
+		} `json:"invoke"`
+	}
+	var out struct {
+		Methods    []method `json:"methods"`
+		BlockTypes []struct {
+			Creator string   `json:"creator"`
+			Methods []method `json:"methods"`
+		} `json:"block_types"`
+	}
+	_ = json.Unmarshal(raw, &out)
+	sort.Slice(out.Methods, func(i, j int) bool { return out.Methods[i].Name < out.Methods[j].Name })
+	var rows, blockRows [][]string
+	for _, m := range out.Methods {
+		rows = append(rows, []string{m.Name, m.Description})
+	}
+	for _, bt := range out.BlockTypes {
+		for _, m := range bt.Methods {
+			full := m.Invoke.Method
+			if full == "" {
+				full = bt.Creator + "." + m.Name
+			}
+			blockRows = append(blockRows, []string{bt.Creator, full, m.Description})
+		}
+	}
+	sort.SliceStable(blockRows, func(i, j int) bool {
+		if blockRows[i][0] != blockRows[j][0] {
+			return blockRows[i][0] < blockRows[j][0]
+		}
+		return blockRows[i][1] < blockRows[j][1]
+	})
+	if quiet {
+		for _, r := range rows {
+			fmt.Fprintln(w, r[0])
+		}
+		for _, r := range blockRows {
+			fmt.Fprintln(w, r[1])
+		}
+		return
+	}
+	table(w, "METHOD\tDESCRIPTION", rows)
+	if len(blockRows) > 0 {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "Block methods:")
+		table(w, "CREATOR\tMETHOD\tDESCRIPTION", blockRows)
+	}
 }

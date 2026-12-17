@@ -59,6 +59,8 @@ type globals struct {
 	client    string
 	autostart bool
 	timeout   time.Duration
+	color     colorMode
+	verbose   int
 	stdout    io.Writer
 	stderr    io.Writer
 }
@@ -84,7 +86,7 @@ func Main(args []string) int {
 	if errors.As(err, &se) {
 		return int(se)
 	}
-	fmt.Fprintln(g.stderr, "Error:", err)
+	fmt.Fprintln(g.stderr, g.errorPrefix(), err)
 	var ee *exitError
 	switch {
 	case errors.As(err, &ee):
@@ -126,7 +128,10 @@ func newRoot(g *globals) *cobra.Command {
 	pf.StringVarP(&g.server, "server", "S", "", "connect to SERVER, a server address")
 	pf.StringVarP(&g.client, "client", "C", "", "target the client named CLIENT (its label or its ID)")
 	pf.BoolVar(&g.autostart, "autostart", true, "start a missing local server")
-	pf.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or on any one-shot request, after DURATION")
+	pf.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or on any one-shot request, after `DURATION`")
+	g.color = colorAuto
+	pf.Var(&g.color, "color", "use color `WHEN`: auto, always or never")
+	pf.CountVarP(&g.verbose, "verbose", "v", "say more about what happens (repeatable)")
 	root.AddCommand(
 		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g),
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),

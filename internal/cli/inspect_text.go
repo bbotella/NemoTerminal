@@ -82,6 +82,11 @@ func printInspect(w io.Writer, view, clients json.RawMessage, asJSON bool, now t
 			fmt.Fprintf(&b, "  %s over %s  %s ago  %s\n", safe(c.Principal.Display), safe(c.Principal.Transport), age(now.Sub(c.ConnectedAt)), safe(c.ID))
 		}
 	}
+	if len(v.Windows) == 0 {
+		// A session without windows has no table (TREE-EMPTY-001).
+		_, err := io.WriteString(w, trimLines(b.String()))
+		return err
+	}
 	b.WriteString("\n")
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "WINDOW\tLABEL\tACTIVE\tFOCUSED BLOCK\tBLOCKS")

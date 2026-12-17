@@ -1,0 +1,30 @@
+# covers: TREE-EMPTY-001 TREE-M-CLOSE-001 CLI-TARGET-ERR-001
+# A session stays when its last window closes, and works again once a
+# window opens.
+
+cli new keep
+cli window close -s keep 1
+cli ls
+golden ls
+cli session inspect keep
+golden inspect
+cli block ls -s keep
+golden blocks
+cli window ls -s keep
+golden windows
+! cli split -s keep
+stderr '^Error: block target default not found: session has no windows$'
+! cli zoom -s keep
+stderr 'session has no windows'
+! cli capture -s keep
+stderr 'session has no windows'
+
+cli run -s keep --label back -- /bin/sh
+cli block ls -s keep
+stdout ' back +placed'
+cli block close -s keep back
+cli ls
+golden ls-again
+cli kill keep
+cli ls
+! stdout 'keep'

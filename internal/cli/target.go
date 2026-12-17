@@ -5,7 +5,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
@@ -16,15 +18,79 @@ type target struct {
 	SessionID string `json:"session_id"`
 	WindowID  string `json:"window_id"`
 	BlockID   string `json:"block_id"`
+	ClientID  string `json:"client_id"`
 	Label     string `json:"label"`
 	Ordinal   int    `json:"ordinal"`
+	Where     string `json:"where"`
 }
 
 type resolveResult struct {
-	Query  string  `json:"query"`
-	Status string  `json:"status"`
-	Target *target `json:"target"`
-	Reason string  `json:"reason,omitempty"`
+	Query      string   `json:"query"`
+	Status     string   `json:"status"`
+	Target     *target  `json:"target"`
+	Reason     string   `json:"reason"`
+	Candidates []target `json:"candidates"`
+}
+
+// failure turns an unresolved result into the CLI's target error (exit 3):
+// what was looked for, the server's reason, and for an ambiguous query one
+// line per candidate (CLI-TARGET-ERR-001).
+func (r resolveResult) failure(kind string) error {
+	msg := fmt.Sprintf("%s target %s %s", kind, queryName(r.Query), statusText(r.Status))
+	if r.Reason != "" {
+		msg += ": " + r.Reason
+	}
+	if len(r.Candidates) > 0 {
+		msg += "\n" + candidateLines(r.Candidates)
+	}
+	return exitErr(exitTarget, errors.New(msg))
+}
+
+// candidateLines lists candidates as aligned rows: the kind (only when they
+// differ), the label, the short ID and where the candidate is.
+func candidateLines(cs []target) string {
+	kinds := map[string]bool{}
+	for _, c := range cs {
+		kinds[c.Kind] = true
+	}
+	var rows [][]string
+	for _, c := range cs {
+		id := c.BlockID
+		switch c.Kind {
+		case "session":
+			id = c.SessionID
+		case "window":
+			id = c.WindowID
+		case "client":
+			id = c.ClientID
+		}
+		row := []string{safe(c.Label), "…" + shortID(id), safe(c.Where)}
+		if len(kinds) > 1 {
+			row = append([]string{c.Kind}, row...)
+		}
+		rows = append(rows, row)
+	}
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], len([]rune(cell)))
+		}
+	}
+	var b strings.Builder
+	for n, row := range rows {
+		line := " "
+		for i, cell := range row {
+			line += " " + cell
+			if i < len(row)-1 {
+				line += strings.Repeat(" ", widths[i]-len([]rune(cell))+1)
+			}
+		}
+		if n > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(strings.TrimRight(line, " "))
+	}
+	return b.String()
 }
 
 func resolve(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scopeSession string) (resolveResult, error) {
@@ -71,7 +137,7 @@ func resolveSession(ctx context.Context, c *clientcore.Conn, flag string) (strin
 		}
 	}
 	if r.Status != "resolved" {
-		return "", targetErr("session", q, r.Status)
+		return "", r.failure("session")
 	}
 	return r.Target.SessionID, nil
 }
@@ -92,11 +158,7 @@ func resolveBlock(ctx context.Context, c *clientcore.Conn, sessFlag, blockFlag s
 		return nil, err
 	}
 	if r.Status != "resolved" {
-		name := fmt.Sprintf("%q", q)
-		if q == "" {
-			name = "default"
-		}
-		return nil, exitErr(exitTarget, fmt.Errorf("block target %s %s", name, statusText(r.Status)))
+		return nil, r.failure("block")
 	}
 	return r.Target, nil
 }
@@ -106,10 +168,6 @@ func statusText(st string) string {
 		return "is ambiguous"
 	}
 	return "not found"
-}
-
-func targetErr(kind, q, status string) error {
-	return exitErr(exitTarget, fmt.Errorf("%s target %s %s", kind, queryName(q), statusText(status)))
 }
 
 // attach makes this connection a client of the session, as the reference CLI

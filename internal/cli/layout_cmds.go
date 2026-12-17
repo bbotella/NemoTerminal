@@ -17,12 +17,7 @@ import (
 // resize at the top level, and their block, window and session forms.
 
 // scopedResult is one target.resolve result, with the reason a scope failed.
-type scopedResult struct {
-	Query  string  `json:"query"`
-	Status string  `json:"status"`
-	Target *target `json:"target"`
-	Reason string  `json:"reason"`
-}
+type scopedResult = resolveResult
 
 // resolveScoped resolves several queries of the given kinds within a session
 // and, for blocks, a window (LAYOUT-RESOLVE-001).
@@ -55,15 +50,7 @@ func (r scopedResult) check(kind string) (*target, error) {
 	if r.Status == "resolved" && r.Target != nil {
 		return r.Target, nil
 	}
-	name := fmt.Sprintf("%q", r.Query)
-	if r.Query == "" {
-		name = "default"
-	}
-	msg := fmt.Sprintf("%s target %s %s", kind, name, statusText(r.Status))
-	if r.Reason != "" {
-		msg += ": " + r.Reason
-	}
-	return nil, exitErr(exitTarget, errors.New(msg))
+	return nil, r.failure(kind)
 }
 
 // blockQuery is the block a command acts on when BLOCK is left out: the
@@ -136,7 +123,7 @@ is a window's place in the order. With -w, the argument names a block of that wi
 			if !isDir && wrap {
 				return usageErr("--wrap can only be used with directions, next, or prev")
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				if isDir {
 					sid, err := resolveSession(ctx, c, sess)
 					if err != nil {
@@ -169,9 +156,12 @@ is a window's place in the order. With -w, the argument names a block of that wi
 				switch r.Status {
 				case "resolved":
 				case "ambiguous":
-					return exitErr(exitTarget, fmt.Errorf("block or window target %q is ambiguous", arg))
+					return r.failure("block or window")
 				default:
-					return exitErr(exitTarget, fmt.Errorf("block or window target %q not found: no block or window matched", arg))
+					if r.Reason == "" {
+						r.Reason = "no block or window matched"
+					}
+					return r.failure("block or window")
 				}
 				t := r.Target
 				if t.Kind == "window" {
@@ -217,7 +207,7 @@ else the focused block, is zoomed.`,
 				}
 				blk = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(blk, sess, win))
 				if err != nil {
 					return err
@@ -287,7 +277,7 @@ A block whose label is a direction word can be named by its ID or an ID suffix.`
 			if side[1] == "after" {
 				share = 1 - share // the ratio is always the before part's
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(blockArg, sess, win), anchor)
 				if err != nil {
 					return err
@@ -320,7 +310,7 @@ func newSwapCmd(g *globals) *cobra.Command {
 The blocks belong to one session but may sit in different windows.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ts, err := resolveBlocks(ctx, c, sess, win, args[0], args[1])
 				if err != nil {
 					return err
@@ -368,7 +358,7 @@ Without BLOCK, the caller's own block, or else the focused block, is focused.`,
 			if len(args) == 1 {
 				arg = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(arg, sess, win))
 				if err != nil {
 					return err
@@ -403,7 +393,7 @@ window, is focused. --wrap lets next and prev go round at the ends.`,
 			if step == "" && wrap {
 				return usageErr("--wrap can only be used with next or prev")
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				if step != "" {
 					sid, err := resolveSession(ctx, c, sess)
 					if err != nil {
@@ -533,7 +523,7 @@ window, moves.`,
 			if len(args) == 1 {
 				arg = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				w, err := resolveWindow(ctx, c, arg, sessionQuery(sess))
 				if err != nil {
 					return err
@@ -627,7 +617,7 @@ holding the caller's own block, or else the only session, moves.`,
 			if len(args) == 1 {
 				arg = args[0]
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				sid, err := resolveSession(ctx, c, arg)
 				if err != nil {
 					return err

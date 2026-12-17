@@ -133,7 +133,7 @@ func newConfigReloadCmd(g *globals) *cobra.Command {
 		Short: "Have the running server reload init.lua",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "server.config_reload", nil)
 				if err != nil {
 					return err
@@ -205,7 +205,7 @@ func newKeymapCmd(g *globals) *cobra.Command {
 					return exitErr(exitUsage, fmt.Errorf("invalid request: %w", err))
 				}
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				raw, err := c.CallRaw(ctx, "client.keymap", req)
 				if err != nil {
 					return err
@@ -281,7 +281,7 @@ func newActionsCmd(g *globals) *cobra.Command {
 			if g.client != "" { // only -C; the env variable is not read (CLI-SKILL-017)
 				return exitErr(exitTarget, errors.New("client actions are not available: nemo has no app clients yet"))
 			}
-			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				var km keymapReplyFull
 				if err := c.Call(ctx, "client.keymap", map[string]any{"server_actions": "all"}, &km); err != nil {
 					return err

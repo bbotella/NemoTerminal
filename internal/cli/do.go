@@ -200,7 +200,7 @@ func scriptContext(ctx context.Context, g *globals, o *doOpts, cc *nlua.ConnCall
 			}); e == nil && r2.Status == "resolved" {
 				sid = r2.Target.SessionID
 			} else {
-				return "", "", "", targetErr("session", q, r.Status)
+				return "", "", "", r.failure("session")
 			}
 		}
 		if err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error { return attach(ctx, c, sid) }); err != nil {
@@ -405,7 +405,7 @@ func runAction(ctx context.Context, cmd *cobra.Command, g *globals, o *doOpts, c
 				return err
 			}
 			if r.Status != "resolved" {
-				return exitErr(exitTarget, fmt.Errorf("session target default %s", statusText(r.Status)))
+				return r.failure("session")
 			}
 			sid = r.Target.SessionID
 		}

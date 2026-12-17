@@ -1,0 +1,37 @@
+# covers: CLI-SHELL-001 TERM-SHELL-001
+# --shell and --interactive choose how a command starts; -w picks the window
+# to split.
+
+cli new sh
+cli run -s sh --shell none --label direct --keep-open --wait -- /bin/echo direct-ok
+stdout '^block:[0-9a-f-]+$'
+cli capture -s sh -b direct --trim
+stdout '^direct-ok$'
+cli run -s sh --shell /bin/sh --label through --keep-open --wait -- /bin/sh -c 'echo shell-ok'
+cli capture -s sh -b through --trim
+stdout '^shell-ok$'
+! cli run -s sh --shell nemo-no-such-shell -- true
+stderr 'executable "nemo-no-such-shell" not found in PATH'
+! cli run -s sh --shell none -- nemo-no-such-command
+stderr 'executable "nemo-no-such-command" not found in PATH'
+
+! cli new x --interactive
+stderr '--interactive'
+stderr '^Usage:$'
+! cli window new -s sh --shell /bin/sh
+stderr '--shell'
+! cli run -s sh --shell none --interactive -- true
+stderr '--interactive'
+! cli run -s sh -w 1 -- true
+stderr '--window'
+! cli run -s sh --ratio 30 -- true
+stderr '--ratio'
+
+cli window new -s sh Second
+cli split -s sh -w 1 --label one-split -- /bin/sh
+cli run -s sh -w Second --split below --label two-split -- /bin/sh
+cli block ls -s sh
+stdout '^1 +[0-9a-f]{6} +\S+ +one-split +placed '
+stdout '^4 +[0-9a-f]{6} +\S+ +two-split +placed '
+! cli split -s sh -w nosuch
+stderr 'window scope: window "nosuch" not found'
