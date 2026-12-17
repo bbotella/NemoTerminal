@@ -1,12 +1,178 @@
 # nemo
 
-nemo is an open source terminal multiplexer server and CLI, compatible with
-[Rex](https://www.superlogical.com/rex/docs/what-is-rex), that uses
-[Ghostty](https://ghostty.org) as its window manager. Native apps for macOS, iOS,
-Linux and Windows are planned later.
+nemo is an open-source terminal multiplexer: a server that keeps your shells, programs and their
+scrollback alive, and a CLI to create, arrange, script and inspect them. It speaks the same control
+protocol as [Rex](https://www.superlogical.com/rex/docs/what-is-rex) and accepts its CLI commands,
+configuration and environment, so scripts, agents and tools written for Rex work with nemo. Its window
+manager today is [Ghostty](https://ghostty.org): nemo mirrors a session into Ghostty's tabs and splits.
 
-The project is spec-driven: start with [`spec/README.md`](spec/README.md) and
-[`spec/constitution.md`](spec/constitution.md).
+nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
-Licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-nemo is an independent project, not affiliated with Superlogical.
+## Status
+
+Phase 0, a Rex-compatible server and CLI, is complete: every feature in
+[`spec/roadmap.md`](spec/roadmap.md) is implemented and tested, and the conformance suite passes
+against both nemo and Rex 1.0.1. Every known difference from Rex is listed, with its reason, in
+[`spec/deviations.md`](spec/deviations.md).
+
+Next is phase 1: a shared Go client core and native apps for macOS, iOS, Linux and Windows. It starts by
+adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal engine.
+
+## Features
+
+- **Sessions that outlive the terminal.** Sessions, windows (tabs) and panes run in a background
+  server, and come back with their layout, working directories and scrollback after a restart.
+- **Scriptable from the shell.** `new`, `run`, `split`, `send`, `send-key`, `capture`, `wait`, `events`,
+  `move`, `swap`, `zoom`, `kill`, and the rest of Rex's commands, with `--json` output where Rex has it.
+- **Lua configuration.** `~/.config/nemo/init.lua` sets key bindings, modes, actions, settings and
+  event hooks (`rex.bind`, `rex.action`, `rex.on`, `rex.set`, ...); `nemo do` runs Lua against the
+  server.
+- **Program status and resume.** Programs can report their status (OSC 7501), which shows in `ls` and
+  events, and how to resume themselves (OSC 7577), which nemo uses to relaunch them after a restart.
+- **Agent-friendly.** `nemo skill setup` teaches coding agents how to drive nemo; the server's API is
+  self-describing (`nemo api list`, `nemo api describe`).
+- **Ghostty as the window manager.** `nemo ghostty` shows a session as Ghostty tabs and splits and keeps
+  them in step with the layout and focus.
+- **Attach anywhere.** `nemo attach` shows one pane in the current terminal.
+
+## Install
+
+nemo needs Go 1.27 or later and runs on macOS and Linux.
+
+```sh
+go install github.com/bbotella/NemoTerminal/cmd/nemo@latest
+```
+
+Or from a checkout:
+
+```sh
+git clone https://github.com/bbotella/NemoTerminal.git
+cd NemoTerminal
+go build -o nemo ./cmd/nemo
+```
+
+These builds are pure Go: no C toolchain is needed.
+
+Optionally, install nemo's terminal type so programs in its panes get the right capabilities:
+
+```sh
+nemo terminfo setup
+```
+
+## Quick start
+
+The server starts on first use, so any command works right away:
+
+```sh
+nemo new work                          # create a session labelled "work"
+nemo run -s work -- htop               # run a program in a new window
+nemo split -s work --split right -- tail -f /var/log/system.log
+nemo ls                                # list sessions
+nemo send -s work 'make test' && nemo send-key -s work enter
+nemo capture -s work                   # print the focused pane's screen and scrollback
+nemo attach -s work                    # show a pane here; Ctrl-] detaches
+nemo ghostty -s work                   # mirror the session into Ghostty
+```
+
+Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`
+shows the server's state, and `nemo server stop` stops it; sessions are restored when it starts again.
+
+## Configuration
+
+nemo reads `$XDG_CONFIG_HOME/nemo/init.lua`, or `~/.config/nemo/init.lua`. A few of its settings:
+
+```lua
+-- Limits on the session tree; 64 of each by default, as in Rex.
+rex.set("limits.sessions", 200)
+rex.set("limits.windows", 100)
+rex.set("limits.panes", 32)
+
+-- What panes see in TERM_PROGRAM and TERM_PROGRAM_VERSION ("nemo" by default).
+rex.set("terminal.program", "nemo")
+```
+
+`nemo config check` parses the file and reports problems without touching the server, and
+`nemo config reload` makes a running server load it again. The settings and APIs are specified in
+[`spec/features/012-config-lua`](spec/features/012-config-lua/spec.md) and
+[`015-lua-scripts`](spec/features/015-lua-scripts).
+
+## Compatibility with Rex
+
+- nemo implements Rex's control protocol (`rex.control.v1`), CLI, Lua API, environment variables
+  (`REX_*` as well as `NEMO_*`), block types and on-screen protocols.
+- nemo keeps its own state: its socket is `~/Library/Application Support/nemo/server.sock` on macOS and
+  `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
+- Where nemo behaves differently, the difference is deliberate and recorded in
+  [`spec/deviations.md`](spec/deviations.md). The main ones today: nemo has no SSH or remote servers yet,
+  and its attach stream is its own (`nemo.data.terminal.v1`), not Rex's.
+
+### Performance
+
+Measured on an Apple Silicon Mac against Rex 1.0.1 (median of three runs, server process only):
+
+| | Rex | nemo |
+|---|---|---|
+| Startup | 33 ms | 29 ms |
+| Control call, one at a time (p50) | 160 µs | 71 µs |
+| Create a session (p50) | 18 ms | 3.6 ms |
+| Idle memory | 41 MiB | 18 MiB |
+| 32 panes printing at once: CPU, peak memory | 131 s, 2.2 GiB | 96 s, 259 MiB |
+| 20 panes with full scrollback: peak memory | 1.4 GiB | 395 MiB |
+
+Rex is still faster on some output-heavy workloads, such as base64 streams. The harness is
+[`tools/bench`](tools/bench); it starts each server isolated from your own.
+
+## Terminal engines
+
+Each pane runs a terminal emulator inside the server. nemo has two:
+
+- **cvt**, a pure-Go engine (a patched copy of [charm.land/cvt](https://github.com/charmbracelet/cvt) in
+  `third_party/cvt`). Every build has it, and it is the only engine of a plain `go build`.
+- **libghostty-vt**, Ghostty's terminal library, through cgo. It parses output faster and can produce
+  Ghostty's native snapshots. Builds made with the `ghostty` tag have it and use it by default, and keep
+  cvt as a fallback: `rex.set("terminal.engine", "cvt")`.
+
+To build with libghostty-vt (this fetches a pinned Zig toolchain and libghostty-vt release into
+`~/.cache/nemo/ghostty`, checks their SHA-256 sums, and builds the library there):
+
+```sh
+make ghostty
+PKG_CONFIG_PATH=<the path it prints> go build -tags ghostty -o nemo ./cmd/nemo
+```
+
+Release binaries will switch to libghostty-vt once the remaining gaps listed in
+[`spec/architecture/libghostty-vt.md`](spec/architecture/libghostty-vt.md) are closed.
+
+## Development
+
+nemo is spec-driven: every behaviour is a numbered requirement in [`spec/`](spec/README.md), every
+requirement is covered by tests, and [`spec/constitution.md`](spec/constitution.md) sets the rules,
+including the clean-room rules for working from Rex's public behaviour.
+
+```sh
+make check          # gofmt, go mod tidy, vet, spec tracing, race tests, fuzzing, conformance
+make ghostty-test   # the same tests with the libghostty-vt engine (needs make ghostty)
+```
+
+The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
+the real Rex, each in an isolated server with its own home and socket; it never touches a server you are
+using.
+
+| Path | What is there |
+|---|---|
+| `cmd/nemo` | the binary: server, CLI and attach client in one |
+| `internal/server` | the server: session tree, PTYs, persistence, events |
+| `internal/cli` | the commands |
+| `internal/lua` | `init.lua` and Lua scripts |
+| `internal/vt` | the terminal engines behind one interface |
+| `pkg/proto`, `pkg/clientcore` | the wire protocol and a client library |
+| `conformance/` | scripts run against nemo and Rex |
+| `spec/` | requirements, protocols, architecture notes and deviations |
+| `tools/` | the benchmark, spec tracer and other development tools |
+
+Contributions are welcome under a DCO sign-off (`git commit -s`).
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+"Rex" is a product of Superlogical, and its name is used here only to describe compatibility.

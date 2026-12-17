@@ -35,9 +35,12 @@ Where nemo knowingly differs from Rex, the spec records it as a **deviation** wi
    may be read, and nothing else in a binary is:
    - the build information Go embeds in a binary, as `go version -m` prints it (the Go version, the module
      list and versions, and the build settings);
-   - the printable strings in a binary, as `strings` lists them (symbol, type and library names);
-   - the function names in a running server's stack traces, as a sampling profiler such as macOS
-     `sample` shows them.
+   - the printable strings in a binary, as `strings` lists them (symbol, type and library names). Text
+     found this way (help, messages, any prose) counts as Rex documentation prose under §4.1: it may
+     inform nemo's behaviour, and is never copied;
+   - the function names in the stack traces of a reference server started for that purpose, in an
+     isolated home and socket, as a sampling profiler such as macOS `sample` shows them; never a server
+     someone is using.
 3. The product is named **nemo**. The binary is `nemo`, and the env vars are `NEMO_*`. For compatibility,
    nemo also accepts the Rex names: a `rex` symlink, the `REX_*` env vars, and the `com.superlogical.*` block
    types. Where both a `NEMO_*` and a `REX_*` variable are set, the `NEMO_*` one wins.
