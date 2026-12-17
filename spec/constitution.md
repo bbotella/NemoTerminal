@@ -31,9 +31,13 @@ Where nemo knowingly differs from Rex, the spec records it as a **deviation** wi
    Short identifiers such as command names, flags, method names, field names and error codes are copied
    exactly, because compatibility needs them.
 2. Rex binaries are used only as a black box: run commands, call the documented API, and observe outputs.
-   They are never disassembled or decompiled. One exception (decided by the maintainer, 2026-12-17): the
-   build information Go embeds in a binary may be read, as `go version -m` prints it (the Go version, the
-   module list and versions, and the build settings). Nothing else in a binary is read.
+   They are never disassembled or decompiled. Exceptions, decided by the maintainer (2026-12-17): these
+   may be read, and nothing else in a binary is:
+   - the build information Go embeds in a binary, as `go version -m` prints it (the Go version, the module
+     list and versions, and the build settings);
+   - the printable strings in a binary, as `strings` lists them (symbol, type and library names);
+   - the function names in a running server's stack traces, as a sampling profiler such as macOS
+     `sample` shows them.
 3. The product is named **nemo**. The binary is `nemo`, and the env vars are `NEMO_*`. For compatibility,
    nemo also accepts the Rex names: a `rex` symlink, the `REX_*` env vars, and the `com.superlogical.*` block
    types. Where both a `NEMO_*` and a `REX_*` variable are set, the `NEMO_*` one wins.

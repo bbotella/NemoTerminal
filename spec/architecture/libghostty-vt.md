@@ -52,7 +52,9 @@ constitution §4.2 allows; nothing is disassembled) shows
 Ghostty's author. They are MIT, written with cgo, link the static library through
 pkg-config, and have no other Go dependencies. Their README states that the Go API is not stable yet.
 That version of the bindings builds Ghostty at commit `74d1983f27eb004ef442c8353bd703eba19c93b6`, a
-snapshot of `main` from before `vt-1.1.0`.
+snapshot of `main` from before `vt-1.1.0`. The symbol and type names `strings` lists in the binary (also
+allowed by §4.2) agree with these bindings: terminal, formatter, snapshot encoding and decoding,
+`vt_write_until` and compression. No libghostty-vt version string is embedded.
 
 The spike uses the newest bindings, `v0.0.0-20261210190507-cb560b30038f` (pin: Ghostty
 `eab9d18bcf61cf4899616fdc6ece62db7914f26d`), against the `vt-1.1.0` release. The only header difference
