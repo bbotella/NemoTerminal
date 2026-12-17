@@ -129,7 +129,7 @@ reference carries its own compiler).
 ### TI-SETUP-003: The Include line
 Verification: unit
 `~/.ssh/config` gets two lines at its top: a comment naming `nemo terminfo setup` and `nemo terminfo
-remove`, then `Include "GUARD"` with the guard's absolute path; the rest of the file is kept unchanged.
+remove`, then `Include "GUARD"` with the guard's absolute path; everything else in the file stays as it was.
 The file is created 0600 (its directory 0700) when missing, keeps its mode otherwise, and is written
 through a symbolic link rather than replacing it. An Include line already present is `already first` when
 no other setting precedes it and `not first` otherwise; setup never moves it, and the text form says to

@@ -60,8 +60,8 @@ Verification: unit
 A key is `MOD+MOD+KEY`, case-insensitive. Modifiers and their aliases: `ctrl` (`control`), `alt`
 (`opt`, `option`), `shift`, `cmd` (`command`, `super`, `meta`, `win`). The canonical form lists them in the
 order ctrl, alt, shift, cmd, each once, and lower-cases the key (`Cmd+Shift+D` → `shift+cmd+d`). A key is
-one printable ASCII character (`+` as in `cmd++`, `>` as in `ctrl+>`), or one of `enter escape esc tab space
-backspace delete insert left right up down home end pageup pagedown f1`…`f35`, or a physical key `[Code]`
+one printable ASCII character (`+` as in `cmd++`, `>` as in `ctrl+>`), or one of `enter escape esc tab space`
+`backspace delete insert left right up down home end pageup pagedown f1`…`f35`, or a physical key `[Code]`
 with a W3C `KeyboardEvent.code` name, kept as written (`ctrl+[KeyA]`). Errors: `unknown key "NAME"` (also
 for an unknown modifier), `unknown physical key "[NAME]"`, `invalid key binding "KEY"` (an empty part, as
 in `cmd+`).

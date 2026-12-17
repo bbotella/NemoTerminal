@@ -1,5 +1,5 @@
 # covers: LUA-BLOCK-001 LUA-BLOCK-002 LUA-BLOCK-003 LUA-BLOCK-004 LUA-CALL-003
-# rex.block returns a handle on one block, found the way -b finds one. The
+# rex.block gives back a handle bound to a single block, found the way -b finds one. The
 # requirements come from the reference's documentation: Rex 1.0.1 has no
 # rex.block, so nothing can be recorded from it and the scenario runs only
 # against nemo's server (nemo, and rex-cli for the action part).

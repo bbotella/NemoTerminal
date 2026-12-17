@@ -32,7 +32,7 @@ golden sessions-quiet
 cli ls
 golden sessions
 
-# Blocks are listed in the order they were created, across windows.
+# Blocks come out by creation time, oldest first, whatever window holds them.
 cli window new -s one w2
 cli block rename -s one -w w2 w2b
 cli split -s one -w 1 --label s1

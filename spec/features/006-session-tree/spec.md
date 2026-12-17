@@ -169,7 +169,7 @@ block exists, else the context session when it exists; IDs that name nothing are
 of another session is `not_found`, even by its full ID), and `where` does not name the session; session
 queries still match every session. An empty query then names: for `session`, the context session; for
 `window`, the context block's window, else the session's active window; for `block`, the context block
-(also a detached one), else the focused block of the active window. With a `scope.session` or
+(also a detached one), else the active window's focused block. With a `scope.session` or
 `scope.window` that the context block is outside of, the context block is not used, and the scope decides
 as before. nemo ignores `client_id`.
 
@@ -362,7 +362,7 @@ Verification: conformance
 `--help` prints the description, a blank line, then `Usage:`, `Commands:` (each name with its aliases, as
 `ls, list`), `Options:` (the command's own flags) and `Global options:` (the flags every command takes, in
 the order `-S`, `-C`, `--autostart`, `--timeout`, `--color`, `-v`), each section after a blank line and with
-no closing hint line. Flags are listed in the order they are defined, `-h` last, a flag's value is named in
+no closing hint line. Flags appear in definition order, `-h` last, a flag's value is named in
 capitals (`--session SESSION`), and a default is shown unquoted. The top-level help sorts its commands into
 the reference's groups (`Common commands:`, `Layout:`, `Resources:`, `Automation:`, `Server:`, `Other:`)
 and its options by name. The `window` and `block` groups take no `-s` of their own: each subcommand that

@@ -45,7 +45,7 @@ session follow the server this way (LUA-EVT-003).
 ### EVT-WAIT-001: `wait` targets
 Verification: conformance
 Source: rex-observed. `wait TARGET [-s SESSION] [-w WINDOW] [--for DURATION] [--json]` resolves TARGET as a
-block, a window or a session (`target.resolve` kinds `block`, `window`, `session`); with `-s` as a block or a
+block, window or session (`target.resolve` kinds `block`, `window`, `session`); with `-s` as a block or a
 window in that session; with `-w` as a block in that window (scoped by `-s` too when given). A failure
 names those kinds: `block, window, or session target "Q" not found: no block, window, or session matched`,
 `block or window target …` or `block target …`, exit 3. An empty TARGET is a usage error (exit 2,

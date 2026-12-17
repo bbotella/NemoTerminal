@@ -156,7 +156,7 @@ re-verified against the reference once it ships them.
 
 ### LUA-BLOCK-001: rex.block
 Verification: unit, conformance
-`rex.block([target[, creator]])` returns a handle on one block, which stays on that block whatever
+`rex.block([target[, creator]])` gives back a handle bound to a single block, which keeps pointing at it whatever
 happens to focus or to the block's label. Without `target` it is the current block (a script's
 `rex.block_id`, a handler's event block, an action's `ctx.block_id`), in the current session; without one
 it raises `rex.block: there is no current block`. A string `target` is resolved once, when the handle is
@@ -166,7 +166,7 @@ one. When it is not resolved the function returns `nil` and `block target "Q" no
 always gives a handle; it is resolved without a scope only to learn its session, and keeps the current
 session when the server does not know it (nemo-choice). A handle as `target` gives a handle on the same
 block (nemo-choice). `creator`, a block type such as `com.superlogical.terminal`, makes every method call
-on the handle fail unless the block is of that type. Any other `target` or `creator` raises an error.
+on the handle fail for a block of any other type. Any other `target` or `creator` raises an error.
 
 ### LUA-BLOCK-002: Handle fields and methods
 Verification: unit, conformance
@@ -188,8 +188,8 @@ never equals a string.
 Verification: unit, conformance
 Wherever a call's arguments take a block ID, a handle may be given, at any depth, and is sent as its ID;
 the same holds for `rex.json.encode` and for values a script or action returns. When the `block_id` of a
-`rex.session.*` or `rex.client.*` call is a handle and the call has no `session_id`, the call uses the
-handle's session instead of the default one. `rex.call` adds nothing. In a `rex.wait` filter table, a
+`rex.session.*` or `rex.client.*` call is a handle and no `session_id` is given, the handle supplies the
+session in place of the default one. `rex.call` adds nothing. In a `rex.wait` filter table, a
 handle matches the block's ID; a filter function has to compare with `b.id`.
 
 ### LUA-BLOCK-004: Where rex.block works
@@ -267,7 +267,7 @@ Source: rex-docs. Not yet observed: Rex 1.0.1 has no `rex.exec.session` (`rex.ex
 so this and LUA-EXEC-004..006 are taken from the pinned documentation and MUST be re-verified against the
 reference once it ships the function.
 Verification: unit, conformance
-`rex.exec.session(argv[, opts])` runs `argv` on the host of the session the code works on (the script's
+`rex.exec.session(argv[, opts])` runs `argv` where the session the code works on lives (the script's
 session, a handler's event session, or an action's `ctx.session_id`), inside a terminal that the server
 creates in that session, waits for it to exit, closes the terminal, and returns a table:
 - `code`: the exit status; -1 when a signal ended the command, when it timed out, or when its terminal
@@ -280,7 +280,7 @@ creates in that session, waits for it to exit, closes the terminal, and returns 
   when false);
 - `ok`: true when `code` is 0 and the command did not time out.
 A non-zero status is not an error. The function returns `nil` and a message starting with
-`rex.exec.session: ` only when the command never ran: no session, the server refusing to create the
+`rex.exec.session: ` only if the command was never started: no session, the server refusing to create the
 terminal, or a `block` (LUA-EXEC-004) that cannot be asked. A command that cannot be found is reported by
 the shell in `output` with `code` 127 (nemo-choice, as TERM-SHELL-001 does for panes). An empty or
 missing argv, or an `env` name that is not a shell variable name (`[A-Za-z_][A-Za-z0-9_]*`), raises an
@@ -290,8 +290,8 @@ error (nemo-choice).
 Source: rex-docs (not yet observed, see LUA-EXEC-003); nemo-choice where stated.
 Verification: unit, conformance
 - `cwd`: the directory the command starts in; the home directory when neither `cwd` nor `block` is given.
-- `block`: a terminal block, as an ID or a handle (LUA-BLOCK-001); the command starts in the working
-  directory of the program running there. `cwd` wins when both are given. nemo-choice for how that
+- `block`: a terminal block, as an ID or a handle (LUA-BLOCK-001); the command starts where the
+  pane's program currently is. Given both, `cwd` takes precedence. nemo-choice for how that
   directory is found: the directory the pane last reported (`pwd`, a `file://` URL or an absolute path),
   else the current directory of its foreground process, else that of the program the pane started
   (`process`). A string is used as a block ID in the session of LUA-EXEC-003; a handle brings its own

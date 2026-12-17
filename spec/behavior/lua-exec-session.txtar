@@ -1,5 +1,5 @@
 # covers: LUA-EXEC-003 LUA-EXEC-004 LUA-EXEC-005 LUA-EXEC-006
-# rex.exec.session runs a command in a hidden terminal of the session,
+# rex.exec.session starts its argv inside a hidden terminal of the session,
 # through the login shell, and returns what the terminal shows. The
 # requirements come from the reference's documentation: Rex 1.0.1 has no
 # rex.exec.session, so nothing can be recorded from it and the scenario
@@ -39,7 +39,7 @@ cli block ls -s work
 stdout -count=1 'com\.superlogical\.terminal\.shell'
 ! stdout 'exec\.session'
 
-# While the file loads there is no session: the call fails with a warning.
+# A loading config file has no session to use, so the call fails and warns.
 # (config check reads the file in the CLI, so only nemo's CLI applies.)
 [!impl:nemo] stop
 cli config check loadtime.lua
