@@ -68,15 +68,20 @@ func (c *Config) RunKeyFunctions(ctx context.Context, req KeyRequest) (bool, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, KeyFunctionTimeout)
 	defer cancel()
+	// Like an action run (LUA-ACTION-005): a coroutine of its own, and the
+	// state is let go while a function waits.
+	th, _ := c.L.NewThread()
+	th.SetContext(ctx)
 	r := c.rt
-	r.ctx, r.caller, r.actx = ctx, req.Caller, req.Ctx
 	var queue []ClientAction
-	r.queue = &queue
-	defer func() { r.ctx, r.caller, r.queue = nil, nil, nil }()
-	c.L.SetContext(ctx)
-	defer c.L.RemoveContext()
+	r.loadRun(runState{ctx: ctx, caller: req.Caller, actx: req.Ctx, queue: &queue, current: c.L})
+	r.active = true
+	defer func() {
+		r.active = false
+		r.loadRun(runState{current: c.L})
+	}()
 	for _, b := range fns {
-		L := c.L
+		L := th
 		L.Push(b.Fn)
 		L.Push(req.Ctx.table(L))
 		L.Push(keyEventTable(L, req, names))
