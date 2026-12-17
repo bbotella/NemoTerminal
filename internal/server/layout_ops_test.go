@@ -609,7 +609,9 @@ func TestLayoutChangesAreSaved(t *testing.T) {
 	before := c.lview(sid)
 	stop()
 	ts2, _ := runServer(t, dir, true)
-	after := dial(t, ts2).lview(sid)
+	c2 := dial(t, ts2)
+	c2.attach(sid)
+	after := c2.lview(sid)
 	b1, _ := json.Marshal(before.Windows)
 	b2, _ := json.Marshal(after.Windows)
 	if string(b1) != string(b2) {

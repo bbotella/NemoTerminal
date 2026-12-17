@@ -102,6 +102,7 @@ type resumeList struct {
 
 func (c *evConn) resumeRecords(sid, bid string) resumeList {
 	var out resumeList
+	c.attach(sid)
 	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "program_resume_records"}, &out)
 	return out
 }

@@ -43,18 +43,18 @@ func readUntil(t *testing.T, d *clientcore.DataConn, want string) (snapshot []by
 func TestDataStreamSnapshotInputOutput(t *testing.T) {
 	ts := startServer(t, nil)
 	c := dial(t, ts)
-	cr := c.createSession("data", cmdBlock("/bin/sh", "-c", "echo before; exec cat"))
+	cr := c.createDetached("data", cmdBlock("/bin/sh", "-c", "echo before; exec cat"))
 	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
-	deadline := time.Now().Add(3 * time.Second)
-	for !strings.Contains(c.capture(sid, bid), "before") && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := c.OpenTerminal(ctx, sid, bid); err == nil {
 		t.Fatal("data.connect without attach succeeded, want conflict")
 	}
 	c.call("session.attach", map[string]any{"session_id": sid}, nil)
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(c.capture(sid, bid), "before") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	d, err := c.OpenTerminal(ctx, sid, bid)
 	if err != nil {
 		t.Fatal(err)

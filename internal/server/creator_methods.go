@@ -30,6 +30,10 @@ func (s *Server) creatorMethod(c *conn, method string, payload json.RawMessage) 
 	if !creatorDefines(creator, name) {
 		return nil, proto.Errorf("method_not_found", "method not found: %q", name), true
 	}
+	// TREE-ATTACH-001: like block.method, the caller must be attached.
+	if perr := s.checkAttached(c, payload); perr != nil {
+		return nil, perr, true
+	}
 	var req struct {
 		SessionID string          `json:"session_id"`
 		BlockID   string          `json:"block_id"`

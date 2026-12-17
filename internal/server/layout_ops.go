@@ -396,6 +396,11 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if anchorBlock == nil {
 		return nil, blockNotFound(*req.AnchorBlockID)
 	}
+	if src != dst { // TREE-CAP-003: a block from elsewhere adds a pane
+		if n := len(dst.blocks()) + 1; n > maxPanes {
+			return nil, errPaneCap(dst.ID, n)
+		}
+	}
 	if src == nil {
 		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
 		created := insertBeside(dst.Root.find(anchorBlock.ID), b, direction, side, ratio)
@@ -773,6 +778,9 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 		if before = findWindow(dst, *req.BeforeWindowID); before == nil {
 			return nil, proto.Errorf("not_found", "window %s not found", *req.BeforeWindowID)
 		}
+	}
+	if len(dst.Windows) >= maxWindows { // TREE-CAP-002
+		return nil, errWindowCap("moving another in")
 	}
 	blocks := w.blocks()
 	// Leave the source session. It stays even when this was its last window

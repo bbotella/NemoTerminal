@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"runtime"
@@ -55,6 +56,11 @@ func init() {
 }
 
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
+	if attachRequired[method] {
+		if perr := s.checkAttached(c, payload); perr != nil {
+			return nil, perr
+		}
+	}
 	h, ok := methods[method]
 	if !ok {
 		if out, perr, ok := s.creatorMethod(c, method, payload); ok {
@@ -375,6 +381,19 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// TREE-CAP-001, TREE-CAP-002, TREE-CAP-003: refused before anything
+	// starts.
+	if len(s.sessions) >= maxSessions {
+		return nil, errSessionCap()
+	}
+	for i, iw := range req.InitialWindows {
+		if i >= maxWindows {
+			return nil, prefixed(fmt.Sprintf("initial_windows[%d]", i), errWindowCap("opening another"))
+		}
+		if n := iw.Layout.count(); n > maxPanes {
+			return nil, prefixed(fmt.Sprintf("initial_windows[%d]", i), errPaneCap(proto.NewID("window"), n))
+		}
+	}
 	if req.Label == "" {
 		req.Label = s.generateLabel()
 	}

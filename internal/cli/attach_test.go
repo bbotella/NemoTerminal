@@ -65,6 +65,7 @@ func attachSession(t *testing.T, c *clientcore.Conn, script, marker string) (sid
 		"layout": map[string]any{"block": map[string]any{"options": map[string]any{"command": []string{"/bin/sh", "-c", script}}}},
 	}}}, &cr)
 	sid, bid = cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	ghCall(t, c, "session.attach", map[string]any{"session_id": sid}, nil) // TREE-ATTACH-001
 	attachWaitFor(t, 5*time.Second, "the block's first output", func() bool { return strings.Contains(blockText(t, c, sid, bid), marker) })
 	return sid, bid
 }

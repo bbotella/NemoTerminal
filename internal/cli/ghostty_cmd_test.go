@@ -105,6 +105,8 @@ func ghSession(t *testing.T, c *clientcore.Conn) (sid, bid string) {
 	if len(cr.InitialWindows) != 1 || len(cr.InitialWindows[0].BlockIDs) != 1 {
 		t.Fatalf("session.create = %+v", cr)
 	}
+	// The test acts on the session itself, so it attaches (TREE-ATTACH-001).
+	ghCall(t, c, "session.attach", map[string]any{"session_id": cr.SessionID}, nil)
 	return cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
 }
 

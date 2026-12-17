@@ -1,0 +1,56 @@
+# covers: TREE-ATTACH-001 TREE-ATTACH-002 TREE-ATTACH-003 TREE-ATTACH-004
+# A connection reads and changes a session only once it is attached to it.
+
+cli new work
+cli ls -q
+stdoutvar SID
+cli block ls -s work -q
+stdoutvar BLOCK
+
+# Not attached: the session's methods are refused, whatever else is wrong.
+ctl open out
+! ctl call out session.view '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+stdout '"message": "stream is not attached to session '$SID'"'
+stdout '"status": 409'
+! ctl call out session.set_label '{"session_id":"'$SID'","label":"x"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+! ctl call out block.close '{"session_id":"'$SID'","block_id":"'$BLOCK'"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+! ctl call out session.new_split '{"session_id":"'$SID'","anchor_id":"'$BLOCK'","direction":"diagonal","side":"after"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+! ctl call out session.focus_block '{"session_id":"'$SID'","block_id":"block:01900000-0000-7000-8000-000000000000"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+! ctl call out client.action '{"action":"nope","session_id":"'$SID'"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+
+# A session that does not exist is reported first.
+! ctl call out session.set_label '{"session_id":"session:01900000-0000-7000-8000-000000000000","label":"x"}'
+stdout '"code": "session_not_found"'
+
+# Listing and resolving need no attachment.
+ctl call out session.list
+stdout '"label": "work"'
+ctl call out target.resolve '{"kinds":["block"],"queries":[""],"scope":{"session":"'$SID'"}}'
+stdout '"status": "resolved"'
+
+# Creating a session does not attach to it.
+ctl call out session.create '{"label":"made"}'
+cli ls -q
+stdout .
+! ctl call out session.set_label '{"session_id":"'$SID'","label":"x"}'
+
+# Attached, the same requests work; another connection is still refused.
+ctl call out session.attach '{"session_id":"'$SID'"}'
+ctl call out session.set_label '{"session_id":"'$SID'","label":"renamed"}'
+stdout '"revision"'
+ctl open other
+! ctl call other session.set_label '{"session_id":"'$SID'","label":"y"}'
+stdout '"message": "stream is not attached to session '$SID'"'
+
+# session.attach_all counts as attached to every session.
+ctl call other session.attach_all '{"event_scope":"session"}'
+ctl call other session.set_label '{"session_id":"'$SID'","label":"again"}'
+stdout '"revision"'
+cli ls
+stdout '^again '

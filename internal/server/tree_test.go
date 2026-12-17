@@ -52,7 +52,7 @@ func TestSessionTreeLifecycle(t *testing.T) {
 	watcher := dial(t, ts) // a second client that sees every event
 
 	// session.create
-	cr := c.createSession("tree", cmdBlock("/bin/sh", "-c", sleeper))
+	cr := c.createDetached("tree", cmdBlock("/bin/sh", "-c", sleeper))
 	if !proto.IsID(cr.SessionID, "session") || len(cr.InitialWindows) != 1 {
 		t.Fatalf("create = %+v", cr)
 	}

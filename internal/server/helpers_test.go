@@ -407,8 +407,25 @@ type createResp struct {
 }
 
 // createSession creates a session with one window holding l (or no window
-// when l is nil).
+// when l is nil), and attaches to it.
 func (c *evConn) createSession(label string, l *layout) createResp {
+	c.t.Helper()
+	out := c.createDetached(label, l)
+	// The creator is not attached, and a session's methods need an attached
+	// caller (TREE-ATTACH-001), so attach as the CLI does.
+	c.attach(out.SessionID)
+	return out
+}
+
+// attach attaches c to a session (TREE-ATTACH-001); attaching again is
+// harmless.
+func (c *evConn) attach(sessionID string) {
+	c.t.Helper()
+	c.call("session.attach", map[string]any{"session_id": sessionID}, nil)
+}
+
+// createDetached is createSession without the attach.
+func (c *evConn) createDetached(label string, l *layout) createResp {
 	c.t.Helper()
 	req := map[string]any{"label": label}
 	if l != nil {

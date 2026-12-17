@@ -330,6 +330,19 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 			return nil, proto.Errorf("bad_request", "client action request: server %q is not in servers", req.Server)
 		}
 	}
+	if req.SessionID != "" && !strings.Contains(req.Action, ".") {
+		// TREE-ATTACH-004: an action named for a session runs for a caller
+		// attached to it; this is checked before the action is looked up.
+		s.mu.Lock()
+		sess, perr := s.session(req.SessionID)
+		if perr == nil {
+			perr = attachedErr(c, sess)
+		}
+		s.mu.Unlock()
+		if perr != nil {
+			return nil, perr
+		}
+	}
 	good, _, _ := s.configState().snapshot()
 	if good.Action(req.Action) != nil {
 		// LUA-ACTION-001: API requests always carry ctx.origin "api"; with no

@@ -101,9 +101,9 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 		s.mu.Unlock()
 		return nil, perr
 	}
-	if !sess.clients[c] {
+	if perr := attachedErr(c, sess); perr != nil {
 		s.mu.Unlock()
-		return nil, proto.Errorf("conflict", "stream is not attached to session %s", sess.ID)
+		return nil, perr
 	}
 	if req.BlockID == "" {
 		if w := sess.activeWindow(); w != nil {

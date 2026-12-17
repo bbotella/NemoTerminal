@@ -303,6 +303,7 @@ func TestExecSessionClosedUnderIt(t *testing.T) {
 	sess := c.createSession("work", cmdBlock("sleep", "30"))
 	sid := sess.SessionID
 	other := dial(t, ts)
+	other.attach(sid)
 	done := make(chan execResult, 1)
 	go func() {
 		var reply struct {

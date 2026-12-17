@@ -90,7 +90,8 @@ A bare number resolves windows by position (`where: "window N"`), but never a bl
 Verification: conformance
 A block created by an attached client is owned by that client: the server emits
 `block_owner_changed {block_id, owner, reason: "create"}` after `block_created`. Blocks created by a
-client that is not attached have no owner.
+client that is not attached have no owner; since only an attached client may change a session
+(TREE-ATTACH-001), these are the blocks of `session.create`, whose caller is not attached by it.
 
 ### TREE-OWNER-002: Release on disconnect
 Verification: conformance
@@ -454,3 +455,94 @@ block by the server and only the creating request can set it; neither the label 
 clears it, and nothing reports it. Layout requests (`session.create`, `session.new_window`,
 `session.new_split`) ignore the option, and `block_creator.list` leaves it out of `options_schema`, which
 keeps listing only the options shared with the reference.
+
+## Attachment
+
+### TREE-ATTACH-001: Session methods need an attached caller
+Verification: unit, conformance
+Source: rex-observed. A control connection may read or change a session only while it is attached to it
+(TREE-ATTACH-003). Otherwise a request that names the session in `session_id` fails with `conflict` (409),
+message `stream is not attached to session SESSION_ID`. This holds for every method that acts on one
+session: `session.view`, `session.list_clients`, `session.list_blocks`, `session.describe_block`,
+`session.help`, `session.new_window`, `session.new_split`, `session.new_block`, `session.new_layer`,
+`session.focus_window`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`,
+`session.focus_previous_pane`, `session.focus_next_window`, `session.focus_previous_window`,
+`session.zoom_block`, `session.set_label`, `session.set_window_label`, `session.set_block_label`,
+`session.set_layer_state`, `session.close_window`, `session.close_layer`, `session.raise_layer`,
+`session.lower_layer`, `session.resize_layer`, `session.float_block`, `session.detach_block`,
+`session.own_block`, `session.disown_block`, `session.move_block`, `session.swap_blocks`,
+`session.resize_pane`, `session.move_window`, `session.transfer_window` (for its source `session_id`; the
+destination needs no attachment), `session.move` (for `session_id`; `before_session_id` needs none),
+`session.destroy`, `block.close`, `block.method`, `block.event`, `data.connect`, `client.key`,
+`focus_history.reverse` when it names a `session_id`, and the block methods called by their full name
+(LUA-CALL-003), whose `CREATOR.METHOD` is checked first. Methods nemo does not implement yet are refused
+the same way before they report `not_supported`. These need no attachment: `session.create`,
+`session.list`, `session.attach`, `session.detach`, `session.attach_all`, `session.bootstrap`,
+`target.resolve`, `target.complete`, the `client.*` methods other than `client.key` and
+`client.action` (TREE-ATTACH-004), `server.*`, `help.all`, `hosts.*` and `block_creator.list`.
+
+### TREE-ATTACH-002: Order of the checks
+Verification: unit, conformance
+Source: rex-observed. The attachment is checked once the request's `session_id` has been read and found,
+and before anything else in the payload is looked at. So a payload whose `session_id` cannot be read is
+`bad_request`, and a `session_id` that names no session is `session_not_found` (404, `session ID not
+found`), even when the caller is not attached; but for a session that exists and a caller that is not
+attached, the `conflict` wins over every other mistake in the payload (a missing or unknown block or
+window, a bad direction, ratio or label, a missing layout or flavor). A request without a `session_id`
+is left to the method. (The reference also refuses malformed IDs, such as `foo` or `session:zzz`, with
+its own `bad_request` messages; nemo reports them as sessions not found.)
+
+### TREE-ATTACH-003: What counts as attached
+Verification: unit, conformance
+Source: rex-observed. Attachment belongs to one connection: another connection of the same user is not
+attached because this one is. A connection is attached to a session from its `session.attach` until it
+closes; attaching again changes nothing. (The reference also ends it with `session.detach`, after which
+the session's methods are refused again; nemo does not implement `session.detach` yet.) Creating a session does not attach its creator, so a client
+that creates a session and then changes it attaches in between, as the CLI does. A connection that
+called `session.attach_all` (either scope) counts as attached to every session, including sessions
+created after the call, until it closes. A destroyed session is `session_not_found` for everyone.
+
+### TREE-ATTACH-004: Actions and the configuration's Lua
+Verification: unit, conformance
+Source: rex-observed; nemo-choice for the last sentence. `client.action` with a `session_id` and an
+undotted action name (a configuration action, defined or not) checks that session as TREE-ATTACH-002 does
+before it looks the action up, so an unknown action named for a session the caller is not attached to is
+`conflict`. A block action (`CREATOR.METHOD`) is first resolved as LUA-ACTION-002 says, then refused the
+same way when the block method runs. The Lua of the configuration file never has a connection of its
+own: an action and a function bound to a key call the API in-process as the connection that invoked
+them (LUA-ACTION-003, KEY-FN-001), so their calls are checked against that connection's attachments;
+an action run without a `session_id` may create a session but cannot change it until it is attached
+to it. A script (`nemo do`) calls through the CLI's own connection, which the CLI attaches to the
+script's session before the script starts (LUA-SCRIPT-001); a script that reaches another session
+attaches to it itself. Requests that the server makes for itself, without any connection, are not
+checked (nemo-choice; nemo makes none today).
+
+## Limits
+
+### TREE-CAP-001: At most 64 sessions
+Verification: unit, conformance
+Source: rex-observed. `session.create` on a server that already has 64 or more sessions fails with
+`conflict` (409), message `server already has its maximum of 64 sessions; destroy one before creating
+another`, and creates nothing. The limit is checked only there: restoring saved sessions at start-up
+(PERSIST-RESTORE-001) restores every one, even beyond 64, and later creations are refused until fewer
+than 64 remain. No other method creates a session: `session.transfer_window` needs an existing
+destination. `nemo new` and `nemo session new` print the error and exit 1, as every failed request does.
+
+### TREE-CAP-002: At most 64 windows per session
+Verification: unit, conformance
+Source: rex-observed. A session holds at most 64 windows. `session.new_window` on a session that has 64
+fails with `conflict`, message `limit reached: the session already has its maximum of 64 windows; close one
+before opening another`; `session.transfer_window` into such a session fails with the same message
+ending `close one before moving another in`. `session.create` with more than 64 `initial_windows` fails
+with that first message prefixed by `initial_windows[64]: ` and creates nothing.
+
+### TREE-CAP-003: At most 64 panes per window
+Verification: unit, conformance
+Source: rex-observed. A window holds at most 64 placed blocks. A request that would leave a window with
+more fails with `conflict`, message `limit reached: window WINDOW_ID would have N panes, more than its
+maximum of 64; close a pane or use another window`, and changes nothing: `session.new_split` (N counts
+the blocks of its layout), `session.new_window` and `session.create` with a layout of more than 64 blocks
+(the latter prefixed by `initial_windows[I]: `, the message naming an ID that no window keeps), and
+`session.move_block` bringing a block from another window or from the detached blocks into a full window.
+Moving a block within its window and swapping blocks do not change counts and are allowed. Detached
+blocks (TREE-DETACHED-001) are not limited.

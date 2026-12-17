@@ -240,6 +240,7 @@ func TestWindowAndSessionMoveCommands(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	ghCall(t, c, "session.create", map[string]any{"label": "other", "initial_windows": []any{map[string]any{"layout": sleeper}}}, &cr)
+	ghCall(t, c, "session.attach", map[string]any{"session_id": cr.SessionID}, nil)
 	if code, msg := layoutCLI(t, g, "session", "move", "other", "--index", "1"); code != 0 {
 		t.Fatalf("session move: %d %s", code, msg)
 	}

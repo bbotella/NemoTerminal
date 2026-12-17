@@ -326,6 +326,7 @@ func TestRestoreEmptyAndDetached(t *testing.T) {
 		t.Fatalf("restored sessions = %+v", list.Sessions)
 	}
 	var lb json.RawMessage
+	c2.attach(cr.SessionID)
 	c2.call("session.list_blocks", map[string]any{"session_id": cr.SessionID}, &lb)
 	var blocks struct {
 		Blocks []BlockInfo `json:"blocks"`

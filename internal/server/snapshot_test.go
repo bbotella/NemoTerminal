@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ func runServer(t *testing.T, dir string, restore bool) (*testServer, func()) {
 
 func inspect(c *evConn, id string) map[string]any {
 	var v map[string]any
+	c.attach(id)
 	c.call("session.view", map[string]any{"session_id": id}, &v)
 	if inner, ok := v["view"].(map[string]any); ok {
 		v = inner
@@ -78,9 +80,18 @@ func TestRestoreTree(t *testing.T) {
 		c.call("session.list_blocks", map[string]any{"session_id": cr.SessionID}, &r)
 		return string(r)
 	}
-	blocksBefore := listed(c)
+	// The split's block is c's (TREE-OWNER-001) and ownership is not saved:
+	// read the tree once c has gone and released it.
+	c.Close()
+	r := dial(t, ts)
+	r.attach(cr.SessionID)
+	blocksBefore := listed(r)
+	for deadline := time.Now().Add(3 * time.Second); strings.Contains(blocksBefore, `"owner"`) && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		blocksBefore = listed(r)
+	}
 	time.Sleep(2 * saveDelay)
-	before := inspect(c, cr.SessionID)
+	before := inspect(r, cr.SessionID)
 	stop()
 
 	ts2, _ := runServer(t, dir, true)
