@@ -225,3 +225,40 @@ func TestQuoting(t *testing.T) {
 		t.Fatalf("quote = %s", q)
 	}
 }
+
+// covers: GHOSTTY-FOCUS-001
+func TestFocusMirrored(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	withFocus := func(active, focused string) string {
+		return fmt.Sprintf(`{"session_id":"session:1","active_window_id":%q,"windows":[`+
+			`{"window_id":"w1","focused_block_id":%q,"layers":[{"kind":"tiled","layout":%s}]},`+
+			`{"window_id":"w2","focused_block_id":"c","layers":[{"kind":"tiled","layout":%s}]}]}`,
+			active, focused, split("horizontal", leaf("a"), leaf("b")), leaf("c"))
+	}
+	sync := func(v string) string { // without the listing every Sync does
+		return strings.TrimPrefix(strings.ReplaceAll(","+doSync(t, f, b, v), ",list", ""), ",")
+	}
+	doSync(t, f, b, withFocus("w1", "b"))
+	ta, _ := b.Terminal("a")
+	// Focus moves within the active window: only a focus command.
+	got := sync(withFocus("w1", "a"))
+	if got != "focus "+ta {
+		t.Errorf("focus change issued %q, want focus %s", got, ta)
+	}
+	// Nothing changed: nothing issued.
+	if got := sync(withFocus("w1", "a")); got != "" {
+		t.Errorf("unchanged view issued %q", got)
+	}
+	// Another window becomes active: its tab is selected and its block focused.
+	got = sync(withFocus("w2", "a"))
+	if got != "select T2" {
+		t.Errorf("switching to a one-pane window issued %q, want only select T2", got)
+	}
+	// Back to the split window: its tab is selected and its focused block focused.
+	got = sync(withFocus("w1", "b"))
+	tb, _ := b.Terminal("b")
+	if got != "select T1,focus "+tb {
+		t.Errorf("switching back issued %q, want select T1,focus %s", got, tb)
+	}
+}

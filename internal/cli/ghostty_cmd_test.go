@@ -152,15 +152,17 @@ func TestGhosttyFollow(t *testing.T) {
 		"direction": "horizontal", "side": "after", "layout": sleeper}, &ns)
 	waitCommand(t, f, "split S1 right")
 
-	// Closing that block needs nothing from Ghostty beyond a listing.
+	// Closing that block needs nothing from Ghostty beyond a listing and
+	// focusing the block the session focuses next (GHOSTTY-FOCUS-001).
 	n := len(f.Commands())
 	ghCall(t, c, "block.close", map[string]any{"session_id": sid, "block_id": ns.BlockIDs[0]}, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	for len(f.Commands()) == n && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if got := f.Commands()[n:]; len(got) != 1 || got[0] != "list" {
-		t.Errorf("after block.close ran %v, want [list]", got)
+	time.Sleep(200 * time.Millisecond) // let the sync finish
+	if got := f.Commands()[n:]; len(got) < 1 || got[0] != "list" || len(got) > 2 || (len(got) == 2 && got[1] != "focus S1") {
+		t.Errorf("after block.close ran %v, want [list] or [list focus S1]", got)
 	}
 
 	// Destroying the session ends the bridge.

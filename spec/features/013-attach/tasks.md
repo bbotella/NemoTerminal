@@ -6,4 +6,4 @@
 - [x] T4 server: data.connect tickets, `/api/data`, snapshot+output atomically, back-pressure (DATA-TICKET-001/002, DATA-TERM-001..003)
 - [x] T5 EXIT frame and keep-open (ATTACH-EXIT-001)
 - [x] T6a tests: in-process data stream
-- [ ] T6b tests: attach through a PTY harness
+- [x] T6b tests: attach through a PTY harness (internal/cli/attach_test.go)

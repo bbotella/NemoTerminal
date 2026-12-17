@@ -111,11 +111,12 @@ type Bridge struct {
 	// Attach returns what the surface for a block runs (nemo attach).
 	Attach func(blockID string) Surface
 
-	window string            // Ghostty window ID ("" when there is none)
-	tabs   map[string]string // session window ID -> Ghostty tab ID
-	terms  map[string]string // block ID -> Ghostty terminal ID
-	shapes map[string]string // session window ID -> shape last mirrored
-	active string            // session window last made the selected tab
+	window  string            // Ghostty window ID ("" when there is none)
+	tabs    map[string]string // session window ID -> Ghostty tab ID
+	terms   map[string]string // block ID -> Ghostty terminal ID
+	shapes  map[string]string // session window ID -> shape last mirrored
+	active  string            // session window last made the selected tab
+	focused string            // block whose surface the bridge last focused
 }
 
 // Terminal returns the Ghostty terminal showing a block.
@@ -175,6 +176,11 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	if _, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
 		work = true
 	}
+	for _, w := range v.Windows {
+		if w.WindowID == v.ActiveWindowID && w.Focused != "" && w.Focused != b.focused {
+			work = true // focus to mirror
+		}
+	}
 	if !work {
 		return nil
 	}
@@ -197,12 +203,30 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			return err
 		}
 		b.shapes[w.WindowID] = shapes[w.WindowID]
+		b.focused = "" // new surfaces take Ghostty's focus
 	}
 	if tab, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
 		if err := b.G.SelectTab(ctx, b.window, tab); err != nil {
 			return err
 		}
 		b.active = v.ActiveWindowID
+		b.focused = ""
+	}
+	// Focus the surface of the active window's focused block (GHOSTTY-FOCUS-001).
+	for _, w := range v.Windows {
+		if w.WindowID != v.ActiveWindowID || w.Focused == "" || w.Focused == b.focused {
+			continue
+		}
+		if r := roots[w.WindowID]; r != nil && len(r.leaves(nil)) == 1 {
+			b.focused = w.Focused // a lone surface has the focus already
+			continue
+		}
+		if term, ok := b.terms[w.Focused]; ok {
+			if err := b.G.Focus(ctx, term); err != nil {
+				return err
+			}
+			b.focused = w.Focused
+		}
 	}
 	return nil
 }

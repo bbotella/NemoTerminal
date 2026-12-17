@@ -5,7 +5,7 @@ reads this file and reports matching differences as `deviation` instead of `fail
 
 | ID | Area | Difference | Reason | Scenario(s) |
 |---|---|---|---|---|
-| DEV-001 | GHOSTTY | Split ratios are mirrored only approximately in Ghostty | Ghostty's AppleScript offers only relative resize actions | — |
+| DEV-001 | GHOSTTY | Ghostty splits open at Ghostty's own even ratio; the session's ratios are not mirrored | Ghostty's scripting offers only relative `resize_split` actions in pixels and exposes no surface sizes, so no amount can be computed | — |
 | DEV-002 | OPS | Binary, env vars and paths are named `nemo`/`NEMO_*`; the Rex names are accepted as aliases | Branding (constitution §4.3) | — |
 | DEV-003 | TERM | `capture --unwrap` joins a row with the next when the row is full to the last column, instead of using the terminal's own soft-wrap flag | The VT engine (charm.land/cvt) does not record soft wraps; a line that ends exactly at the margin is joined wrongly | — |
 | DEV-004 | EVT | (closed: `events` now writes the reference's lines for people, EVT-TEXT-001) | — | — |

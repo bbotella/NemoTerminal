@@ -25,6 +25,12 @@ sibling is itself a split (for example a block split off to the right of a stack
 opens a new tab with the whole tree and then closes the old tab; the rebuilt tab ends up last in the tab
 bar. Re-reading an unchanged view issues no Ghostty commands.
 
+### GHOSTTY-FOCUS-001: Focus
+Verification: unit
+When the session's active window changes, the bridge selects its tab. When the active window's focused
+block changes, or after the bridge rebuilt or grew a tab or selected one, it focuses that block's surface.
+Focus changes made in Ghostty are not sent back to the session.
+
 ### GHOSTTY-CLOSE-001: Closing
 Verification: conformance
 A block that closes ends its attach (EXIT), and Ghostty closes the surface because the surface command
