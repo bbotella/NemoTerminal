@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -404,6 +405,19 @@ func (s *Server) mClientPerform(c *conn, payload json.RawMessage) (any, *proto.E
 	if !proto.IsID(req.ClientID, "client") {
 		return nil, proto.Errorf("bad_request", "netapi: decoding args for \"client.perform\": invalid client ID %q", req.ClientID)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for cl := range s.conns {
+		if cl.id == req.ClientID && !cl.lostAt.IsZero() {
+			// A lost client cannot act until it is back (SRV-CLIENT-004).
+			name := strings.TrimSpace(cl.info.Name + " " + cl.info.Version)
+			if cl.info.Label != "" {
+				name = strconv.Quote(cl.info.Label)
+			}
+			// Observed with status 409, not the code's usual 503.
+			return nil, &proto.Error{Code: "client_unavailable", Message: name + " is waiting to reconnect", Status: 409}
+		}
+	}
 	return nil, proto.Errorf("not_found", "client %s not found", req.ClientID)
 }
 
@@ -449,6 +463,9 @@ func (s *Server) mClientSetScript(c *conn, payload json.RawMessage) (any, *proto
 		diags = append(diags, cfg.Diagnostics...)
 		cfg.Close()
 	}
+	s.mu.Lock()
+	c.scripts = len(req.Scripts) > 0 // a lost client with scripts is kept (SRV-CLIENT-004)
+	s.mu.Unlock()
 	out := o()
 	if len(keys) > 0 {
 		var ks []string

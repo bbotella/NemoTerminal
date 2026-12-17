@@ -47,6 +47,9 @@ type Config struct {
 	// ExitEmpty stops the server when it has no sessions and no
 	// connections (SRV-LIFE-002).
 	ExitEmpty bool
+	// LostClientTTL is how long a client whose connection dropped stays
+	// listed as lost (SRV-CLIENT-004); 0 means the observed 60 seconds.
+	LostClientTTL time.Duration
 	// Version, Commit and BuiltAt describe the build (SRV-VERSION-001).
 	Version, Commit, BuiltAt string
 	// Logger receives diagnostics (default: discard).
@@ -95,6 +98,9 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(discard{}, nil))
+	}
+	if cfg.LostClientTTL <= 0 {
+		cfg.LostClientTTL = 60 * time.Second
 	}
 	ep, err := clientcore.ParseEndpoint(cfg.Listen)
 	if err != nil {

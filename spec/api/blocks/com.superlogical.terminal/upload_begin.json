@@ -1,4 +1,33 @@
 {
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "batch": {
+        "type": "string"
+      },
+      "count": {
+        "type": "integer"
+      },
+      "index": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "ref": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "ref",
+      "name",
+      "size"
+    ],
+    "type": "object"
+  },
   "invoke": {
     "method": "com.superlogical.terminal.upload_begin"
   },

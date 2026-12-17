@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
@@ -93,46 +94,76 @@ func candidateLines(cs []target) string {
 	return b.String()
 }
 
-func resolve(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scopeSession string) (resolveResult, error) {
-	req := map[string]any{"kinds": kinds, "queries": []string{query}}
-	if scopeSession != "" {
-		req["scope"] = map[string]string{"session": scopeSession}
+// panes holds the pane context of each connection the CLI opened
+// (TREE-M-RESOLVE-006, CLI-CTX-001). It is filled by dial.
+var panes sync.Map // *clientcore.Conn -> map[string]string
+
+// rememberPane records the pane context sent with every target.resolve
+// on c, and forgets it when c closes.
+func rememberPane(c *clientcore.Conn, pc map[string]string) {
+	if pc == nil {
+		return
+	}
+	panes.Store(c, pc)
+	go func() {
+		<-c.Done()
+		panes.Delete(c)
+	}()
+}
+
+// paneOf is the pane context of c, or nil.
+func paneOf(c *clientcore.Conn) map[string]string {
+	v, _ := panes.Load(c)
+	m, _ := v.(map[string]string)
+	return m
+}
+
+// resolveAll sends one target.resolve request. The pane context of the
+// connection goes with it as "context" (CLI-CTX-001).
+func resolveAll(ctx context.Context, c *clientcore.Conn, kinds, queries []string, scope map[string]string) ([]resolveResult, error) {
+	req := map[string]any{"kinds": kinds, "queries": queries}
+	if pc := paneOf(c); pc != nil {
+		req["context"] = pc
+	}
+	if len(scope) > 0 {
+		req["scope"] = scope
 	}
 	var out struct {
 		Results []resolveResult `json:"results"`
 	}
 	if err := c.Call(ctx, "target.resolve", req, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Results) != len(queries) {
+		return nil, fmt.Errorf("target.resolve returned %d results", len(out.Results))
+	}
+	return out.Results, nil
+}
+
+// resolve resolves one query, scoped to the session query scopeSession
+// when it is not empty.
+func resolve(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scopeSession string) (resolveResult, error) {
+	var scope map[string]string
+	if scopeSession != "" {
+		scope = map[string]string{"session": scopeSession}
+	}
+	rs, err := resolveAll(ctx, c, kinds, []string{query}, scope)
+	if err != nil {
 		return resolveResult{}, err
 	}
-	if len(out.Results) != 1 {
-		return resolveResult{}, fmt.Errorf("target.resolve returned %d results", len(out.Results))
-	}
-	return out.Results[0], nil
+	return rs[0], nil
 }
 
-// sessionQuery is the session to use when -s is not given: the session
-// holding NEMO_BLOCK/REX_BLOCK, else NEMO_SESSION/REX_SESSION, else the only
-// one (CLI targeting rules).
-func sessionQuery(flag string) string {
-	if flag != "" {
-		return flag
-	}
-	if b := env("BLOCK"); b != "" {
-		return b
-	}
-	return env("SESSION")
-}
-
-// resolveSession returns the session ID for -s.
+// resolveSession returns the session ID for -s. Without -s the server
+// picks the session: the pane's (CLI-CTX-001), else the only one.
 func resolveSession(ctx context.Context, c *clientcore.Conn, flag string) (string, error) {
-	q := sessionQuery(flag)
-	r, err := resolve(ctx, c, []string{"session"}, q, "")
+	r, err := resolve(ctx, c, []string{"session"}, flag, "")
 	if err != nil {
 		return "", err
 	}
-	if q != "" && r.Status == "not_found" {
+	if flag != "" && r.Status == "not_found" {
 		// A block ID names the session that holds it.
-		if r2, err := resolve(ctx, c, []string{"block"}, q, ""); err == nil && r2.Status == "resolved" {
+		if r2, err := resolve(ctx, c, []string{"block"}, flag, ""); err == nil && r2.Status == "resolved" {
 			return r2.Target.SessionID, nil
 		}
 	}
@@ -142,18 +173,11 @@ func resolveSession(ctx context.Context, c *clientcore.Conn, flag string) (strin
 	return r.Target.SessionID, nil
 }
 
-// resolveBlock returns the session and block for -s/-b. An empty block query
-// means the caller's own block (NEMO_BLOCK/REX_BLOCK) or the focused block.
+// resolveBlock returns the session and block for -s/-b. An empty block
+// query is the server's default: the pane's own block (CLI-CTX-001), else
+// the focused block.
 func resolveBlock(ctx context.Context, c *clientcore.Conn, sessFlag, blockFlag string) (*target, error) {
-	q := blockFlag
-	if q == "" && sessFlag == "" {
-		q = env("BLOCK")
-	}
-	scope := sessionQuery(sessFlag)
-	if q != "" && sessFlag == "" && scope == q {
-		scope = "" // a full block ID needs no scope
-	}
-	r, err := resolve(ctx, c, []string{"block"}, q, scope)
+	r, err := resolve(ctx, c, []string{"block"}, blockFlag, sessFlag)
 	if err != nil {
 		return nil, err
 	}

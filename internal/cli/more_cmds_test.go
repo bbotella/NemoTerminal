@@ -190,6 +190,12 @@ func TestPrintClient(t *testing.T) {
 	if !strings.Contains(b.String(), "label:      studio\n") || !strings.Contains(b.String(), "sessions:   …111111, …222222\n") {
 		t.Errorf("labelled client:\n%s", b.String())
 	}
+	cl.State = "lost"
+	b.Reset()
+	_ = printClient(&b, cl, now)
+	if !strings.Contains(b.String(), "principal:  uid 501 over unix (connection lost)\n") || !strings.Contains(b.String(), "state:      lost\n") {
+		t.Errorf("lost client:\n%s", b.String())
+	}
 }
 
 // covers: CLI-API-001

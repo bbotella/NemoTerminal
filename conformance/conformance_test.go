@@ -12,7 +12,8 @@
 // to compare the last command's normalised stdout with
 // testdata/golden/<scenario>/<NAME>.txt (`golden -lines N NAME` compares
 // only its first N lines). `stdoutvar NAME` keeps the first line of the last
-// stdout in $NAME.
+// stdout in $NAME. $NEMO_TEST_CLI names the CLI binary, for scenarios that
+// run it in the background with `exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK ... &NAME&`.
 package conformance
 
 import (
@@ -162,6 +163,7 @@ func TestScenarios(t *testing.T) {
 			states[env.WorkDir] = st
 			mu.Unlock()
 			env.Setenv("NEMO_TEST_SOCK", st.sock)
+			env.Setenv("NEMO_TEST_CLI", cliBin)
 			return nil
 		},
 		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){

@@ -175,17 +175,29 @@ func counted(ctx context.Context, cc *nlua.ConnCaller, fn func(context.Context, 
 	return fn(ctx, cc.Conn)
 }
 
-// scriptContext resolves the session, block and client a script runs in.
+// scriptContext resolves the session, block and client a script runs in:
+// -b names the block (in -s), else -s the session; with neither, the pane
+// the command runs in, its block if it has one (CLI-CTX-001).
 func scriptContext(ctx context.Context, g *globals, o *doOpts, cc *nlua.ConnCaller) (sid, label, bid string, err error) {
-	q := sessionQuery(o.session)
-	if q != "" {
-		var r resolveResult
-		err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
+	pc := paneOf(cc.Conn)
+	switch {
+	case o.block != "" || (o.session == "" && pc["block_id"] != ""):
+		var t *target
+		if err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
 			var e error
-			r, e = resolve(ctx, c, []string{"session"}, q, "")
+			t, e = resolveBlock(ctx, c, o.session, o.block)
 			return e
-		})
-		if err != nil {
+		}); err != nil {
+			return
+		}
+		sid, bid = t.SessionID, t.BlockID
+	case o.session != "" || pc["session_id"] != "":
+		var r resolveResult
+		if err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
+			var e error
+			r, e = resolve(ctx, c, []string{"session"}, o.session, "")
+			return e
+		}); err != nil {
 			return
 		}
 		if r.Status == "resolved" {
@@ -193,39 +205,24 @@ func scriptContext(ctx context.Context, g *globals, o *doOpts, cc *nlua.ConnCall
 		} else {
 			// A block ID names its session.
 			var r2 resolveResult
-			if e := counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
-				var e error
-				r2, e = resolve(ctx, c, []string{"block"}, q, "")
-				return e
-			}); e == nil && r2.Status == "resolved" {
-				sid = r2.Target.SessionID
-			} else {
+			if o.session != "" {
+				if e := counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
+					var e error
+					r2, e = resolve(ctx, c, []string{"block"}, o.session, "")
+					return e
+				}); e != nil {
+					return "", "", "", e
+				}
+			}
+			if r2.Status != "resolved" {
 				return "", "", "", r.failure("session")
 			}
+			sid = r2.Target.SessionID
 		}
-		if err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error { return attach(ctx, c, sid) }); err != nil {
-			return
-		}
+	default:
+		return
 	}
-	bq := o.block
-	if bq == "" && o.session == "" {
-		bq = env("BLOCK")
-	}
-	if bq != "" {
-		var t *target
-		err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
-			var e error
-			t, e = resolveBlock(ctx, c, o.session, bq)
-			return e
-		})
-		if err != nil {
-			return
-		}
-		bid = t.BlockID
-		if sid == "" {
-			sid = t.SessionID
-		}
-	}
+	err = counted(ctx, cc, func(ctx context.Context, c *clientcore.Conn) error { return attach(ctx, c, sid) })
 	return
 }
 
@@ -392,22 +389,25 @@ func runAction(ctx context.Context, cmd *cobra.Command, g *globals, o *doOpts, c
 	if args != nil {
 		payload["args"] = args
 	}
-	if o.session != "" || act.Kind == "block" || o.block != "" {
+	if act.Kind == "block" {
+		// A block action acts on -b in -s, else on the server's default
+		// block: the pane's own (CLI-CTX-001), else the focused one.
+		var t *target
+		if err := counted(rctx, cc, func(ctx context.Context, c *clientcore.Conn) error {
+			var e error
+			t, e = resolveBlock(ctx, c, o.session, o.block)
+			return e
+		}); err != nil {
+			return err
+		}
+		if err := counted(rctx, cc, func(ctx context.Context, c *clientcore.Conn) error { return attach(ctx, c, t.SessionID) }); err != nil {
+			return err
+		}
+		payload["session_id"], payload["block_id"] = t.SessionID, t.BlockID
+	} else if o.session != "" || o.block != "" {
 		sid, _, bid, err := scriptContext(rctx, g, o, cc)
 		if err != nil {
 			return err
-		}
-		if sid == "" && act.Kind == "block" {
-			// A block action needs a session: the only one, if there is one.
-			r, err := resolve(rctx, cc.Conn, []string{"session"}, "", "")
-			cc.Offset++
-			if err != nil {
-				return err
-			}
-			if r.Status != "resolved" {
-				return r.failure("session")
-			}
-			sid = r.Target.SessionID
 		}
 		if sid != "" {
 			payload["session_id"] = sid

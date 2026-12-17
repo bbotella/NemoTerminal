@@ -1,4 +1,31 @@
 {
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "background": {
+        "type": "string"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "foreground": {
+        "type": "string"
+      },
+      "palette": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "scheme": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
   "invoke": {
     "method": "com.superlogical.terminal.set_theme"
   },

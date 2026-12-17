@@ -82,7 +82,7 @@ func decode(payload json.RawMessage, v any) *proto.Error {
 // Called with s.mu held.
 func (s *Server) emit(sess *Session, typ string, payload any) {
 	switch typ {
-	case "block_event", "client_connected", "client_disconnected", "block_owner_changed":
+	case "block_event", "client_connected", "client_disconnected", "client_connection_changed", "block_owner_changed":
 		// Not part of the saved tree; resume records request their own
 		// saves (resume.go).
 	default:
@@ -110,27 +110,81 @@ func (s *Server) bump(sess *Session) int64 {
 func (s *Server) detach(c *conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.detachLocked(c)
+}
+
+// detachLocked is detach with s.mu held.
+func (s *Server) detachLocked(c *conn) {
 	delete(s.conns, c)
 	defer s.announceClient(c, false) // after its sessions report it gone, as observed
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			delete(sess.clients, c)
-			// Blocks the client owned are released (TREE-OWNER-002).
-			// Releasing a detached block changes no view (TREE-DETACHED-002).
-			released := false
-			for _, b := range sess.allBlocks() {
-				if b.owner == c {
-					b.owner = nil
-					released = released || b.win != nil
-					s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", "disconnect"))
-				}
-			}
-			if released {
-				s.bump(sess)
-			}
+			s.releaseOwned(sess, c, "disconnect")
 			s.emit(sess, "client_disconnected", o("client_id", c.id, "principal", c.principal))
 		}
 	}
+}
+
+// releaseOwned gives up the blocks c owns in sess, giving reason in each
+// block_owner_changed, then bumps the revision once when a placed block was
+// released (TREE-OWNER-002). Releasing a detached block changes no view
+// (TREE-DETACHED-002). Called with s.mu held.
+func (s *Server) releaseOwned(sess *Session, c *conn, reason string) {
+	released := false
+	for _, b := range sess.allBlocks() {
+		if b.owner == c {
+			b.owner = nil
+			released = released || b.win != nil
+			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", reason))
+		}
+	}
+	if released {
+		s.bump(sess)
+	}
+}
+
+// loseClient keeps a client whose connection dropped without closing in
+// the list as lost, when it was attached to a session, followed the server
+// with session.attach_all, or installed scripts; it reports whether it did
+// (SRV-CLIENT-004). Each session it was attached to gets
+// client_connection_changed, and the blocks it owned are released with
+// reason "lost". After Config.LostClientTTL it is removed as on a disconnect.
+func (s *Server) loseClient(c *conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping || !s.conns[c] {
+		return false
+	}
+	keep := c.watch != "" || c.scripts
+	for _, sess := range s.sessions {
+		keep = keep || sess.clients[c]
+	}
+	if !keep {
+		return false
+	}
+	c.lostAt = time.Now()
+	for _, sess := range s.sessions {
+		if sess.clients[c] {
+			s.emit(sess, "client_connection_changed", append(o("client_id", c.id, "principal", c.principal), c.connectionState()...))
+			s.releaseOwned(sess, c, "lost")
+		}
+	}
+	time.AfterFunc(s.cfg.LostClientTTL, func() { s.expireClient(c) })
+	return true
+}
+
+// expireClient removes a lost client: client_disconnected in each session
+// it was attached to, then client_left (SRV-CLIENT-004).
+func (s *Server) expireClient(c *conn) {
+	s.mu.Lock()
+	if s.stopping || !s.conns[c] {
+		s.mu.Unlock()
+		return
+	}
+	s.detachLocked(c)
+	s.mu.Unlock()
+	s.maybeExitEmpty()
 }
 
 // ---- server.* -----------------------------------------------------------
@@ -392,7 +446,7 @@ func (s *Server) mSessionListClients(c *conn, payload json.RawMessage) (any, *pr
 	}
 	clients := []any{}
 	for _, cl := range orderedClients(sess) {
-		clients = append(clients, o("client_id", cl.id, "principal", cl.principal, "info", cl.info, "connected_at", cl.connected.Format("2006-01-02T15:04:05.999999Z07:00"), "connection_state", "connected"))
+		clients = append(clients, append(o("client_id", cl.id, "principal", cl.principal, "info", cl.info, "connected_at", cl.connected.Format(clientTime)), cl.connectionState()...))
 	}
 	return o("clients", clients), nil
 }

@@ -166,10 +166,24 @@ func printStatus(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, as
 	fmt.Fprintf(w, "api: revision %v (supports 0 to %d)\n", num(status["api_revision"]), proto.APIRevision)
 	fmt.Fprintf(w, "exit-empty: %v\nsessions: %v\ntailscale: disabled\n", status["exit_empty"], num(status["session_count"]))
 	if who {
+		// The pane, looked up by its ID alone (CLI-CTX-002).
 		sess, win, blk := "-", "-", "-"
-		if b := env("BLOCK"); b != "" {
-			if t, err := resolveBlock(ctx, c, "", b); err == nil {
-				sess, win, blk = t.SessionID, t.WindowID, t.BlockID
+		pc := paneOf(c)
+		kind, id := "block", pc["block_id"]
+		if id == "" {
+			kind, id = "session", pc["session_id"]
+		}
+		if id != "" {
+			var out struct {
+				Results []resolveResult `json:"results"`
+			}
+			req := map[string]any{"kinds": []string{kind}, "queries": []string{id}}
+			if err := c.Call(ctx, "target.resolve", req, &out); err == nil && len(out.Results) == 1 && out.Results[0].Status == "resolved" {
+				t := out.Results[0].Target
+				sess = t.SessionID
+				if kind == "block" {
+					win, blk = t.WindowID, t.BlockID
+				}
 			}
 		}
 		fmt.Fprintf(w, "session: %s\nwindow: %s\nblock: %s\n", sess, win, blk)
@@ -497,7 +511,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 				// Every target is resolved before anything closes (CLI-CLOSE-001).
 				var ts []*target
 				for _, q := range args {
-					r, err := resolve(ctx, c, []string{"window"}, q, sessionQuery(sess))
+					r, err := resolve(ctx, c, []string{"window"}, q, sess)
 					if err != nil {
 						return err
 					}
@@ -965,7 +979,7 @@ func newWaitCmd(g *globals) *cobra.Command {
 			defer c.Close()
 			rctx, cancel := g.ctx(ctx)
 			defer cancel()
-			r, err := resolve(rctx, c, []string{"block", "window"}, args[0], sessionQuery(sess))
+			r, err := resolve(rctx, c, []string{"block", "window"}, args[0], sess)
 			if err != nil {
 				return err
 			}

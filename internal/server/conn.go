@@ -27,7 +27,9 @@ type conn struct {
 	principal Principal
 	info      proto.ClientInfo
 	connected time.Time
-	watch     string // session.attach_all scope: "", "session" or "all" (under srv.mu)
+	watch     string    // session.attach_all scope: "", "session" or "all" (under srv.mu)
+	scripts   bool      // it installed client scripts (under srv.mu)
+	lostAt    time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
 
 	// mu guards the outbound queue and seq. It is a leaf lock: it may be
 	// taken while Server.mu is held, never the other way round.
@@ -107,8 +109,18 @@ func (c *conn) serve(ctx context.Context) {
 
 	writerDone := make(chan struct{})
 	go c.writeLoop(writerDone)
-	c.readLoop(ctx)
+	dropped := c.readLoop(ctx)
 
+	if dropped && c.srv.loseClient(c) {
+		// The client stays listed as lost for a while (SRV-CLIENT-004).
+		c.mu.Lock()
+		c.closed = true
+		c.cond.Broadcast()
+		c.mu.Unlock()
+		<-writerDone
+		c.ws.CloseNow()
+		return
+	}
 	c.srv.detach(c)
 	c.mu.Lock()
 	c.closed = true
@@ -119,16 +131,24 @@ func (c *conn) serve(ctx context.Context) {
 	c.srv.maybeExitEmpty()
 }
 
-// readLoop handles requests one at a time, in order (SRV-DISPATCH-002).
-func (c *conn) readLoop(ctx context.Context) {
+// readLoop handles requests one at a time, in order (SRV-DISPATCH-002). It
+// reports whether the connection dropped without the peer closing it: no
+// close frame came, and the server did not close it either.
+func (c *conn) readLoop(ctx context.Context) (dropped bool) {
 	for {
 		typ, data, err := c.ws.Read(ctx)
 		if err != nil {
-			return
+			if websocket.CloseStatus(err) != -1 || ctx.Err() != nil {
+				return false
+			}
+			c.mu.Lock()
+			byServer := c.closed
+			c.mu.Unlock()
+			return !byServer
 		}
 		if typ != websocket.MessageText {
 			c.ws.Close(websocket.StatusUnsupportedData, "binary messages are not used") // PROTO-WS-004
-			return
+			return false
 		}
 		var m proto.Message
 		if err := json.Unmarshal(data, &m); err != nil || m.Type != "request" {

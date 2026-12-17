@@ -94,9 +94,9 @@ the `rex.action` it registered under NAME. The server's config plays no part.
 Verification: unit, conformance
 The script runs once, top to bottom, in the `nemo do` process with the environment of CFG-LOAD-001 (no
 `io.popen`, no `os.execute`). `rex.args` holds the arguments: `KEY=VALUE` typed by how the value is
-written (as LUA-DO-002 without a schema), or `--args`. `rex.session_id` is the session of `-s` (or of
-`NEMO_BLOCK`/`REX_BLOCK`, `NEMO_SESSION`/`REX_SESSION`); the CLI attaches to it before the script starts.
-There is no default session otherwise. `rex.block_id` is the block of `-b` or of `NEMO_BLOCK`/`REX_BLOCK`;
+written (as LUA-DO-002 without a schema), or `--args`. `rex.session_id` is the session that `-b`, `-s`
+or the pane context resolves to (CLI-CTX-001); the CLI attaches to it before the script starts. There is
+no default session otherwise. `rex.block_id` is the block of `-b` or of the pane context;
 `rex.client_id` is `-C` or `NEMO_CLIENT`/`REX_CLIENT`. The definition functions of CFG-LOAD-003 have no
 effect in a script, except `rex.action`, which defines script-local actions.
 

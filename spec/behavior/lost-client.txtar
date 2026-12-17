@@ -1,0 +1,28 @@
+# covers: SRV-CLIENT-004 CLI-CLIENT-001 CLI-CLIENT-002 SRV-CLIENT-001
+# A client whose connection drops without closing stays listed as lost.
+
+cli new lost
+cli ls -q
+stdoutvar SID
+! exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK events -s lost &ev&
+sleep 500ms
+cli client ls --all
+! stdout 'connection lost'
+kill -KILL ev
+wait
+sleep 300ms
+
+cli client ls --all
+stdout ' cli +uid [0-9]+ over unix \(connection lost\) +[0-9]+s ago +[0-9a-f]{6}$'
+cli client ls --all -q
+stdoutvar LOST
+cli client ls --json
+stdout '"connection_state": "lost",'
+stdout '"connection_lost_at": "[0-9-]+T[0-9:.]+[-+Z]'
+cli client inspect $LOST
+stdout '^principal: +uid [0-9]+ over unix \(connection lost\)$'
+stdout '^state: +lost$'
+cli client ls -s lost --all
+stdout '\(connection lost\)'
+cli api call session.list_clients '{"session_id":"'$SID'"}'
+stdout '"connection_state":"lost","connection_lost_at":"'

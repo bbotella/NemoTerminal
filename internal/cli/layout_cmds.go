@@ -22,7 +22,6 @@ type scopedResult = resolveResult
 // resolveScoped resolves several queries of the given kinds within a session
 // and, for blocks, a window (LAYOUT-RESOLVE-001).
 func resolveScoped(ctx context.Context, c *clientcore.Conn, kinds, queries []string, sess, win string) ([]scopedResult, error) {
-	req := map[string]any{"kinds": kinds, "queries": queries}
 	scope := map[string]string{}
 	if sess != "" {
 		scope["session"] = sess
@@ -30,19 +29,7 @@ func resolveScoped(ctx context.Context, c *clientcore.Conn, kinds, queries []str
 	if win != "" {
 		scope["window"] = win
 	}
-	if len(scope) > 0 {
-		req["scope"] = scope
-	}
-	var out struct {
-		Results []scopedResult `json:"results"`
-	}
-	if err := c.Call(ctx, "target.resolve", req, &out); err != nil {
-		return nil, err
-	}
-	if len(out.Results) != len(queries) {
-		return nil, fmt.Errorf("target.resolve returned %d results", len(out.Results))
-	}
-	return out.Results, nil
+	return resolveAll(ctx, c, kinds, queries, scope)
 }
 
 // check turns an unresolved result into the CLI's target error (exit 3).
@@ -53,20 +40,10 @@ func (r scopedResult) check(kind string) (*target, error) {
 	return nil, r.failure(kind)
 }
 
-// blockQuery is the block a command acts on when BLOCK is left out: the
-// caller's own block when no session or window is named, else the focused
-// block in scope.
-func blockQuery(arg, sess, win string) string {
-	if arg != "" || sess != "" || win != "" {
-		return arg
-	}
-	return env("BLOCK")
-}
-
 // resolveBlocks resolves block queries in scope and fails on the first one
 // that does not resolve.
 func resolveBlocks(ctx context.Context, c *clientcore.Conn, sess, win string, queries ...string) ([]*target, error) {
-	rs, err := resolveScoped(ctx, c, []string{"block"}, queries, sessionQuery(sess), win)
+	rs, err := resolveScoped(ctx, c, []string{"block"}, queries, sess, win)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +125,7 @@ is a window's place in the order. With -w, the argument names a block of that wi
 					}
 					return focusBlock(ctx, c, ts[0])
 				}
-				rs, err := resolveScoped(ctx, c, []string{"block", "window"}, []string{arg}, sessionQuery(sess), "")
+				rs, err := resolveScoped(ctx, c, []string{"block", "window"}, []string{arg}, sess, "")
 				if err != nil {
 					return err
 				}
@@ -208,7 +185,7 @@ else the focused block, is zoomed.`,
 				blk = args[0]
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(blk, sess, win))
+				ts, err := resolveBlocks(ctx, c, sess, win, blk)
 				if err != nil {
 					return err
 				}
@@ -278,7 +255,7 @@ A block whose label is a direction word can be named by its ID or an ID suffix.`
 				share = 1 - share // the ratio is always the before part's
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(blockArg, sess, win), anchor)
+				ts, err := resolveBlocks(ctx, c, sess, win, blockArg, anchor)
 				if err != nil {
 					return err
 				}
@@ -359,7 +336,7 @@ Without BLOCK, the caller's own block, or else the focused block, is focused.`,
 				arg = args[0]
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				ts, err := resolveBlocks(ctx, c, sess, win, blockQuery(arg, sess, win))
+				ts, err := resolveBlocks(ctx, c, sess, win, arg)
 				if err != nil {
 					return err
 				}
@@ -408,7 +385,7 @@ window, is focused. --wrap lets next and prev go round at the ends.`,
 					}
 					return c.Call(ctx, step, req, nil)
 				}
-				t, err := resolveWindow(ctx, c, arg, sessionQuery(sess))
+				t, err := resolveWindow(ctx, c, arg, sess)
 				if err != nil {
 					return err
 				}
@@ -524,7 +501,7 @@ window, moves.`,
 				arg = args[0]
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				w, err := resolveWindow(ctx, c, arg, sessionQuery(sess))
+				w, err := resolveWindow(ctx, c, arg, sess)
 				if err != nil {
 					return err
 				}

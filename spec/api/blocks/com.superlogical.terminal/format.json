@@ -1,4 +1,58 @@
 {
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "extra_charsets": {
+        "type": "boolean"
+      },
+      "extra_cursor": {
+        "type": "boolean"
+      },
+      "extra_hyperlink": {
+        "type": "boolean"
+      },
+      "extra_keyboard": {
+        "type": "boolean"
+      },
+      "extra_kitty_keyboard": {
+        "type": "boolean"
+      },
+      "extra_modes": {
+        "type": "boolean"
+      },
+      "extra_palette": {
+        "type": "boolean"
+      },
+      "extra_protection": {
+        "type": "boolean"
+      },
+      "extra_pwd": {
+        "type": "boolean"
+      },
+      "extra_scrolling_region": {
+        "type": "boolean"
+      },
+      "extra_style": {
+        "type": "boolean"
+      },
+      "extra_tabstops": {
+        "type": "boolean"
+      },
+      "format": {
+        "type": "string"
+      },
+      "max_bytes": {
+        "type": "integer"
+      },
+      "trim": {
+        "type": "boolean"
+      },
+      "unwrap": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
   "invoke": {
     "method": "com.superlogical.terminal.format"
   },

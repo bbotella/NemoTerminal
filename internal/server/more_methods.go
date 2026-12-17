@@ -9,15 +9,12 @@ package server
 
 import (
 	"encoding/json"
-	"io/fs"
-	"path"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
-	apispec "github.com/bbotella/NemoTerminal/spec/api"
 )
 
 func init() {
@@ -330,32 +327,17 @@ func (s *Server) mBlockCreatorList(c *conn, payload json.RawMessage) (any, *prot
 
 // blockTypesHelp is help.all's block_types list (SRV-API-002).
 func blockTypesHelp() []any {
-	dir := path.Join("blocks", TerminalCreator)
-	entries, _ := fs.ReadDir(apispec.FS, dir)
 	ms := []any{}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "_") || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		b, err := fs.ReadFile(apispec.FS, path.Join(dir, e.Name()))
-		if err != nil {
-			continue
-		}
-		var m struct {
-			Name   string          `json:"name"`
-			Invoke json.RawMessage `json:"invoke"`
-			Args   json.RawMessage `json:"args_schema"`
-			Output json.RawMessage `json:"output_schema"`
-		}
-		if json.Unmarshal(b, &m) != nil {
-			continue
-		}
+	for _, m := range terminalMethods() {
 		entry := o("name", m.Name, "description", blockMethodDescriptions[m.Name], "invoke", m.Invoke)
 		if m.Args != nil {
 			entry = append(entry, kv{"args_schema", m.Args})
 		}
 		if m.Output != nil {
 			entry = append(entry, kv{"output_schema", m.Output})
+		}
+		if len(m.Actions) > 0 {
+			entry = append(entry, kv{"actions", m.actionsJSON()})
 		}
 		ms = append(ms, entry)
 	}

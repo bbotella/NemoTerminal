@@ -55,36 +55,80 @@ func helpJSON() []byte {
 	return helpBytes
 }
 
-// terminalAPI is the api object describe_block returns for terminal blocks
-// (TREE-M-BLOCKS-001): the reference structure with nemo's own
-// descriptions.
-func terminalAPI() map[string]any {
+// blockMethodSpec is the structure spec/api keeps of one block method.
+type blockMethodSpec struct {
+	Name    string          `json:"name"`
+	Invoke  json.RawMessage `json:"invoke"`
+	Args    json.RawMessage `json:"args_schema"`
+	Output  json.RawMessage `json:"output_schema"`
+	Actions []struct {
+		Name     string `json:"name"`
+		Category string `json:"category"`
+	} `json:"actions"`
+}
+
+// terminalMethods reads the terminal block methods of spec/api, by name.
+func terminalMethods() []blockMethodSpec {
 	dir := path.Join("blocks", TerminalCreator)
+	entries, _ := fs.ReadDir(apispec.FS, dir)
+	var out []blockMethodSpec
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "_") || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		b, err := fs.ReadFile(apispec.FS, path.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var m blockMethodSpec
+		if json.Unmarshal(b, &m) == nil && m.Name != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// actionsJSON is the "actions" list of a block method: each action's name
+// and category from spec/api, its title as the reference shows it, and
+// nemo's own description and search keywords (TREE-M-BLOCKS-002).
+func (m blockMethodSpec) actionsJSON() []any {
+	out := []any{}
+	for _, a := range m.Actions {
+		t := blockActionText[a.Name]
+		out = append(out, o("name", a.Name, "title", t.title, "description", t.description, "category", a.Category, "keywords", t.keywords))
+	}
+	return out
+}
+
+// terminalAPI is the api object describe_block returns for terminal blocks
+// (TREE-M-BLOCKS-002): per method its description (nemo's own words),
+// input_schema, output_schema and, when it offers any, actions.
+func terminalAPI() map[string]any {
 	api := map[string]any{"events": map[string]any{}, "methods": map[string]any{}}
-	if b, err := fs.ReadFile(apispec.FS, path.Join(dir, "_events.json")); err == nil {
+	if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", TerminalCreator, "_events.json")); err == nil {
 		var ev map[string]any
 		if json.Unmarshal(b, &ev) == nil {
 			api["events"] = ev
 		}
 	}
-	entries, _ := fs.ReadDir(apispec.FS, dir)
 	ms := map[string]any{}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "_") {
-			continue
+	for _, m := range terminalMethods() {
+		entry := o("description", blockMethodDescriptions[m.Name], "input_schema", orEmptySchema(m.Args), "output_schema", orEmptySchema(m.Output))
+		if len(m.Actions) > 0 {
+			entry = append(entry, kv{"actions", m.actionsJSON()})
 		}
-		b, _ := fs.ReadFile(apispec.FS, path.Join(dir, e.Name()))
-		var m map[string]any
-		if json.Unmarshal(b, &m) == nil {
-			name := strings.TrimSuffix(e.Name(), ".json")
-			if d := blockMethodDescriptions[name]; d != "" {
-				m["description"] = d
-			}
-			ms[name] = m
-		}
+		ms[m.Name] = entry
 	}
 	api["methods"] = ms
 	return api
+}
+
+// orEmptySchema is a schema, or the empty-object schema when there is none.
+func orEmptySchema(r json.RawMessage) json.RawMessage {
+	if len(r) == 0 {
+		return json.RawMessage(`{"additionalProperties":false,"type":"object"}`)
+	}
+	return r
 }
 
 // withDescription puts "name", "description" and "invoke" first in a method

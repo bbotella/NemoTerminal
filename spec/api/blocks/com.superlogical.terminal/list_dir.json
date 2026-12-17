@@ -1,4 +1,22 @@
 {
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "files": {
+        "type": "boolean"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "path": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
   "invoke": {
     "method": "com.superlogical.terminal.list_dir"
   },

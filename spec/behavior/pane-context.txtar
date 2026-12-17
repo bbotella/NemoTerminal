@@ -1,0 +1,77 @@
+# covers: CLI-CTX-001 CLI-CTX-002 TREE-M-RESOLVE-006 CLI-RENAME-001
+# Commands run in a pane act on that pane by default, when REX_SERVER names
+# this server and REX_BLOCK/REX_SESSION hold IDs; labels and IDs from
+# elsewhere are never used as targets.
+
+cli new one
+cli new two
+cli window new -s two w2
+cli block ls -s two -w 1 -q
+stdoutvar PANE
+cli ls -q
+stdoutvar FIRST
+
+# Without REX_SERVER the variables are ignored: two sessions are ambiguous.
+env REX_BLOCK=$PANE
+! cli block rename pb
+stderr 'block target default is ambiguous'
+cli whoami
+stdout '^block: -$'
+
+# With REX_SERVER naming this server, the pane is the default target.
+env REX_SERVER=unix://$NEMO_TEST_SOCK
+cli whoami
+stdout '^block: '$PANE'$'
+stdout '^window: window:'
+stdout '^session: session:'
+cli block rename pb
+cli window rename pw
+cli session rename paned
+cli ls
+golden sessions
+cli window ls -s paned
+golden windows
+cli block ls -s paned
+golden blocks
+cli block inspect
+stdout '^block: '$PANE'$'
+stdout '^label: pb$'
+cli window inspect
+stdout '^label: pw$'
+cli do -e 'return rex.block_id'
+stdout '^"'$PANE'"$'
+
+# A query still wins over the pane, and -s scopes it.
+cli block inspect -s one
+! stdout $PANE
+cli window inspect w2
+stdout '^label: w2$'
+
+# Only the session: the pane's session is the default.
+env REX_BLOCK=
+env REX_SESSION=$FIRST
+cli whoami
+stdout '^session: '$FIRST'$'
+stdout '^block: -$'
+cli window rename first
+cli window ls -s one
+stdout ' first '
+
+# A label, or an ID of nothing, picks nothing.
+env REX_SESSION=
+env REX_BLOCK=pb
+! cli block rename again
+stderr 'block target default is ambiguous'
+cli whoami
+stdout '^block: -$'
+env REX_BLOCK=block:01a283e5-0000-7000-8000-000000000000
+cli whoami
+stdout '^session: -$'
+! cli window rename again
+stderr 'window target default is ambiguous'
+
+# Variables of another server are ignored.
+env REX_BLOCK=$PANE
+env REX_SERVER=unix:///nonexistent/elsewhere.sock
+! cli zoom
+stderr 'block target default is ambiguous'

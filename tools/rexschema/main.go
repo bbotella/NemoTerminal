@@ -205,13 +205,36 @@ func firstLine(path string) (string, error) {
 	return strings.TrimSpace(sc.Text()), nil
 }
 
-// method keeps the interface facts of one method description.
+// method keeps the interface facts of one method description: its schemas
+// (a block method's arguments are its "args_schema") and the actions it
+// offers, by name and category.
 func method(m map[string]any) map[string]any {
 	out := map[string]any{"name": m["name"]}
-	for _, k := range []string{"invoke", "local", "input_schema", "output_schema", "events", "data"} {
+	for _, k := range []string{"invoke", "local", "input_schema", "args_schema", "output_schema", "events", "data"} {
 		if v, ok := m[k]; ok {
 			out[k] = strip(v)
 		}
+	}
+	if acts, ok := m["actions"].([]any); ok {
+		out["actions"] = actions(acts)
+	}
+	return out
+}
+
+// actions keeps the name and category of each action. Titles,
+// descriptions and search keywords are text, so they are left out like
+// every prose keyword (nemo keeps the titles it shows in its own code).
+func actions(acts []any) []any {
+	out := []any{}
+	for _, a := range acts {
+		am, _ := a.(map[string]any)
+		keep := map[string]any{}
+		for _, k := range []string{"name", "category"} {
+			if v, ok := am[k]; ok {
+				keep[k] = v
+			}
+		}
+		out = append(out, keep)
 	}
 	return out
 }

@@ -195,20 +195,11 @@ func readArgsObject(cmd *cobra.Command, arg string) (map[string]any, error) {
 
 // resolveOneScoped is target.resolve with a full scope object.
 func resolveOneScoped(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scope map[string]string) (resolveResult, error) {
-	req := map[string]any{"kinds": kinds, "queries": []string{query}}
-	if len(scope) > 0 {
-		req["scope"] = scope
-	}
-	var out struct {
-		Results []resolveResult `json:"results"`
-	}
-	if err := c.Call(ctx, "target.resolve", req, &out); err != nil {
+	rs, err := resolveAll(ctx, c, kinds, []string{query}, scope)
+	if err != nil {
 		return resolveResult{}, err
 	}
-	if len(out.Results) != 1 {
-		return resolveResult{}, fmt.Errorf("target.resolve returned %d results", len(out.Results))
-	}
-	return out.Results[0], nil
+	return rs[0], nil
 }
 
 func queryName(q string) string {
@@ -228,8 +219,8 @@ func resolveBlockIn(ctx context.Context, c *clientcore.Conn, sess, win, blk stri
 	// One request with both scopes: the server explains a window scope
 	// that fails (TREE-M-RESOLVE-003).
 	scope := map[string]string{"window": win}
-	if s := sessionQuery(sess); s != "" {
-		scope["session"] = s
+	if sess != "" {
+		scope["session"] = sess
 	}
 	r, err := resolveOneScoped(ctx, c, []string{"block"}, blk, scope)
 	if err != nil {
@@ -247,20 +238,11 @@ func windowFlag(cmd *cobra.Command) string {
 	return w
 }
 
-// resolveWindowDefault resolves a window query; an empty one is the window
-// holding NEMO_BLOCK/REX_BLOCK, else the active window of the default
-// session (CLI-RENAME-001).
+// resolveWindowDefault resolves a window query; the server reads an empty
+// one as the pane's window (CLI-CTX-001), else the active window of the
+// default session (CLI-RENAME-001).
 func resolveWindowDefault(ctx context.Context, c *clientcore.Conn, sess, q string) (*target, error) {
-	if q == "" && sess == "" {
-		if b := env("BLOCK"); b != "" {
-			if r, err := resolve(ctx, c, []string{"block"}, b, ""); err == nil && r.Status == "resolved" {
-				if w, err := resolve(ctx, c, []string{"window"}, r.Target.WindowID, r.Target.SessionID); err == nil && w.Status == "resolved" {
-					return w.Target, nil
-				}
-			}
-		}
-	}
-	r, err := resolve(ctx, c, []string{"window"}, q, sessionQuery(sess))
+	r, err := resolve(ctx, c, []string{"window"}, q, sess)
 	if err != nil {
 		return nil, err
 	}
@@ -684,7 +666,7 @@ func printClient(w io.Writer, cl clientEntry, now time.Time) error {
 	}
 	lines := [][2]string{
 		{"label", label}, {"client", cl.program()}, {"kind", cl.Info.Kind}, {"platform", cl.Info.Platform},
-		{"principal", cl.Principal.Display + " over " + cl.Principal.Transport},
+		{"principal", cl.principalText("")},
 		{"connected", cl.age(now)}, {"state", cl.State}, {"sessions", sessions}, {"id", cl.ID},
 	}
 	var b strings.Builder

@@ -84,3 +84,11 @@ var blockMethodDescriptions = map[string]string{
 	"upload_begin":           "Get a ticket for streaming files into the pane's machine.",
 	"write":                  "Send bytes to the program as if typed.",
 }
+
+// blockActionText is, for each action a terminal block method offers, the
+// title the reference shows and nemo's own description and search keywords
+// (TREE-M-BLOCKS-002).
+var blockActionText = map[string]struct{ title, description, keywords string }{
+	"clear": {"Clear Terminal", "Wipe the screen and the scrollback, leaving the line being typed.", "terminal clear wipe screen scrollback history erase"},
+	"reset": {"Reset Terminal", "Put the terminal back as it started, wiping the screen and the scrollback.", "terminal reset restart emulator scrollback wipe ris"},
+}

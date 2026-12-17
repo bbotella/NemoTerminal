@@ -96,7 +96,8 @@ client that is not attached have no owner.
 Verification: conformance
 When an owning client disconnects, each block it owned is released with
 `block_owner_changed {block_id, previous, reason: "disconnect"}`; then the revision goes up once
-(`session_view_changed`), and only then is `client_disconnected` emitted.
+(`session_view_changed`), and only then is `client_disconnected` emitted. A connection that drops without
+closing releases its blocks at once with `reason: "lost"` instead, and leaves later (SRV-CLIENT-004).
 
 ### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
 Verification: diff
@@ -107,6 +108,18 @@ reordering windows, leave that order alone; the blocks of a window that `session
 take their places among the destination's blocks by when they were created. Blocks created at the same
 instant keep the order of their IDs. `describe_block` returns `{"block":…, "api":{events,methods}}`. In
 nemo's `api` each method carries nemo's own `description` (constitution §4) and any `actions` it offers.
+
+### TREE-M-BLOCKS-002: Block methods and their actions
+Verification: unit, conformance
+Source: rex-observed. In the `api` of `describe_block` (and of `block_creator.list`), `methods` maps each
+method's short name to an object with, in this order, `description` (nemo's own words), `input_schema`
+(the method's arguments, the reference's `args_schema` in `help.all`), `output_schema` and, only for a
+method that offers actions, `actions`. There is no `name` or `invoke` in these entries. An action is
+`{"name","title","description","category","keywords"}`; the terminal block offers two, both in category
+`Pane`: `clear` (on the `clear` method, titled `Clear Terminal`) and `reset` (on `reset`, titled
+`Reset Terminal`). Names, titles and categories are the reference's (`spec/api/blocks/` keeps names and
+categories, nemo's code the titles); descriptions and keywords are nemo's own. The schemas are those of
+`spec/api/blocks/`, without the reference's prose.
 
 ### TREE-OWNER-003: The owner in block objects
 Verification: unit
@@ -160,6 +173,34 @@ queries still match every session. An empty query then names: for `session`, the
 `scope.window` that the context block is outside of, the context block is not used, and the scope decides
 as before. nemo ignores `client_id`.
 
+### CLI-CTX-001: The pane context on every command
+Verification: unit, conformance
+Source: rex-observed. The CLI never uses `NEMO_BLOCK`/`REX_BLOCK` or `NEMO_SESSION`/`REX_SESSION` as a
+query. Instead, every `target.resolve` request that a command sends to find its session, window, block or
+client carries the pane the command runs in as `context` (TREE-M-RESOLVE-006), next to the command's own
+query and scope (`-s` goes as `scope.session` unchanged). The context is sent only when
+`NEMO_SERVER`/`REX_SERVER` names the server the command talks to (the same socket, with or without
+`unix://`). `block_id` is taken from `NEMO_BLOCK`/`REX_BLOCK` and `session_id` from
+`NEMO_SESSION`/`REX_SESSION`, each only when it is the lower-case prefix (`block:` or `session:`)
+followed by a UUID in any of the usual spellings (with or without hyphens, upper or lower case, in braces
+or after `urn:uuid:`), and it is sent in the canonical lower-case hyphenated form. Anything else (a label,
+a short or mangled ID, surrounding spaces) is left out, and with neither ID there is no `context`. So a
+command left without a target acts where the server's defaults point: the pane's block, its window or its
+session when the server finds them live, else the focused block, the active window or the only session.
+This holds for `inspect`, `rename`, `capture`, `send`, `send-key`, `split`, `run`, `window new`, `zoom`,
+`focus`, `close`, `kill`, `wait`, `do`, `api call -s`, `window ls`, `block ls` and the rest alike. `do`
+resolves `-b` (as a block, in `-s`), else `-s` (as a session), else, with a pane context, the default
+block when it holds a `block_id` and the default session otherwise; without any of them a script runs
+with no session. A block action always resolves its block that way. The session found is attached to.
+
+### CLI-CTX-002: whoami names the pane
+Verification: conformance
+Source: rex-observed. `whoami` ends with `session:`, `window:` and `block:` lines. When the pane context of
+CLI-CTX-001 holds a `block_id`, the CLI resolves that ID alone (kind `block`, no `context`) and prints its
+session, window and block; when it does not resolve, all three are `-`. With only a `session_id`, it
+resolves that ID as a session and prints it, with `window:` and `block:` `-`. Without a pane context
+all three lines are `-`.
+
 ### CLI-LS-001: Listing sessions
 Verification: conformance
 `ls` and `session ls` print `LABEL ID`, one row per session in `session.list` order. Like every listing
@@ -195,13 +236,10 @@ for `-s`.
 
 ### CLI-LS-004: Pane context
 Verification: conformance
-When `NEMO_SERVER`/`REX_SERVER` names the server a command talks to (the same socket, with or without
-`unix://`), `window ls` and `block ls` send the pane they run in as the `context` of their
-`target.resolve` requests (TREE-M-RESOLVE-006): `block_id` from `NEMO_BLOCK`/`REX_BLOCK` and `session_id`
-from `NEMO_SESSION`/`REX_SESSION`, each only when it starts with `block:` or `session:`. So without `-s`
-they list the pane's session when the server finds it live, and `-w` looks for the window in that session.
-Variables from another server, labels and stale IDs never pick a session, and the command goes on as
-CLI-LS-003 says.
+`window ls` and `block ls` send the pane context of CLI-CTX-001 with their `target.resolve` requests. So
+without `-s` they list the pane's session when the server finds it live, and `-w` looks for the window in
+that session. Variables from another server, labels and stale IDs never pick a session, and the command
+goes on as CLI-LS-003 says.
 
 ### CLI-BLOCK-INSPECT-001: block inspect
 Verification: conformance
@@ -280,9 +318,9 @@ server's `not_found` (exit 3), as observed.
 ### CLI-RENAME-001: Optional rename targets
 Verification: conformance
 `session rename [SESSION] LABEL`, `window rename [WINDOW] LABEL` and `block rename [BLOCK] LABEL` take one or
-two arguments; with one, it is the label and the target is the default: for a session, the one holding
-`NEMO_BLOCK`/`REX_BLOCK`, else `NEMO_SESSION`/`REX_SESSION`, else the only session; for a window, the one
-holding that block, else the active window of the default session; for a block, that block, else the
+two arguments; with one, it is the label and the target is the server's default for an empty query with
+the pane context of CLI-CTX-001: for a session, the pane's session, else the only session; for a window,
+the pane's window, else the active window of the default session; for a block, the pane's block, else the
 focused block of the default session's active window.
 
 ### CLI-WINDOW-INSPECT-001: window inspect

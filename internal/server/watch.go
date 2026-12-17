@@ -50,9 +50,23 @@ func (s *Server) watchers(ev obj, needAll bool, skip map[*conn]bool) {
 	}
 }
 
+// clientJSON is a client as client.list reports it. Called with s.mu held.
 func clientJSON(c *conn) obj {
-	return o("client_id", c.id, "info", c.info, "principal", c.principal,
-		"connected_at", c.connected.Format("2006-01-02T15:04:05.999999Z07:00"), "connection_state", "connected")
+	return append(o("client_id", c.id, "info", c.info, "principal", c.principal,
+		"connected_at", c.connected.Format(clientTime)), c.connectionState()...)
+}
+
+// clientTime is how client times are written: RFC 3339 with the local
+// offset and microseconds.
+const clientTime = "2006-01-02T15:04:05.999999Z07:00"
+
+// connectionState is "connection_state" and, for a lost client,
+// "connection_lost_at" (SRV-CLIENT-004). Called with s.mu held.
+func (c *conn) connectionState() obj {
+	if c.lostAt.IsZero() {
+		return o("connection_state", "connected")
+	}
+	return o("connection_state", "lost", "connection_lost_at", c.lostAt.Format(clientTime))
 }
 
 // announceClient tells "all" watchers that a client joined or left.

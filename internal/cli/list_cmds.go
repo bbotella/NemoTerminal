@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -93,9 +94,10 @@ func sameServer(a, b string) bool {
 }
 
 // paneContext is the pane the command runs in, as a target.resolve
-// context: NEMO_BLOCK/REX_BLOCK and NEMO_SESSION/REX_SESSION when they look
-// like IDs of their kind, and only when NEMO_SERVER/REX_SERVER names the
-// server in use (CLI-LS-004). It is nil otherwise.
+// context: NEMO_BLOCK/REX_BLOCK and NEMO_SESSION/REX_SESSION when each is an
+// ID of its kind (a UUID after "block:" or "session:", sent in its canonical
+// form), and only when NEMO_SERVER/REX_SERVER names the server in use
+// (CLI-CTX-001). It is nil otherwise.
 func (g *globals) paneContext() map[string]string {
 	srv := env("SERVER")
 	if srv == "" {
@@ -106,10 +108,10 @@ func (g *globals) paneContext() map[string]string {
 		return nil
 	}
 	pc := map[string]string{}
-	if b := env("BLOCK"); strings.HasPrefix(b, "block:") {
+	if b := paneID("block", env("BLOCK")); b != "" {
 		pc["block_id"] = b
 	}
-	if s := env("SESSION"); strings.HasPrefix(s, "session:") {
+	if s := paneID("session", env("SESSION")); s != "" {
 		pc["session_id"] = s
 	}
 	if len(pc) == 0 {
@@ -118,25 +120,18 @@ func (g *globals) paneContext() map[string]string {
 	return pc
 }
 
-// resolveIn is resolve with a pane context (TREE-M-RESOLVE-006).
-func resolveIn(ctx context.Context, c *clientcore.Conn, kind, query, scopeSession string, pc map[string]string) (resolveResult, error) {
-	req := map[string]any{"kinds": []string{kind}, "queries": []string{query}}
-	if pc != nil {
-		req["context"] = pc
+// paneID is v in canonical form when it is KIND: followed by a UUID in any
+// form uuid.Parse takes, and "" otherwise.
+func paneID(kind, v string) string {
+	rest, ok := strings.CutPrefix(v, kind+":")
+	if !ok {
+		return ""
 	}
-	if scopeSession != "" {
-		req["scope"] = map[string]string{"session": scopeSession}
+	u, err := uuid.Parse(rest)
+	if err != nil {
+		return ""
 	}
-	var out struct {
-		Results []resolveResult `json:"results"`
-	}
-	if err := c.Call(ctx, "target.resolve", req, &out); err != nil {
-		return resolveResult{}, err
-	}
-	if len(out.Results) != 1 {
-		return resolveResult{}, fmt.Errorf("target.resolve returned %d results", len(out.Results))
-	}
-	return out.Results[0], nil
+	return kind + ":" + u.String()
 }
 
 // listScope is what window ls and block ls list (CLI-LS-003).
@@ -156,7 +151,6 @@ func jsonNeedsOneSession(cmd *cobra.Command) error {
 // scopeFor works out which sessions to list from -s, -A, -w and the pane
 // context (CLI-LS-003, CLI-LS-004).
 func scopeFor(ctx context.Context, c *clientcore.Conn, g *globals, sessFlag, winFlag string, all bool) (*listScope, error) {
-	pc := g.paneContext()
 	sc := &listScope{}
 	one := ""
 	if !all {
@@ -167,7 +161,7 @@ func scopeFor(ctx context.Context, c *clientcore.Conn, g *globals, sessFlag, win
 			}
 			one = sid
 		} else {
-			r, err := resolveIn(ctx, c, "session", "", "", pc)
+			r, err := resolve(ctx, c, []string{"session"}, "", "")
 			if err != nil {
 				return nil, err
 			}
@@ -199,7 +193,7 @@ func scopeFor(ctx context.Context, c *clientcore.Conn, g *globals, sessFlag, win
 		if scope == "" {
 			scope = sessFlag
 		}
-		r, err := resolveIn(ctx, c, "window", winFlag, scope, pc)
+		r, err := resolve(ctx, c, []string{"window"}, winFlag, scope)
 		if err != nil {
 			return nil, err
 		}

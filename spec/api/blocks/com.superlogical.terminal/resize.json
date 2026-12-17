@@ -1,4 +1,40 @@
 {
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "cell_height_px": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": [
+          "null",
+          "integer"
+        ]
+      },
+      "cell_width_px": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": [
+          "null",
+          "integer"
+        ]
+      },
+      "columns": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "rows": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "columns",
+      "rows"
+    ],
+    "type": "object"
+  },
   "invoke": {
     "method": "com.superlogical.terminal.resize"
   },

@@ -215,6 +215,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 	info := clientcore.DefaultClientInfo(Version)
 	conn, err := clientcore.Dial(ctx, ep, info)
 	if err == nil {
+		rememberPane(conn, g.paneContext())
 		return conn, nil
 	}
 	if !start || !g.autostart || !isDefault {
@@ -225,6 +226,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 	}
 	for ctx.Err() == nil {
 		if conn, err = clientcore.Dial(ctx, ep, info); err == nil {
+			rememberPane(conn, g.paneContext())
 			return conn, nil
 		}
 		time.Sleep(50 * time.Millisecond)

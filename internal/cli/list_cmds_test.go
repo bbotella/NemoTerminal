@@ -57,13 +57,14 @@ func TestWithWindows(t *testing.T) {
 	}
 }
 
-// covers: CLI-LS-004
+// covers: CLI-LS-004, CLI-CTX-001
 func TestPaneContext(t *testing.T) {
 	for _, k := range []string{"NEMO_SERVER", "REX_SERVER", "NEMO_BLOCK", "REX_BLOCK", "NEMO_SESSION", "REX_SESSION"} {
 		t.Setenv(k, "")
 	}
+	const u = "01a28442-9df2-7a5c-b4c1-4c1374b5c827"
 	g := &globals{server: "/tmp/x/s.sock"}
-	t.Setenv("REX_BLOCK", "block:b")
+	t.Setenv("REX_BLOCK", "block:"+u)
 	t.Setenv("REX_SESSION", "work")
 	if pc := g.paneContext(); pc != nil {
 		t.Errorf("without REX_SERVER: %v", pc)
@@ -73,16 +74,43 @@ func TestPaneContext(t *testing.T) {
 		t.Errorf("another server: %v", pc)
 	}
 	t.Setenv("REX_SERVER", "unix:///tmp/x/s.sock")
-	if pc := g.paneContext(); pc["block_id"] != "block:b" || pc["session_id"] != "" {
+	if pc := g.paneContext(); pc["block_id"] != "block:"+u || pc["session_id"] != "" {
 		t.Errorf("same server: %v, want the block only (a label is not sent)", pc)
 	}
-	t.Setenv("REX_SESSION", "session:s")
+	t.Setenv("REX_SESSION", "session:"+u)
 	t.Setenv("REX_BLOCK", "x")
-	if pc := g.paneContext(); pc["session_id"] != "session:s" || pc["block_id"] != "" {
+	if pc := g.paneContext(); pc["session_id"] != "session:"+u || pc["block_id"] != "" {
 		t.Errorf("session only: %v", pc)
+	}
+	t.Setenv("NEMO_SESSION", "session:b")
+	if pc := g.paneContext(); pc != nil {
+		t.Errorf("NEMO_SESSION wins, and session:b is no ID: %v", pc)
 	}
 	if !sameServer("/tmp/x/s.sock", "unix:///tmp/x/../x/s.sock") {
 		t.Error("a bare path and a unix:// address of one socket differ")
+	}
+}
+
+// covers: CLI-CTX-001
+func TestPaneID(t *testing.T) {
+	const u = "01a28442-9df2-7a5c-b4c1-4c1374b5c827"
+	for _, tc := range []struct{ in, want string }{
+		{"block:" + u, "block:" + u},
+		{"block:01A284429DF27A5CB4C14C1374B5C827", "block:" + u},
+		{"block:{" + u + "}", "block:" + u},
+		{"block:urn:uuid:" + u, "block:" + u},
+		{"block:" + u + " ", ""},
+		{" block:" + u, ""},
+		{"BLOCK:" + u, ""},
+		{"block:0000", ""},
+		{"block:01a28442-9df2-7a5c-b4c1-4c1374b5c82", ""},
+		{"session:" + u, ""},
+		{"shell", ""},
+		{"", ""},
+	} {
+		if got := paneID("block", tc.in); got != tc.want {
+			t.Errorf("paneID(block, %q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 

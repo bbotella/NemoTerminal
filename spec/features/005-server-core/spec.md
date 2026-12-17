@@ -94,8 +94,10 @@ With `--exit-empty`, the server MUST stop as soon as both its session list and i
 Verification: conformance
 `help.all` also carries `block_types`: one entry per block creator nemo implements, with `creator`,
 `flavors` (full flavor names) and `methods`. Each method entry has `name` (short), `invoke.method` (the full
-`CREATOR.NAME`), and the schemas recorded in `spec/api/blocks/` (today only `output_schema`). Only
-`com.superlogical.terminal` is listed, because it is the only creator nemo has.
+`CREATOR.NAME`), the schemas recorded in `spec/api/blocks/` (`args_schema`, then `output_schema`) and,
+for a method that offers actions, `actions` in the form of TREE-M-BLOCKS-002. The reference's
+`validation_notes` are not carried. Only `com.superlogical.terminal` is listed, because it is the only
+creator nemo has.
 
 ### SRV-CREATOR-001: block_creator.list
 Verification: conformance
@@ -110,7 +112,8 @@ Verification: conformance
 `client.list` returns `{"clients":[…]}`, the open control connections in the order they connected. Each
 client has `client_id`, `info` (`kind`, `platform`, `name`, `version`, and `label` when set),
 `principal`, `connected_at` (RFC 3339 with the local offset and microseconds), `connection_state`
-(`connected`) and, when it is attached to any session, `session_ids` in session order. The optional
+(`connected`, or `lost` followed by `connection_lost_at` in the same form, SRV-CLIENT-004) and, when it is
+attached to any session, `session_ids` in session order. The optional
 `kinds` keeps only clients whose `info.kind` is listed. The optional `session_id` keeps only the clients
 attached to that session; it does not need the caller to be attached, and an unknown session fails with
 `session_not_found`.
@@ -129,6 +132,24 @@ dropped first, and an empty result removes the label (a missing `label` counts a
 request that names a `client_id`. A change, and only a change, sends `client_changed {"client":CLIENT}` to connections
 watching with `session.attach_all` scope `all`. A label given in the `hello` follows the same rules, but is
 repaired instead of refused: cut to 64 bytes, or dropped when otherwise invalid.
+
+### SRV-CLIENT-004: Lost clients
+Verification: unit, conformance
+Source: rex-observed. When a connection ends without a WebSocket close frame (the peer died or the socket
+broke) and the server did not end it itself, the client is kept for 60 seconds as lost, provided it was
+attached to a session, followed the server with `session.attach_all`, or had installed scripts with
+`client.set_script`; any other client leaves at once, as on a clean close. On the loss, each session the
+client was attached to gets, in order, `client_connection_changed {client_id, principal,
+connection_state: "lost", connection_lost_at}`, then `block_owner_changed {block_id, previous, reason:
+"lost"}` for every block it owned, then one `session_view_changed` when a placed block was released.
+Watchers of the whole server get nothing more. While lost, the client keeps its place in `client.list`,
+`client.inspect` and `session.list_clients` with `connection_state: "lost"` and `connection_lost_at`
+(after `connection_state`), keeps its `session_ids`, still resolves as a `client` target (and as the
+default `app` client), and `client.perform` on it fails with `client_unavailable`, status 409, and the
+message `"LABEL" is waiting to reconnect` (or `NAME VERSION is waiting to reconnect` without a label).
+When the 60 seconds are up, each of its sessions gets `client_disconnected` and watchers get `client_left`,
+as for a client that closed, but with no ownership changes. Taking a lost client back with its
+`reconnect_token` is not implemented.
 
 ### CLI-API-001: api describe
 Verification: conformance
@@ -174,7 +195,7 @@ attached to that session, without attaching this one. `--json` prints the `clien
 Verification: conformance
 `client inspect [CLIENT]` resolves CLIENT (an ID, a label or an ID suffix of at least 4 hex digits) with
 `target.resolve` kind `client` and prints aligned `label:` (or `-`), `client:`, `kind:`, `platform:`,
-`principal:`, `connected:` (`AGE ago`), `state:`, `sessions:` (short IDs joined by `, `, or `-`) and `id:`
+`principal:` (marked ` (connection lost)` as in `client ls`), `connected:` (`AGE ago`), `state:`, `sessions:` (short IDs joined by `, `, or `-`) and `id:`
 lines. Without CLIENT, `-C` (or `NEMO_CLIENT`/`REX_CLIENT`) names the client; with neither, the single connected client of kind `app` is
 used, and with none the error says so (exit 3). `--json` prints the `client.inspect` reply.
 

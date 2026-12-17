@@ -1,0 +1,22 @@
+# covers: TREE-M-BLOCKS-002 CLI-BLOCK-INSPECT-001 SRV-CREATOR-001
+# A terminal's methods carry their schemas, and clear and reset offer
+# actions, which block inspect prints under their methods.
+
+cli new acts
+cli block inspect -s acts
+stdout '^methods: 20$'
+stdout '\nclear +[^\n]+\n  action clear +Clear Terminal\n'
+stdout '\nreset +[^\n]+\n  action reset +Reset Terminal\n'
+! stdout '^  action (write|format|size)'
+cli block inspect -s acts --json
+stdout '^      "clear": \{$'
+stdout '^        "input_schema": \{$'
+stdout '^        "output_schema": \{$'
+stdout '^        "actions": \[$'
+stdout '^            "title": "Clear Terminal",$'
+stdout '^            "title": "Reset Terminal",$'
+stdout '^            "category": "Pane",$'
+stdout '^            "keywords": "'
+! stdout '"invoke"'
+cli api call block_creator.list
+stdout '"clear":\{"description":"[^"]+","input_schema":\{[^}]*\},"output_schema":\{[^}]*\},"actions":\[\{"name":"clear","title":"Clear Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+"\}\]\}'
