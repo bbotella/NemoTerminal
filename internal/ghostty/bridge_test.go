@@ -126,11 +126,10 @@ func TestCloseBlockForgotten(t *testing.T) {
 	f := &Fake{}
 	b := newBridge(f)
 	doSync(t, f, b, windows("", "w", split("horizontal", leaf("a"), leaf("b")), "x", leaf("c")))
-	// b closes on the server and window x goes away: nothing to do in
-	// Ghostty (the surfaces close when their attach ends), and the bridge
-	// forgets them.
-	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list" {
-		t.Fatalf("commands = %s, want list", got)
+	// b closes on the server and window x goes away: b's surface closes
+	// when its attach ends; x's tab is closed, and the bridge forgets them.
+	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list,close T2" {
+		t.Fatalf("commands = %s, want list,close T2", got)
 	}
 	wantTerms(t, b, map[string]string{"a": "S1", "b": "", "c": ""})
 	if _, ok := b.Tab("x"); ok {
@@ -333,5 +332,31 @@ func TestMirrorMoveAcrossWindows(t *testing.T) {
 		if _, ok := b.Terminal(blk); !ok {
 			t.Errorf("%s has no terminal", blk)
 		}
+	}
+}
+
+// covers: GHOSTTY-CLOSE-002
+func TestWindowTransferredAway(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, windows("w1", "w1", leaf("a"), "w2", leaf("b")))
+	// w2 moves to another session: its block keeps running, so only the
+	// bridge can close its tab.
+	if got := doSync(t, f, b, windows("w1", "w1", leaf("a"))); got != "list,close T2" {
+		t.Fatalf("commands = %s, want list,close T2", got)
+	}
+	if _, ok := b.Tab("w2"); ok {
+		t.Error("tab of w2 is still known")
+	}
+	wantTerms(t, b, map[string]string{"a": "S1", "b": ""})
+	// The last window moves away while a new one arrives: the Ghostty
+	// window closed with its last tab, so the new one opens a window.
+	got := doSync(t, f, b, windows("w3", "w3", leaf("c")))
+	if want := "list,close T1,window,select T3"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+	// Unchanged views do nothing.
+	if got := doSync(t, f, b, windows("w3", "w3", leaf("c"))); got != "" {
+		t.Fatalf("unchanged view ran %s", got)
 	}
 }

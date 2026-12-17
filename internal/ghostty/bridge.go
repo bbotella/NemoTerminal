@@ -165,18 +165,24 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			work = true
 		}
 	}
-	// Forget what the server no longer has. Ghostty closes those surfaces
-	// itself when their attach ends.
+	// Forget what the server no longer has. Ghostty closes the surfaces of
+	// closed blocks itself when their attach ends; the tab of a session
+	// window that left the view is closed below, since its blocks may live
+	// on in another session (GHOSTTY-CLOSE-002).
 	for id := range b.terms {
 		if !blocks[id] {
 			delete(b.terms, id)
 		}
 	}
+	gone := map[string]bool{}
 	for id := range b.shapes {
 		if roots[id] == nil {
 			delete(b.shapes, id)
 			delete(b.trees, id)
-			delete(b.tabs, id)
+			if _, ok := b.tabs[id]; ok {
+				gone[id] = true
+				work = true
+			}
 		}
 	}
 	if _, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
@@ -199,6 +205,27 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			return fmt.Errorf("listing Ghostty windows: %w", err)
 		}
 		b.prune(st)
+	}
+	for id := range gone {
+		tab, ok := b.tabs[id]
+		delete(b.tabs, id)
+		if b.active == id {
+			b.active = ""
+		}
+		for blk, w := range b.owner {
+			if w == id {
+				delete(b.owner, blk)
+				delete(b.terms, blk) // its surface closes with the tab
+			}
+		}
+		if ok && b.window != "" {
+			// The tab may be closing by itself already (its blocks
+			// ended); failing to close it changes nothing.
+			_ = b.G.CloseTab(ctx, b.window, tab)
+			if len(b.tabs) == 0 {
+				b.window = "" // Ghostty closes a window with its last tab
+			}
+		}
 	}
 	// Note, before any tab changes, which tabs show a block that now lives
 	// in another window: syncing that window takes the block over.

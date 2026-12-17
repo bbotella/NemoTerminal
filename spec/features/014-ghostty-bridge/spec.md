@@ -32,9 +32,8 @@ within the window, 017), or one of them now belongs to another session window, t
 as in GHOSTTY-MIRROR-002, and the tab ends up last. A block that came from another window gets a new
 surface in its new tab; its old surface closes with the old tab. Blocks that closed and new blocks do not
 count as a rearrangement. What is not mirrored: the order of tabs after `session.move_window` (Ghostty has
-no command to move a tab), split ratios (DEV-001), and a session window moved to another session
-(`session.transfer_window`): its tab stays open, still attached to its blocks, until the user closes it;
-the bridge of the destination session shows it as a new tab.
+no command to move a tab) and split ratios (DEV-001). A session window moved to another session is
+handled by GHOSTTY-CLOSE-002.
 
 ### GHOSTTY-FOCUS-001: Focus
 Verification: unit
@@ -52,6 +51,13 @@ terminals and forgets those that are gone. A block or session window whose surfa
 is shown again the next time the split tree of its session window changes, or when `nemo ghostty` starts
 again; until then it stays hidden. When the bridge's Ghostty window is gone, the next tab it needs opens a
 new window.
+
+### GHOSTTY-CLOSE-002: Windows that leave the view
+Verification: unit
+When a session window leaves the view, closed or moved to another session (`session.transfer_window`),
+the bridge closes its tab, which closes its surfaces and ends their attaches; the blocks of a moved window
+keep running, and the bridge of the destination session shows the window as a new tab. When that was the
+last tab, Ghostty closes the window too, and the next tab the bridge needs opens a new one.
 
 ### GHOSTTY-FOLLOW-001: Lifetime
 Verification: conformance
