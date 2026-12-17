@@ -1,9 +1,11 @@
 # 012: the config file (init.lua)
 
 Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
-snapshot (rex-docs). Scope: what a headless phase-0 server and CLI can do. There is no app yet, so the
-server never matches keys itself: it serves the merged keymap to clients (`client.keymap`), and actions
-that only an app can perform fail as they do on a reference server with no app connected.
+snapshot (rex-docs). Scope: what a headless phase-0 server and CLI can do. As in the reference, the server
+keeps no key state: it serves the merged keymap to clients (`client.keymap`) and runs the functions bound
+to a key that a client sends to `client.key`. Waiting for the rest of a sequence and tracking modes is the
+client's job; `nemo attach` is that client in phase 0 (KEY-MATCH-*, 013). Actions that only an app can
+perform fail as they do on a reference server with no app connected.
 
 Scripts run with `nemo do` share the same `rex` table; their extra functions are in
 `../015-lua-scripts/spec.md`.
@@ -111,6 +113,75 @@ Verification: unit
 `rex.bindings([filter])` lists the bindings in force, in creation order, as tables `{key, mode, action
 or fn, args, source}` (`source` is the absolute `FILE:LINE`); `filter` may hold `key`, `mode` and
 `action`. `rex.modes()` lists `{name, exclusive, source}`.
+
+## Key presses
+
+### KEY-FN-001: client.key runs function bindings
+Verification: unit, conformance
+`client.key {session_id, key, block_id?, prefix?}` offers a press or repeat to the config's functions bound
+outside modes to exactly the keys of `prefix` followed by `key`: with no prefix (or an empty one) only to
+functions bound to that single key, with a prefix only to functions bound to that whole sequence. Each such
+function runs, the newest binding first, until one returns exactly `true` (any other value, `1` or
+`"yes"` included, does not count). Then the reply is `{"handled":true}` and the key goes nowhere.
+Otherwise the reply is `{"handled":false}` and `key`, never the keys of `prefix`, is encoded for the
+block (TERM-KEY-001). Releases reach no function. A function bound to a key still runs when a binding to
+an action sits above it on the same key: the server only knows functions. `prefix` elements are written
+in key notation and canonicalised (`Ctrl+B` is `ctrl+b`).
+
+### KEY-FN-002: What a function binding receives
+Verification: unit
+Source: rex-observed (the docs also name `ctx.origin` and `ctx.client_id`; Rex 1.0.1 sets neither)
+A function is called as `fn(ctx, ev)`. `ctx` holds `session_id` and `block_id`, the block the key would
+go to. `ev` holds `type = "key"`, `source = "input"`, `session_id`, `block_id`, the key object's own
+fields (`key`, `mods`, `consumed_mods`, `text`, `unshifted_codepoint`, `composing`, `action`) both
+directly and as the table `payload`, `keybinding` (the key's layout spelling, with modifiers),
+`physical_keybinding` (the position spelling, `ctrl+[KeyG]`) and, for a sequence, `prefix`, the list of
+the earlier keys. Modifiers are written `shift+ctrl+alt+super`, whatever order the request used.
+
+### KEY-FN-003: Failing functions
+Verification: unit
+A function that raises an error, or still runs after 5 s, fails the request with `internal`
+`dispatching client key to the configuration file: MESSAGE`; the key does not reach the block. A function
+cannot call `client.key` itself (it would wait for its own request).
+
+### KEY-FN-004: Requests that fail
+Verification: unit
+An unknown session fails with `session_not_found`; a connection not attached to the session fails with
+`conflict` (`stream is not attached to session ID`); a `prefix` element that is not a key fails with
+`bad_request` `client key request: prefix[N] "ELEMENT": PROBLEM`. Without `block_id` the key goes to the
+session's focused block, read once before any function runs; with no focused block a key that no function
+takes goes nowhere and the reply is `{"handled":false}`. A `block_id` outside the session fails with
+`not_found` only when no function takes the key.
+
+### KEY-MATCH-001: Matching a key event
+Verification: unit
+A key event matches a binding key when any of its spellings equals it: the layout spelling (from
+`unshifted_codepoint`, or from the key code when that is 0), the key code's own name (`esc` and `escape`
+both name the Escape key), the position spelling (`[KeyA]`, `[ArrowUp]`, `[F5]`, from the key code), each
+with the event's modifiers in canonical order, and, for a shifted symbol, the symbol itself (`%` for
+`shift+5`). `shift+a` and `a` are different keys.
+
+### KEY-MATCH-002: Sequences on the client
+Verification: unit
+Source: rex-docs (the client side; the server keeps no key state)
+A client looks up a pressed key in the bindings, top of each stack first, skipping bindings to actions it
+cannot perform. If the first one left is a single key, it performs it; if it is a sequence, the client
+waits for the next key. Each next key is looked up among the sequences that continue the keys pressed so
+far, the same way: a whole sequence performs, a longer one waits again. When nothing continues the
+sequence, the sequence ends and the key goes to the block as typed (nemo-choice; the earlier keys never
+do); Escape instead only ends the sequence. A function binding (`client.key.forward`)
+is performed by sending the last key to `client.key` with the earlier keys as `prefix`. There is no
+time limit while a sequence waits.
+
+### KEY-MATCH-003: Modes on the client
+Verification: unit
+Source: rex-docs
+The client keeps a stack of active modes. `client.mode.enter {name, once?}` pushes a mode,
+`client.mode.exit` pops the newest, `client.mode.exit_all` empties the stack. A key is looked up in the
+newest mode first: a key blocked there is ignored; a binding there is used; otherwise Escape leaves that
+mode, an exclusive mode ignores the key, and a mode that is not exclusive lets the next older mode, and
+finally the bindings outside modes, have it. A mode entered with `once` is left after one of its own
+bindings performs. Sequences in a mode continue in that mode.
 
 ## Actions and settings
 
@@ -239,3 +310,5 @@ clients.
 ## Changelog
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.
 - 2026-12-17: setting shapes (CFG-SET-002) and the resume rule report in `config check`.
+- 2026-12-17: function bindings run from `client.key` (KEY-FN-001..004); client-side matching of
+  sequences and modes (KEY-MATCH-001..003), closing DEV-020.

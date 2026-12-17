@@ -7,3 +7,5 @@
 - [x] T5 EXIT frame and keep-open (ATTACH-EXIT-001)
 - [x] T6a tests: in-process data stream
 - [x] T6b tests: attach through a PTY harness (internal/cli/attach_test.go)
+- [x] T7 key routing: input decoder (`internal/keyenc`), client-side matcher (`internal/keymatch`), attach
+  routing and keymap refresh (ATTACH-KEYS-001..004; with 012 T13, closes DEV-020)

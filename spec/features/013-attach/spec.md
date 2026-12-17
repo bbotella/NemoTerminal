@@ -13,9 +13,10 @@ own terminal in raw mode, sends its size (RESIZE) and paints the SNAPSHOT.
 
 ### ATTACH-RELAY-001: Relay
 Verification: conformance
-OUTPUT bytes are written to the terminal unchanged and in order. Bytes typed are sent as INPUT unchanged,
-so the program sees exactly what the outer terminal encodes (keys, paste, mouse). A window size change
-(SIGWINCH) sends RESIZE.
+OUTPUT bytes are written to the terminal unchanged and in order. While the keymap has no bindings, bytes
+typed are sent as INPUT unchanged, so the program sees exactly what the outer terminal encodes (keys,
+paste, mouse). With bindings, typed input goes through key routing (ATTACH-KEYS-001); whatever it lets
+through is still sent as the bytes typed. A window size change (SIGWINCH) sends RESIZE.
 
 ### ATTACH-DETACH-001: Detaching
 Verification: conformance
@@ -29,6 +30,39 @@ When the program exits, the server sends EXIT; attach restores the terminal and 
 program's status (0, or N with `Error: exit status N`). A block that stays open after its program ends
 (`--keep-open`) sends EXIT too.
 
+### ATTACH-KEYS-001: Key routing
+Verification: unit
+Source: nemo-choice (attach plays the part of a Rex app client)
+At start, and again after each `keymap_changed` event, attach asks for `client.keymap`. When the keymap
+has bindings it routes typed input through the key bindings (KEY-MATCH-002, KEY-MATCH-003); when it has
+none it uses the raw relay of ATTACH-RELAY-001, with no added delay. Modes that the new keymap still has
+stay active across a reload; an unfinished sequence is dropped.
+
+### ATTACH-KEYS-002: Decoding typed input
+Verification: unit
+attach splits what the terminal sends into key presses (control bytes, printable text and UTF-8, Alt as an
+ESC prefix, the xterm cursor, editing and function key sequences with modifier parameters, and the kitty
+keyboard protocol's `CSI … u` form with event types), bracketed pastes, and everything else (mouse and
+focus reports, replies to queries, unknown sequences). Shifted symbols are read with a US layout
+(`%` is `shift+5`). A lone ESC, or an unfinished sequence, waits 30 ms for the rest before it counts as
+typed by itself.
+
+### ATTACH-KEYS-003: Performing bindings
+Verification: unit
+Keys that no binding takes, pastes (whole, markers included), releases and every other report go to the
+block as the bytes typed; a paste is never matched against bindings. For a bound key attach performs:
+`client.key.forward` by sending the key to `client.key` with the sequence's earlier keys as `prefix`;
+`pane.send_key {key}` by typing that key into the block; the mode actions itself; and any action the
+server lists in `client.keymap`'s `actions` (the config's and block actions) through `client.action`
+with the session and the attached block. Bindings to other app actions are skipped (KEY-MATCH-002), so the
+binding below them, or the block, gets the key. Bytes typed before a performed key are sent before it is
+performed. A performed action that fails uses up the key without ending attach.
+
+### ATTACH-KEYS-004: Detaching with bindings
+Verification: unit
+Ctrl-] still detaches while bindings are routed, whatever the keymap binds to it, unless it is part of a
+paste; keys before it in the same read are handled first.
+
 ### ATTACH-SIZE-001: Size ownership
 Verification: unit
 The most recent RESIZE from any attached data connection sets the block's size. Phase 0 has no
@@ -36,3 +70,4 @@ smallest-client rule; the Ghostty bridge gives each block one attach.
 
 ## Changelog
 - 2026-12-17: first draft.
+- 2026-12-17: key routing through the config's bindings (ATTACH-KEYS-001..004), closing DEV-020.

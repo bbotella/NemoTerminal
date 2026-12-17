@@ -1,0 +1,26 @@
+# covers: KEY-FN-001
+# Keys sent with send-key go through client.key: a function bound to the key
+# may take it; one that does not return true lets it reach the program. A
+# function bound to a sequence does not see its last key sent alone.
+
+cli new work -- cat
+sleep 1s
+cli send-key -s work a x y z enter
+sleep 1s
+cli capture -s work --trim
+stdout '^ayz$'
+! stdout 'x'
+cmp home/keys.log want.log
+
+-- init.lua --
+local function log(s)
+  local f = io.open("keys.log", "a")
+  f:write(s .. "\n")
+  f:close()
+end
+rex.bind("x", function(ctx, ev) log("x " .. ev.action .. " " .. ev.keybinding) return true end)
+rex.bind("y", function(ctx, ev) log("y " .. ev.action) return false end)
+rex.bind("ctrl+b>z", function(ctx, ev) log("seq") return true end)
+-- want.log --
+x press x
+y press

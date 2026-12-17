@@ -25,6 +25,12 @@ import (
 // Ghostty side is always a ghostty.Fake, so osascript never runs.
 func ghosttyServer(t *testing.T) (*globals, *clientcore.Conn) {
 	t.Helper()
+	return ghosttyServerWith(t, nil)
+}
+
+// ghosttyServerWith is ghosttyServer with a change to the server's config.
+func ghosttyServerWith(t *testing.T, mod func(dir string, cfg *server.Config)) (*globals, *clientcore.Conn) {
+	t.Helper()
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_") {
@@ -38,11 +44,15 @@ func ghosttyServer(t *testing.T) (*globals, *clientcore.Conn) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("HOME", dir)
 	t.Setenv("SHELL", "/bin/sh")
-	srv, err := server.New(server.Config{
+	cfg := server.Config{
 		Listen:   filepath.Join(dir, "s.sock"),
 		StateDir: filepath.Join(dir, "state"),
 		Version:  "test",
-	})
+	}
+	if mod != nil {
+		mod(dir, &cfg)
+	}
+	srv, err := server.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

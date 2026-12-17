@@ -12,6 +12,7 @@
 - [x] T10 CLI: config check/reload, keymap, actions (CFG-CLI-001..004)
 - [x] T11 conformance scenario `config-keymap`
 - [x] T12 resume rule report in `config check` (with 010; closes DEV-011); conformance scenario `config-resume-rules`
-- [ ] T13 key matching for `client.key` (sequences, mode stack, function bindings) when an app or attach
-  routes keys through the server — deferred to phase 1 (DEV-020)
+- [x] T13 key matching: `client.key` runs function bindings (KEY-FN-001..004); client-side sequences and
+  mode stack (KEY-MATCH-001..003) used by `nemo attach` (013 ATTACH-KEYS-*); closes DEV-020; conformance
+  scenario `config-key-functions`
 - [x] T14 fuzz target for the key parser and config loading (constitution §7)

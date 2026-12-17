@@ -226,7 +226,7 @@ type inprocCaller struct {
 
 // notFromActions are methods an action must not call: they would re-enter
 // the config.
-var notFromActions = map[string]bool{"client.action": true, "server.config_reload": true, "client.set_script": true}
+var notFromActions = map[string]bool{"client.action": true, "client.key": true, "server.config_reload": true, "client.set_script": true}
 
 func (ic inprocCaller) Call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
 	if notFromActions[method] {

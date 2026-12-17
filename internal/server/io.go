@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/bbotella/NemoTerminal/internal/keyenc"
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/vt"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
@@ -128,26 +131,59 @@ func chunk(text string, offset, max int) obj {
 func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		blockReq
-		Key keyenc.Key `json:"key"`
+		Key    keyenc.Key `json:"key"`
+		Prefix []string   `json:"prefix"`
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	// KEY-FN-004: the caller must be attached; the focused block is read
+	// once, before any function runs.
 	s.mu.Lock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		s.mu.Unlock()
+		return nil, perr
+	}
+	if !sess.clients[c] {
+		s.mu.Unlock()
+		return nil, proto.Errorf("conflict", "stream is not attached to session %s", sess.ID)
+	}
 	if req.BlockID == "" {
-		if sess, err := s.session(req.SessionID); err == nil {
-			if w := sess.activeWindow(); w != nil {
-				req.BlockID = w.Focused
-			}
+		if w := sess.activeWindow(); w != nil {
+			req.BlockID = w.Focused
 		}
 	}
+	s.mu.Unlock()
+	prefix := make([]string, 0, len(req.Prefix))
+	for i, p := range req.Prefix {
+		k, err := nlua.NormalizeKey(p)
+		if err != nil {
+			return nil, proto.Errorf("bad_request", "client key request: prefix[%d] %q: %v", i, p, err)
+		}
+		prefix = append(prefix, k)
+	}
+	// KEY-FN-001: functions bound to the key have the first chance at it.
+	good, _, _ := s.configState().snapshot()
+	handled, err := good.RunKeyFunctions(context.Background(), nlua.KeyRequest{Key: clientcore.KeyEvent(req.Key), Prefix: prefix,
+		Ctx: nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID}, Caller: inprocCaller{s, c}})
+	if err != nil {
+		return nil, proto.Errorf("internal", "dispatching client key to the configuration file: %v", err)
+	}
+	if handled {
+		return o("handled", true), nil
+	}
+	if req.BlockID == "" {
+		return o("handled", false), nil
+	}
+	s.mu.Lock()
 	_, b, _, perr := s.lookupBlock(req.blockReq)
 	s.mu.Unlock()
 	if perr != nil {
 		return nil, perr
 	}
-	// TERM-KEY-001: no Lua bindings yet, so the key always reaches the program.
-	if bs := keyenc.Encode(req.Key); len(bs) > 0 {
+	// TERM-KEY-001: only the last key of a sequence reaches the program.
+	if bs := keyenc.Encode(req.Key); len(bs) > 0 && b.term != nil {
 		if _, err := b.term.write(bs); err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}

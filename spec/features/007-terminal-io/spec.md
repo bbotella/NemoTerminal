@@ -39,8 +39,8 @@ while an input write is pending (backpressure), so a slow program never ends an 
 Verification: diff
 `client.key` with `key {key, mods, text, unshifted_codepoint, action}` encodes a press as the bytes a
 terminal sends, using legacy encoding unless the program enabled the kitty keyboard protocol. Releases send
-nothing in legacy mode. The response is `{"handled":false}` when no Lua binding consumed the key (always,
-until 012-config-lua).
+nothing in legacy mode. The response is `{"handled":false}` when no Lua function took the key first
+(KEY-FN-001 in 012-config-lua).
 
 ### TERM-FORMAT-001: block.method format (capture)
 Verification: diff

@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/bbotella/NemoTerminal/internal/keymatch"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/spf13/cobra"
@@ -81,33 +82,34 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 	signal.Notify(winch, syscall.SIGWINCH)
 	defer signal.Stop(winch)
 
-	errc := make(chan error, 2)
-	// Input: keystrokes go to the program until the detach key.
+	errc := make(chan error, 3)
+	// Input: keystrokes go to the program until the detach key. With key
+	// bindings in the config, they are matched first (ATTACH-KEYS-001).
+	router := &keyRouter{c: c, d: d, sessionID: t.SessionID, blockID: t.BlockID}
+	kctx, kcancel := context.WithTimeout(ctx, g.timeout)
+	router.m = fetchKeymap(kctx, c)
+	kcancel()
+	keymaps := make(chan *keymatch.Matcher)
+	go watchKeymap(ctx, c, keymaps)
+	chunks := make(chan []byte, 16)
 	go func() {
-		buf := make([]byte, 4096)
+		defer close(chunks)
 		for {
+			buf := make([]byte, 4096)
 			n, err := in.Read(buf)
-			for i := 0; i < n; i++ {
-				if buf[i] == detachKey {
-					if i > 0 {
-						_ = d.Input(ctx, buf[:i])
-					}
-					errc <- errDetached
-					return
-				}
-			}
 			if n > 0 {
-				if err := d.Input(ctx, buf[:n]); err != nil {
-					errc <- err
+				select {
+				case chunks <- buf[:n]:
+				case <-ctx.Done():
 					return
 				}
 			}
 			if err != nil {
-				errc <- errDetached
 				return
 			}
 		}
 	}()
+	go func() { errc <- router.runInput(ctx, chunks, keymaps) }()
 	// Output: the snapshot, then the program's bytes.
 	exit := make(chan int, 1)
 	go func() {
