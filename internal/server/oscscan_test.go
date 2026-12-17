@@ -33,7 +33,7 @@ func TestOSCScanner(t *testing.T) {
 	for i := 0; i < len(in); i++ {
 		sc.scan([]byte{in[i]}, emit)
 	}
-	want := "[7501;state=idle/BEL 133;A/ST RIS 7501;?/ST]"
+	want := "[7501;state=idle/BEL 133;A/ST 0;title/BEL RIS 7501;?/ST]" // titles are watched too (TERM-TITLE-001)
 	if fmt.Sprint(got) != want {
 		t.Fatalf("got %v\nwant %s", got, want)
 	}

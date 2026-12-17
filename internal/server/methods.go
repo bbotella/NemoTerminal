@@ -89,6 +89,7 @@ func (s *Server) emit(sess *Session, typ string, payload any) {
 	for c := range sess.clients {
 		c.sendEvent(ev)
 	}
+	s.watchers(ev, typ == "block_event", sess.clients)
 }
 
 func (s *Server) emitBlock(sess *Session, b *Block, name string, payload any) {
@@ -107,6 +108,7 @@ func (s *Server) detach(c *conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.conns, c)
+	defer s.announceClient(c, false) // after its sessions report it gone, as observed
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			delete(sess.clients, c)
@@ -306,6 +308,7 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 		outs = append(outs, winOut{WindowID: w.ID, BlockIDs: blockIDs(blocks), Revision: sess.Revision})
 	}
 	s.sessions = append(s.sessions, sess)
+	s.watchers(o("type", "session_created", "payload", o("session", o("session_id", sess.ID, "label", sess.Label))), false, nil)
 	return o("session_id", sess.ID, "initial_windows", outs), nil
 }
 

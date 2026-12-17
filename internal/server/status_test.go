@@ -224,3 +224,30 @@ func TestChunkAlwaysAdvances(t *testing.T) {
 		t.Errorf("read %d bytes of %d", off, len(text))
 	}
 }
+
+// covers: TERM-TITLE-001
+func TestTitleChanged(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	script := `printf '\033]0;A\007'; printf '\033]0;A\007'; printf '\033]1;icon\007'; printf '\033]2;B\033\\'; ` +
+		`printf '\033]2;\007'; printf '\033]0;C\007\033c'; printf '\033]0;done\007'; exec sleep 600`
+	c.call("session.attach_all", map[string]any{"event_scope": "all"}, nil) // from the very first byte
+	c.createSession("title", cmdBlock("/bin/sh", "-c", script))
+	var titles []string
+	c.until(5*time.Second, func(e event) bool {
+		if e.Type != "block_event" || e.Name != "title_changed" {
+			return false
+		}
+		var p struct {
+			Payload struct {
+				Title string `json:"title"`
+			} `json:"payload"`
+		}
+		_ = json.Unmarshal(e.Payload, &p)
+		titles = append(titles, p.Payload.Title)
+		return p.Payload.Title == "done"
+	})
+	if got := strings.Join(titles, "|"); got != "A|A|B||C|done" {
+		t.Errorf("titles = %q, want A|A|B||C|done (OSC 1 is not a title)", got)
+	}
+}

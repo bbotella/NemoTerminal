@@ -27,6 +27,7 @@ type conn struct {
 	principal Principal
 	info      proto.ClientInfo
 	connected time.Time
+	watch     string // session.attach_all scope: "", "session" or "all" (under srv.mu)
 
 	// mu guards the outbound queue and seq. It is a leaf lock: it may be
 	// taken while Server.mu is held, never the other way round.
@@ -101,6 +102,7 @@ func (c *conn) serve(ctx context.Context) {
 		return
 	}
 	c.srv.conns[c] = true
+	c.srv.announceClient(c, true)
 	c.srv.mu.Unlock()
 
 	writerDone := make(chan struct{})

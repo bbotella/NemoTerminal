@@ -1123,8 +1123,13 @@ func newWaitCmd(g *globals) *cobra.Command {
 
 func newEventsCmd(g *globals) *cobra.Command {
 	var sess string
-	var asJSON bool
-	c := &cobra.Command{Use: "events", Short: "Stream a session's events", Args: cobra.NoArgs,
+	var asJSON, all bool
+	c := &cobra.Command{Use: "events", Short: "Print events as they happen", Args: cobra.NoArgs,
+		Long: `Print events as they happen, one per line, until interrupted.
+
+With -s, events follows that session, its blocks' events included. Without it,
+events follows every session plus sessions appearing and going away; --all adds
+blocks' events and clients connecting and leaving (EVT-ALL-001).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := context.Background()
 			c, err := g.dial(ctx, false)
@@ -1133,9 +1138,20 @@ func newEventsCmd(g *globals) *cobra.Command {
 			}
 			defer c.Close()
 			rctx, cancel := g.ctx(ctx)
-			sid, err := resolveSession(rctx, c, sess)
-			if err == nil {
-				err = attach(rctx, c, sid)
+			switch {
+			case sess != "" && all:
+				err = exitErr(exitUsage, errors.New("--all follows every session; leave out -s"))
+			case sess != "":
+				var sid string
+				if sid, err = resolveSession(rctx, c, sess); err == nil {
+					err = attach(rctx, c, sid)
+				}
+			default:
+				scope := "session"
+				if all {
+					scope = "all"
+				}
+				err = c.Call(rctx, "session.attach_all", map[string]string{"event_scope": scope}, nil)
 			}
 			cancel()
 			if err != nil {
@@ -1165,6 +1181,7 @@ func newEventsCmd(g *globals) *cobra.Command {
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON lines")
+	c.Flags().BoolVar(&all, "all", false, "also print block events and clients joining or leaving")
 	return c
 }
 

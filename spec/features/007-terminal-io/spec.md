@@ -84,6 +84,12 @@ the program's process group at once and SIGKILL about 1 s later if it is still r
 HUP-ignoring program was gone 1.04 s after `kill`). The closing request replies once the programs are
 gone, waiting at most 3 s (nemo-choice for the cap). No process is left behind.
 
+### TERM-TITLE-001: Window title
+Verification: unit
+Each OSC 0 or OSC 2 sequence the program writes emits the block event `title_changed` with `{"title"}` and,
+when the foreground process is known, `"owner": {pid, name}`. Repeated and empty titles are reported too;
+OSC 1 (icon name) and RIS are not (observed).
+
 ### TERM-RESIZE-001: Size
 Verification: unit
 The PTY size follows the size set by the block's owning client (`block.event` resize, or attach). A change

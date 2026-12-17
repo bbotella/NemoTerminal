@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"strings"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/osc/status"
@@ -39,6 +40,14 @@ func (t *termBlock) scanStatus(p []byte) {
 			t.handleStatus(ev.body[len("7501;"):], ev.term)
 		case bytes.HasPrefix(ev.body, []byte("7577;")):
 			t.handleResume(ev.body[len("7577;"):])
+		case bytes.HasPrefix(ev.body, []byte("0;")), bytes.HasPrefix(ev.body, []byte("2;")):
+			// Every title set is reported, repeats and empty titles
+			// included; OSC 1 (icon name) is not (TERM-TITLE-001).
+			p := o("title", strings.ToValidUTF8(string(ev.body[2:]), "\uFFFD"))
+			if owner := t.ownerInfo(); owner != nil {
+				p = append(p, kv{"owner", owner})
+			}
+			t.srv.blockEvent(t.block, "title_changed", p)
 		case bytes.HasPrefix(ev.body, []byte("133;A")):
 			t.statusDrop(func(s *status.Store) []string { return s.PromptStart() }, "prompt")
 		}

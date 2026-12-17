@@ -329,6 +329,7 @@ func (s *Server) mSetSessionLabel(c *conn, payload json.RawMessage) (any, *proto
 		return nil, perr
 	}
 	sess.Label = req.Label
+	s.emit(sess, "session_label_changed", o("label", sess.Label)) // before the view change, as observed
 	return o("revision", s.bump(sess)), nil
 }
 
@@ -355,6 +356,7 @@ func (s *Server) mSetWindowLabel(c *conn, payload json.RawMessage) (any, *proto.
 	if w.Label == "" {
 		w.Label = defaultWindowLabel(w.ID)
 	}
+	s.emit(sess, "window_label_changed", o("window_id", w.ID, "label", w.Label))
 	return o("revision", s.bump(sess)), nil
 }
 
@@ -538,9 +540,11 @@ func (s *Server) destroy(sess *Session, by *conn) {
 		s.emit(sess, "block_closed", o("block_id", blocks[i].ID))
 		blocks[i].term.kill()
 	}
+	gone := o("type", "session_destroyed", "payload", o("session_id", sess.ID))
 	for c := range sess.clients {
-		c.sendEvent(o("type", "session_destroyed", "payload", o("session_id", sess.ID)))
+		c.sendEvent(gone)
 	}
+	s.watchers(gone, false, sess.clients)
 	sess.clients = map[*conn]bool{}
 	for i, x := range s.sessions {
 		if x == sess {

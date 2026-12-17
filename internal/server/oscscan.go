@@ -11,7 +11,7 @@ import (
 
 // oscScanner finds, in program output and in stream order, the sequences the
 // server acts on itself: OSC 7501 (with its terminator, for query replies),
-// OSC 133 and RIS (ESC c). The emulator still sees every byte; this only
+// OSC 133, OSC 7577, the window title (OSC 0 and 2) and RIS (ESC c). The emulator still sees every byte; this only
 // watches. It keeps state across reads, so a sequence split between two
 // reads is still found.
 type oscScanner struct {
@@ -113,7 +113,8 @@ func (sc *oscScanner) finish(term status.Terminator, emit func(scanEvent)) {
 	if sc.tooLong {
 		return
 	}
-	if bytes.HasPrefix(sc.body, []byte("7501;")) || bytes.HasPrefix(sc.body, []byte("133;")) || bytes.HasPrefix(sc.body, []byte("7577;")) {
+	if bytes.HasPrefix(sc.body, []byte("7501;")) || bytes.HasPrefix(sc.body, []byte("133;")) || bytes.HasPrefix(sc.body, []byte("7577;")) ||
+		bytes.HasPrefix(sc.body, []byte("0;")) || bytes.HasPrefix(sc.body, []byte("2;")) {
 		emit(scanEvent{kind: evOSC, body: append([]byte(nil), sc.body...), term: term})
 	}
 }

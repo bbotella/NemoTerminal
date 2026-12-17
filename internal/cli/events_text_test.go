@@ -35,6 +35,12 @@ func TestEventText(t *testing.T) {
 			"09:57:46  active_window_changed         …3f1e10                   window …78fbb6"},
 		{se("block_event", `{"block_id":"block:x-03baef","creator_name":"com.superlogical.terminal","name":"child_exited","payload":{"exit_code":3, "error":"exit status 3"}}`),
 			`09:57:46  block_event                   …03baef                   com.superlogical.terminal.child_exited {"exit_code":3,"error":"exit status 3"}`},
+		{`{"type":"session_created","payload":{"session":{"session_id":"session:01-9fb6e0","label":"aa3"}}}`,
+			"09:57:46  session_created               …9fb6e0 (aa3)"},
+		{`{"type":"client_joined","payload":{"client":{"client_id":"client:01-864c1f","info":{"kind":"cli","name":"rex","version":"1.0.1"}}}}`,
+			"09:57:46  client_joined                 …864c1f                   rex 1.0.1"},
+		{`{"type":"client_left","payload":{"client_id":"client:01-864c1f"}}`,
+			"09:57:46  client_left                   …864c1f"},
 		{`{"type":"session_destroyed","payload":{"session_id":"session:01-3f1e10"}}`,
 			"09:57:46  session_destroyed             …3f1e10"},
 	} {

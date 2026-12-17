@@ -21,5 +21,5 @@ reads this file and reports matching differences as `deviation` instead of `fail
 | DEV-014 | LUA | Config actions run one at a time per server | Simplicity; the reference runs them concurrently | — |
 | DEV-015 | CLI | Messages say `nemo`; usage errors (exit 2) print no usage text; a failed `rex.exec` start reads `ARGV0: fork/exec …` instead of `posix_spawn …` | Branding (DEV-002) and Go's process API | — |
 | DEV-016 | CONFIG | A reload whose only errors come from individual calls always applies the new keymap | The reference sometimes keeps the previous keymap in that case; the trigger is not understood | — |
-| DEV-017 | LUA | `--all` scripts and scripts without a session attach every existing session instead of all-sessions events, so they miss sessions created later and server events | nemo has no `session.attach_all` yet | — |
+| DEV-017 | LUA | (closed: `--all` scripts follow the server through `session.attach_all`, EVT-ALL-001) | — | — |
 | DEV-018 | CONFIG | nemo-only limits: a config that runs longer than 30 s fails to load; actions cannot call `client.action`, `server.config_reload` or `client.set_script` through `rex.call` | Guards against hangs and re-entrancy | — |

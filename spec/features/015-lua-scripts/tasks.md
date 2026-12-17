@@ -8,6 +8,6 @@
 - [x] T6 rex.on, scope, rex.wait, rex.sleep, timers (LUA-EVT-001..003, LUA-WAIT-001, LUA-TIMER-001)
 - [x] T7 rex.exec, rex.exec.start, sandbox (LUA-EXEC-001, LUA-EXEC-002, LUA-SEC-001)
 - [ ] T8 rex.exec.session (LUA-EXEC-003; closes DEV-008)
-- [ ] T9 server events for `--all` scripts (`session.attach_all`, `session_created`, `client_joined`)
+- [x] T9 server events for `--all` scripts (`session.attach_all`, `session_created`, `client_joined`)
 - [ ] T10 block handles (`rex.block(target)`) once the reference ships them (absent in Rex 1.0.1)
 - [ ] T11 concurrent config actions (the reference keeps handling keys while an action waits)

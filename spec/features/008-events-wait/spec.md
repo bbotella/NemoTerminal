@@ -7,11 +7,11 @@ Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated. Builds on P
 
 ### EVT-STREAM-001: `events`
 Verification: conformance
-`events -s SESSION` attaches to the session and writes each event it receives as one line of compact
-JSON: the frame's `payload` (`{"type":"session_event","payload":{"session_id",…,"event":{…}}}`, or a
-server-level event such as `session_destroyed`), in `seq` order, until the connection ends or the
-command is interrupted (exit 130). Without `--json` the reference prints a human table; nemo writes JSON
-lines in both cases (DEV-004).
+`events -s SESSION` attaches to the session; with `--json` it writes each event it receives as one line of
+compact JSON: the frame's `payload` (`{"type":"session_event","payload":{"session_id",…,"event":{…}}}`, or a
+server-level event such as `session_destroyed`), in `seq` order, until the connection ends or the command is
+interrupted (exit 130). Without `--json` it writes lines for people (EVT-TEXT-001). Without `-s` it follows
+the whole server (EVT-ALL-001).
 
 ### EVT-STREAM-002: No gaps
 Verification: unit
@@ -28,6 +28,17 @@ in parentheses for `session_label_changed`) padded to 26 columns, then details: 
 `session …S`, `window …W`, `owner …C previous …C reason R` (`none` for a missing client), the client's
 display name and `client …C`, or for block events `CREATOR.NAME` followed by the compact JSON payload.
 Trailing spaces are trimmed (observed format).
+
+### EVT-ALL-001: Following the whole server
+Verification: unit
+`session.attach_all {event_scope}` takes `"session"` or `"all"` (anything else: `bad_request`) and returns
+`{"sessions":[{session_id,label}]}`. From then on the connection receives `session_created {session}` and
+`session_destroyed {session_id}` for every session, and every session's events as if attached to it, except
+block events. Scope `"all"` adds block events, `client_joined {client}` and `client_left {client_id}` for
+other connections; `client_left` comes after the sessions report the client disconnected. `events`
+without `-s` uses scope `"session"`, `events --all` scope `"all"`; in text, `session_created` shows the label
+in parentheses and `client_joined` the client's name and version. Lua scripts run with `--all` or without a
+session follow the server this way (LUA-EVT-003).
 
 ## Waiting
 

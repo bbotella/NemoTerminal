@@ -76,7 +76,26 @@ func eventText(raw []byte, now time.Time) string {
 		subject, detail = ref(str(p["window_id"])), "label "+str(p["label"])
 	case "active_window_changed":
 		detail = "window " + ref(str(p["window_id"]))
-	case "session_destroyed", "session_created":
+	case "session_created":
+		var sc struct {
+			ID    string `json:"session_id"`
+			Label string `json:"label"`
+		}
+		_ = json.Unmarshal(p["session"], &sc)
+		subject = ref(sc.ID) + " (" + sc.Label + ")"
+	case "client_joined":
+		var cl struct {
+			ID   string `json:"client_id"`
+			Info struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"info"`
+		}
+		_ = json.Unmarshal(p["client"], &cl)
+		subject, detail = ref(cl.ID), strings.TrimSpace(cl.Info.Name+" "+cl.Info.Version)
+	case "client_left":
+		subject = ref(str(p["client_id"]))
+	case "session_destroyed":
 	default:
 		var b bytes.Buffer
 		if len(p) > 0 {

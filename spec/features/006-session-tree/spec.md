@@ -113,7 +113,9 @@ takes `--on`/`--off`.
 
 ### TREE-M-LABEL-001: set_label, set_window_label, set_block_label
 Verification: diff
-Each renames its object; the change bumps the revision.
+Each renames its object; the change bumps the revision. A session rename first emits
+`session_label_changed {label}` and a window rename `window_label_changed {window_id, label}`; a block rename
+emits only the view change (observed).
 
 ### TREE-M-CLOSE-001: block.close, session.close_window, session.destroy
 Verification: diff
