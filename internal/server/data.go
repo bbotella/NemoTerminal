@@ -172,7 +172,8 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *t
 			switch b[0] {
 			case proto.FrameInput:
 				if len(b) > 1 {
-					if _, err := t.write(append([]byte(nil), b[1:]...)); err != nil {
+					// No timeout here: backpressure instead (TERM-WRITE-002).
+					if _, err := t.writeCtx(ctx, append([]byte(nil), b[1:]...)); err != nil {
 						return
 					}
 				}

@@ -165,6 +165,8 @@ func (s *Server) Listen() error {
 	}
 	// Create the socket without group or other access, so there is no
 	// window before the chmod below.
+	// The umask is process-wide: a child forked during the bind would
+	// inherit it. Listen runs once at startup, before any block exists.
 	old := syscall.Umask(0o177)
 	ln, err := net.Listen("unix", path)
 	syscall.Umask(old)

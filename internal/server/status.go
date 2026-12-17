@@ -27,41 +27,33 @@ type statusState struct {
 // timeFormat is how event times are written (as the reference does).
 const timeFormat = "2006-01-02T15:04:05.999999Z07:00"
 
-// statusHandlers returns the VT's OSC handlers for a block: 7501 itself and
-// OSC 133 A (prompt start), which ends working records (STATUS-WIRE-001).
-// They run inside vt.Write with t.outMu held, so they only queue work; the
-// read loop runs it after releasing the lock.
-func (t *termBlock) statusHandlers() map[int]func([]byte) {
-	return map[int]func([]byte){
-		7501: func(payload []byte) {
-			t.queue(func() { t.handleStatus(payload) })
-		},
-		133: func(payload []byte) {
-			if bytes.HasPrefix(payload, []byte("A")) {
-				t.queue(func() {
-					t.statusMu.Lock()
-					ids := t.st().store.PromptStart()
-					t.forget(ids)
-					t.statusMu.Unlock()
-					t.emitRemoved(ids, "prompt")
-				})
-			}
-		},
-	}
+// scanStatus watches program output for status sequences
+// (STATUS-WIRE-001). It runs only on the read loop's goroutine, after the
+// output was applied, so status work happens in stream order.
+func (t *termBlock) scanStatus(p []byte) {
+	t.scanner.scan(p, func(ev scanEvent) {
+		switch {
+		case ev.kind == evRIS:
+			t.statusDrop(func(s *status.Store) []string { return s.Reset() }, "reset")
+		case bytes.HasPrefix(ev.body, []byte("7501;")):
+			t.handleStatus(ev.body[len("7501;"):], ev.term)
+		case bytes.HasPrefix(ev.body, []byte("133;A")):
+			t.statusDrop(func(s *status.Store) []string { return s.PromptStart() }, "prompt")
+		}
+	})
 }
 
-func (t *termBlock) queue(f func()) { t.pending = append(t.pending, f) }
-
-// runPending runs work queued by OSC handlers. Called by the read loop
-// after it releases t.outMu.
-func (t *termBlock) runPending() {
-	t.outMu.Lock()
-	work := t.pending
-	t.pending = nil
-	t.outMu.Unlock()
-	for _, f := range work {
-		f()
+// statusDrop removes the records f returns and reports them.
+func (t *termBlock) statusDrop(f func(*status.Store) []string, reason string) {
+	t.statusMu.Lock()
+	if t.statusDone {
+		t.statusMu.Unlock()
+		return
 	}
+	ids := f(t.st().store)
+	t.forget(ids)
+	t.statusMu.Unlock()
+	t.emitRemoved(ids, reason)
 }
 
 func (t *termBlock) st() *statusState {
@@ -77,18 +69,27 @@ func (t *termBlock) forget(ids []string) {
 	}
 }
 
-func (t *termBlock) handleStatus(payload []byte) {
+func (t *termBlock) handleStatus(payload []byte, term status.Terminator) {
 	owner := t.ownerInfo()
 	t.statusMu.Lock()
+	if t.statusDone {
+		// Reports read after the exit was handled are dropped, so no
+		// unfinished record outlives the program (STATUS-EVT-002).
+		t.statusMu.Unlock()
+		return
+	}
 	s := t.st()
-	reply, ch, err := s.store.Handle(payload, status.TermST)
+	reply, ch, err := s.store.Handle(payload, term)
 	if err != nil {
 		t.statusMu.Unlock()
 		return // invalid reports are ignored (OSC7501-PARSE-*)
 	}
 	if reply != nil {
 		t.statusMu.Unlock()
-		_, _ = t.write(reply) // queries produce no event
+		// Queries produce no event. The reply uses the query's terminator
+		// (OSC7501-QUERY-003) and never blocks the read loop: it is
+		// dropped when the program's input is backed up.
+		t.tryWrite(reply)
 		return
 	}
 	var rec any
@@ -167,6 +168,7 @@ func (t *termBlock) emitRemoved(ids []string, reason string) {
 // (STATUS-EVT-002).
 func (t *termBlock) statusOnExit() {
 	t.statusMu.Lock()
+	t.statusDone = true
 	ids := t.st().store.ProcessExit()
 	t.forget(ids)
 	t.statusMu.Unlock()

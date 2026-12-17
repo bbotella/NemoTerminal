@@ -30,8 +30,10 @@ Verification: diff
 Verification: unit
 Source: nemo-choice. Input to one block MUST NOT block anything else on the server. A write that the
 program has not accepted within 5 s fails with `block_unavailable` ("the program is not reading its
-input"); bytes already queued keep their order. Writes are done by one writer per block, never while a
-server-wide lock is held.
+input"); bytes already queued keep their order. A request that timed out before its write began is never
+written later; one whose write had begun completes. Writes are done by one writer per block, never while a
+server-wide lock is held. The interactive data stream has no timeout: it stops reading the client's frames
+while an input write is pending (backpressure), so a slow program never ends an attach.
 
 ### TERM-KEY-001: client.key
 Verification: diff
@@ -78,4 +80,11 @@ gone, waiting at most 3 s (nemo-choice for the cap). No process is left behind.
 Verification: unit
 The PTY size follows the size set by the block's owning client (`block.event` resize, or attach). A change
 resizes the emulator first and then the PTY (TIOCSWINSZ), so the program's SIGWINCH sees a consistent
-state.
+state. `block.method resize {columns, rows}` takes 1–65535 for each (else `bad_request`, "columns must be
+between 1 and 65535", as observed); `block.method size` reports `{columns, rows, cell_width_px,
+cell_height_px, owner, desired}`.
+
+### TERM-RESIZE-002: Bounded emulator grid
+Verification: unit
+Source: nemo-choice. Any size from 1 to 65535 is accepted and given to the PTY, but the emulator's grid is
+clamped to 1000 columns × 500 rows, so no size can exhaust the server's memory (DEV-007).

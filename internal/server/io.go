@@ -64,16 +64,31 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		return t.statusRecords(), nil
 	case "process": // TERM-PROCESS-001
 		return t.processInfo(), nil
-	case "resize": // TERM-RESIZE-001 (nemo-extension until block.event lands)
+	case "resize": // TERM-RESIZE-001, TERM-RESIZE-002
 		var a struct {
-			Cols int `json:"cols"`
-			Rows int `json:"rows"`
+			Columns *int `json:"columns"`
+			Rows    *int `json:"rows"`
 		}
 		if err := decode(req.Args, &a); err != nil {
 			return nil, err
 		}
-		t.resize(a.Cols, a.Rows)
+		if a.Columns == nil || a.Rows == nil {
+			return nil, proto.Errorf("bad_request", "resize needs columns and rows")
+		}
+		for _, v := range []struct {
+			name string
+			n    int
+		}{{"columns", *a.Columns}, {"rows", *a.Rows}} {
+			if v.n < 1 || v.n > 65535 {
+				return nil, proto.Errorf("bad_request", "%s must be between 1 and 65535", v.name)
+			}
+		}
+		t.resize(*a.Columns, *a.Rows)
 		return o(), nil
+	case "size": // TERM-RESIZE-001
+		cols, rows := t.size()
+		return o("columns", cols, "rows", rows, "cell_width_px", 8, "cell_height_px", 16,
+			"owner", nil, "desired", []any{}), nil
 	}
 	return nil, proto.Errorf("not_supported", "block method %q is not supported yet", req.Method)
 }

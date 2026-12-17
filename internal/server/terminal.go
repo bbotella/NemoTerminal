@@ -4,12 +4,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -58,12 +60,17 @@ type termBlock struct {
 	outMu   sync.Mutex
 	subs    map[*subscriber]bool
 	outDone bool
-	pending []func() // queued by OSC handlers under outMu (status.go)
 
-	statusMu  sync.Mutex
-	status    *statusState
-	closeOnce sync.Once
-	killOnce  sync.Once
+	// Program status (status.go); scanner is used only by readLoop.
+	scanner    oscScanner
+	statusMu   sync.Mutex
+	status     *statusState
+	statusDone bool
+
+	// The size last set, which the PTY has (the grid may be smaller).
+	reqCols, reqRows atomic.Int32
+	closeOnce        sync.Once
+	killOnce         sync.Once
 	// fdMu guards raw uses of the PTY descriptor (ioctls) against close, so
 	// a reused descriptor number is never touched.
 	fdMu     sync.RWMutex
@@ -116,7 +123,6 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	t.vt = vt.New(vt.Options{
 		Cols: 80, Rows: 24,
 		Replies: replyWriter{t},
-		OSC:     t.statusHandlers(),
 	})
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	if err != nil {
@@ -191,15 +197,29 @@ func (t *termBlock) write(p []byte) (int, error) {
 	// A program that stops reading must cost only this request
 	// (TERM-WRITE-002). PTYs do not support deadlines on every platform,
 	// so a writer goroutine does the blocking writes, in order.
-	req := writeReq{data: p, done: make(chan error, 1)}
-	timer := time.NewTimer(writeTimeout)
-	defer timer.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	n, err := t.writeCtx(ctx, p)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return n, errWriteTimeout
+	}
+	return n, err
+}
+
+// writeCtx writes p, waiting as long as ctx allows. The interactive data
+// stream uses it without a deadline, which gives backpressure: the client's
+// frames are not read while the program does not read its input.
+func (t *termBlock) writeCtx(ctx context.Context, p []byte) (int, error) {
+	if t.ptmx == nil {
+		return 0, errors.New("terminal not running")
+	}
+	req := writeReq{data: p, done: make(chan error, 1), cancelled: new(atomic.Bool)}
 	select {
 	case t.inputs <- req:
 	case <-t.procDone:
 		return 0, errors.New("terminal not running")
-	case <-timer.C:
-		return 0, errWriteTimeout
+	case <-ctx.Done():
+		return 0, ctx.Err()
 	}
 	select {
 	case err := <-req.done:
@@ -207,14 +227,29 @@ func (t *termBlock) write(p []byte) (int, error) {
 			return 0, err
 		}
 		return len(p), nil
-	case <-timer.C:
-		return 0, errWriteTimeout
+	case <-ctx.Done():
+		// Not written yet: skip it. Already being written: it completes.
+		req.cancelled.Store(true)
+		return 0, ctx.Err()
+	}
+}
+
+// tryWrite queues p without waiting; it is dropped when the input queue is
+// full or the program has ended.
+func (t *termBlock) tryWrite(p []byte) {
+	if t.ptmx == nil {
+		return
+	}
+	select {
+	case t.inputs <- writeReq{data: p, done: make(chan error, 1)}:
+	default:
 	}
 }
 
 type writeReq struct {
-	data []byte
-	done chan error
+	data      []byte
+	done      chan error
+	cancelled *atomic.Bool // set when the caller gave up; nil for none
 }
 
 // writeLoop feeds the PTY. It ends when the PTY closes.
@@ -222,6 +257,12 @@ func (t *termBlock) writeLoop() {
 	for {
 		select {
 		case req := <-t.inputs:
+			// A request whose caller timed out is not written late,
+			// after newer input (TERM-WRITE-002).
+			if req.cancelled != nil && req.cancelled.Load() {
+				req.done <- errWriteTimeout
+				continue
+			}
 			_, err := t.ptmx.Write(req.data)
 			req.done <- err
 			if err != nil {
@@ -245,7 +286,7 @@ func (t *termBlock) readLoop() {
 			_, _ = t.vt.Write(buf[:n])
 			t.fanout(buf[:n])
 			t.outMu.Unlock()
-			t.runPending()
+			t.scanStatus(buf[:n])
 		}
 		if err != nil {
 			return
@@ -284,7 +325,6 @@ func (t *termBlock) waitLoop() {
 	t.lastExit = info
 	t.mu.Unlock()
 	t.endOutput()
-	t.runPending()
 	t.statusOnExit()
 	t.srv.onChildExit(t.block, info)
 }
@@ -403,11 +443,21 @@ func termsOf(blocks []*Block) []*termBlock {
 }
 
 // resize implements TERM-RESIZE-001: emulator first, then the PTY.
+// Emulator grid limits. The PTY takes any size from 1 to 65535, as the
+// reference does, but the emulator allocates its whole grid, so it is
+// clamped (TERM-RESIZE-002, DEV-007).
+const (
+	maxGridCols = 1000
+	maxGridRows = 500
+)
+
 func (t *termBlock) resize(cols, rows int) {
-	if cols <= 0 || rows <= 0 {
+	if cols <= 0 || rows <= 0 || cols > 65535 || rows > 65535 {
 		return
 	}
-	t.vt.Resize(cols, rows)
+	t.reqCols.Store(int32(cols))
+	t.reqRows.Store(int32(rows))
+	t.vt.Resize(min(cols, maxGridCols), min(rows, maxGridRows))
 	if t.ptmx != nil {
 		t.fdMu.RLock()
 		if !t.fdClosed {
@@ -425,4 +475,12 @@ func (t *termBlock) foreground() int {
 		return 0
 	}
 	return foregroundPgrp(t.ptmx)
+}
+
+// size is the terminal's size as programs see it.
+func (t *termBlock) size() (int, int) {
+	if c, r := t.reqCols.Load(), t.reqRows.Load(); c > 0 && r > 0 {
+		return int(c), int(r)
+	}
+	return t.vt.Size()
 }

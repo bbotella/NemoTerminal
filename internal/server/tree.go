@@ -563,7 +563,6 @@ func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	return o(), nil
 }
 
-// onChildExit handles a program's exit (TERM-EXIT-001).
 // blockEvent emits a block event from a terminal goroutine.
 func (s *Server) blockEvent(b *Block, name string, payload any) {
 	s.mu.Lock()
@@ -576,6 +575,7 @@ func (s *Server) blockEvent(b *Block, name string, payload any) {
 	}
 }
 
+// onChildExit handles a program's exit (TERM-EXIT-001).
 func (s *Server) onChildExit(b *Block, info *ExitInfo) {
 	s.mu.Lock()
 	var sess *Session

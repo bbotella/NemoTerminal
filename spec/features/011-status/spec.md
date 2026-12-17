@@ -6,15 +6,20 @@ Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated. The protoco
 ### STATUS-WIRE-001: Feeding the store
 Verification: conformance
 Every OSC 7501 sequence a block's program writes goes, in output order, to that block's status store.
-Query sequences (`?`) are answered on the PTY with the store's reply and produce no event. A full reset
-(RIS) clears the store as the protocol says.
+Query sequences (`?`) are answered on the PTY with the store's reply, using the query's own terminator, and
+produce no event; the reply never blocks reading the block's output (it is dropped when the program's input
+is backed up). A full reset (RIS, `ESC c`) clears the store and emits `program_status_removed` with reason
+`reset` (observed). OSC 133 A (prompt start) ends working records with reason `prompt`. Sequences are
+handled in the order the program wrote them, and reports read after the program's exit was handled are
+dropped.
 
 ### STATUS-EVT-001: Changed
 Verification: conformance
 Each report that changes a record emits `block_event program_status_changed {id, record, reason:
 "report"}`. `id` is `""` for the root record. The record holds, in this order and only when set: `id`
 (not for the root), `state`, `progress`, `app`, `effective_app`, `title`, `msg`, `updated_at`, `owner`.
-`title` and `msg` are the decoded text. `effective_app` is the record's own `app`, else the root's.
+`title` and `msg` are the decoded text. `effective_app` is the record's own `app`, else that of its nearest ancestor with one
+(OSC7501-RECORD-004; observed: `us-east/a/b` inherits `k8s` from `us-east/a`, not `deploy` from the root).
 `owner` is `{pid, name}` of the PTY's foreground process at the time of the report, or null.
 
 ### STATUS-EVT-002: Removed
