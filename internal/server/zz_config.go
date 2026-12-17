@@ -99,6 +99,11 @@ func (cs *configState) reloadLocked(s *Server) {
 		c = nlua.LoadConfig(cs.path, nlua.LoadOptions{Stdout: os.Stdout})
 	}
 	cs.last = c
+	// The resume rules follow every load that ran to its end; a failed one
+	// leaves the last good rules in force (RESUME-RULE-068).
+	if p, ok := s.cfg.ResumePolicy.(ConfiguredResumePolicy); ok && !c.Failed {
+		c.Diagnostics = append(c.Diagnostics, p.ApplySettings(c.Settings)...)
+	}
 	for _, d := range c.Diagnostics {
 		s.log.Warn("config: "+d.String(), "path", cs.path, "generation", cs.generation)
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
+	"github.com/bbotella/NemoTerminal/internal/resume/rules"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
 )
@@ -58,34 +59,63 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 			w := cmd.OutOrStdout()
 			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w})
 			defer cfg.Close()
+			// The resume rules the file makes (RESUME-RULE-065); their
+			// warnings join the file's diagnostics.
+			applied := rules.Apply(resumeSettings(cfg.Settings))
+			diags := append(append([]nlua.Diagnostic{}, cfg.Diagnostics...), settingWarnings(applied.Warnings)...)
 			if asJSON {
 				settings := []any{}
 				for _, s := range cfg.Settings {
 					settings = append(settings, map[string]any{"key": s.Key, "value": s.Value, "source": cfg.Rel(s.Source)})
 				}
-				diags := cfg.Diagnostics
-				if diags == nil {
-					diags = []nlua.Diagnostic{}
+				removed := applied.Removed
+				if removed == nil {
+					removed = []rules.Removal{}
+				}
+				omitted := applied.Omitted
+				if omitted == nil {
+					omitted = []rules.Omitted{}
 				}
 				out := struct {
-					Path        string              `json:"path"`
-					Exists      bool                `json:"exists"`
-					Bindings    int                 `json:"bindings"`
-					Removals    int                 `json:"removals"`
-					Modes       int                 `json:"modes"`
-					Actions     []nlua.KeymapAction `json:"actions"`
-					Settings    []any               `json:"settings"`
-					Diagnostics []nlua.Diagnostic   `json:"diagnostics"`
-				}{p, cfg.Exists, len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), cfg.LuaActions(), settings, diags}
+					Path               string              `json:"path"`
+					Exists             bool                `json:"exists"`
+					Bindings           int                 `json:"bindings"`
+					Removals           int                 `json:"removals"`
+					Modes              int                 `json:"modes"`
+					Actions            []nlua.KeymapAction `json:"actions"`
+					Settings           []any               `json:"settings"`
+					RemovedSettings    []rules.Removal     `json:"removed_settings"`
+					SettingsIncomplete bool                `json:"settings_incomplete"`
+					ResumeRules        []rules.RuleReport  `json:"resume_rules"`
+					ResumeRulesOmitted []rules.Omitted     `json:"resume_rules_omitted"`
+					Diagnostics        []nlua.Diagnostic   `json:"diagnostics"`
+				}{p, cfg.Exists, len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), cfg.LuaActions(), settings,
+					removed, cfg.Failed, applied.Reports(), omitted, diags}
 				if err := printJSON(w, out); err != nil {
 					return err
 				}
 			} else {
+				// settings: lists the settings that are not trust rules,
+				// which have a section of their own.
+				var plain []nlua.Setting
+				for _, s := range cfg.Settings {
+					if s.Key != "resume.trust" && !strings.HasPrefix(s.Key, "resume.trust.") {
+						plain = append(plain, s)
+					}
+				}
 				fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\nmodes: %d\nactions: %d\nsettings: %d\n",
-					p, yesNo(cfg.Exists), len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), len(cfg.Actions), len(cfg.Settings))
-				printDiagnostics(w, cfg.Diagnostics)
+					p, yesNo(cfg.Exists), len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), len(cfg.Actions), len(plain))
+				for _, s := range plain {
+					v, _ := nlua.MarshalJSON(s.Value, false)
+					fmt.Fprintf(w, "  %s = %s (%s)\n", s.Key, v, cfg.Rel(s.Source))
+				}
+				if cfg.Failed {
+					fmt.Fprintln(w, "  An error stopped the file early: settings after it were never made.")
+				}
+				applied.WriteText(w, cfg.Failed)
+				printDiagnostics(w, diags)
 			}
-			if nlua.HasErrors(cfg.Diagnostics) {
+			if nlua.HasErrors(diags) {
 				return errConfig
 			}
 			return nil

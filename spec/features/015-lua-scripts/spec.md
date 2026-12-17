@@ -187,7 +187,9 @@ whichever piece of the script launched it (top level, handler, timer or action) 
 
 ### LUA-EXEC-003: rex.exec.session
 Verification: unit
-Not implemented in phase 0: it returns `nil` and an explanation (DEV-008).
+Not implemented: it returns `nil` and an explanation (DEV-013). The reference documents it, but Rex 1.0.1
+has no `rex.exec.session` at all (`rex.exec` holds only `start`; observed), so there is nothing to compare
+against yet.
 
 ### LUA-SEC-001: Security
 Source: rex-docs, nemo-choice

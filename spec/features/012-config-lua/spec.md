@@ -133,9 +133,17 @@ an action takes any arguments.
 
 ### CFG-SET-001: rex.set
 Verification: unit
-`rex.set(key, value)` sets a dotted setting while the file loads. Settings under `resume.` are kept for
-feature 010, which validates them. Any other key is a warning: `rex.set: this version of Rex does not
-know the setting "KEY", so this line has no effect`.
+`rex.set(key, value)` sets a dotted setting while the file loads. The keys nemo knows are
+`resume.defaults`, `resume.trust` and everything below `resume.trust.`; feature 010 reads them
+(RESUME-RULE-060). Any other key is a warning: `rex.set: this version of Rex does not know the setting
+"KEY", so this line has no effect`.
+
+### CFG-SET-002: Setting shapes
+Verification: unit
+Source: rex-observed (the reference's messages are worded differently). `rex.set` refuses with an
+error, and records nothing, a `nil` value for any known key, a `resume.defaults` that is not a boolean,
+a `resume.trust` that is not a table, and a `resume.trust.NAME` that is neither a table nor `false`.
+The rest of a rule is checked by feature 010, which leaves out a faulty rule with a warning.
 
 ## The server
 
@@ -191,11 +199,16 @@ diagnostics. A Lua error fails the request with `bad_request` `client script req
 ## The CLI
 
 ### CFG-CLI-001: nemo config check
-Verification: manual (the reference's extra resume rule lines keep it out of conformance until 010)
+Verification: conformance
 `config check [PATH] [--json]` loads the file in the CLI process (default: the path of CFG-FILE-001) and
-prints `path:`, `exists:`, `bindings:`, `removals:`, `modes:`, `actions:` and `settings:` lines, then
-the diagnostics. It exits 1 with `Error: the configuration has errors` when any diagnostic is an error.
-The resume rule report of the reference belongs to feature 010 (DEV-006).
+prints `path:`, `exists:`, `bindings:`, `removals:`, `modes:` and `actions:` lines, then `settings: N`
+counting the settings other than trust rules, each listed below as `  KEY = VALUE (SOURCE)` with the
+value as compact JSON, then the resume rule report (RESUME-RULE-065), then the diagnostics, the
+settings' warnings included. When the file failed before its end, a note under `settings:` says that
+later settings are missing. It exits 1 with `Error: the configuration has errors` when any diagnostic is
+an error. The JSON form has `path`, `exists`, `bindings`, `removals`, `modes`, `actions`, `settings`
+(each `rex.set` call as `{key, value, source}`, DEV-019), the keys of RESUME-RULE-065 and
+`diagnostics`.
 
 ### CFG-CLI-002: nemo config reload
 Verification: conformance
@@ -225,3 +238,4 @@ clients.
 
 ## Changelog
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.
+- 2026-12-17: setting shapes (CFG-SET-002) and the resume rule report in `config check`.

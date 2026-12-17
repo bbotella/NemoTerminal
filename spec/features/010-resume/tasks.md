@@ -6,4 +6,4 @@
 - [x] T4 records in snapshots; in-flight mark; restart through the shell (RESUME-SRV-004/006)
 - [x] T5 detected programs (RESUME-SRV-005)
 - [x] T6 trust rules engine (rules.md) and its wiring as the server's policy; compared live with the reference
-- [ ] T7 `resume.*` settings from init.lua (needs 012)
+- [x] T7 `resume.*` settings from init.lua, the server following reloads (RESUME-RULE-060..068)

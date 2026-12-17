@@ -1,0 +1,2 @@
+generation: 2
+warning init.lua:20: setting: resume.trust.w: unknown member "cmd" (did you mean "command"?), so this rule is ignored

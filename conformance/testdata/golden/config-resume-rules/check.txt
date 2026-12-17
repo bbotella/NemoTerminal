@@ -1,0 +1,41 @@
+path: $WORK/rules.lua
+exists: yes
+bindings: 0
+removals: 0
+modes: 0
+actions: 0
+settings: 1
+  resume.defaults = false (rules.lua:1)
+resume rules: 5
+  amp (rules.lua:9)
+    command: amp threads continue T-<uuid>
+    except: none (rules.lua:27)
+    flags: none may be given
+    env: keeps AMP_HOME
+  codex (rules.lua:2)
+    command: codex resume <uuid>
+    dir: ~/code, /srv/work
+    except: exec (rules.lua:18)
+    flags: 1 kept (rules.lua:19)
+  dev (rules.lua:15)
+    command: "npm run dev"
+    dir: ~/code
+    detect: resumes without a report, if started with no flags
+    run: npm run dev
+  nvim (rules.lua:3)
+    command: nvim -S <path under ~/.local/state/nvim/sessions>
+  ssh (rules.lua:4)
+    command: <one of ssh, /usr/bin/ssh> <name>
+    dir: ~/code (rules.lua:21)
+    flags: 2 kept, 2 dropped
+    detect: resumes without a report
+      -v kept (rules.lua:22)
+      -p dropped, takes 1 value (rules.lua:23)
+      -A removed (rules.lua:24)
+      -4 kept, takes an optional value (rules.lua:25)
+      --nothere removed (rules.lua:26)
+  not in force:
+    pi removed at rules.lua:28
+    w left out for a mistake, see the warning for rules.lua:20
+    claude, copilot, crush, gemini, opencode and vibe off because resume.defaults is false at rules.lua:1
+warning rules.lua:20: setting: resume.trust.w: unknown member "cmd" (did you mean "command"?), so this rule is ignored

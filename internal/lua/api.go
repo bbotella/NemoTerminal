@@ -561,9 +561,35 @@ func argsSchema(v lua.LValue) (any, error) {
 
 // ---- settings -------------------------------------------------------------
 
-// knownSettings are the setting prefixes nemo accepts. Resume rules are
-// stored for feature 010, which validates them.
-var knownSettings = []string{"resume."}
+// knownSetting reports whether nemo knows the setting key: resume.defaults
+// and resume.trust with what lies below it (feature 010 reads them).
+func knownSetting(key string) bool {
+	return key == "resume.defaults" || key == "resume.trust" || strings.HasPrefix(key, "resume.trust.")
+}
+
+// settingShape checks what rex.set itself can tell about a resume setting
+// (CFG-SET-002); feature 010 checks the rest.
+func settingShape(key string, v lua.LValue) string {
+	if v == lua.LNil {
+		return fmt.Sprintf("rex.set(%q): the value is nil; use false to remove the item", key)
+	}
+	_, isTable := v.(*lua.LTable)
+	switch {
+	case key == "resume.defaults":
+		if v.Type() != lua.LTBool {
+			return fmt.Sprintf("rex.set: %q takes true or false, not %s", key, typeName(v))
+		}
+	case key == "resume.trust":
+		if !isTable {
+			return fmt.Sprintf("rex.set: %q takes a table of rules, not %s", key, typeName(v))
+		}
+	case !strings.Contains(strings.TrimPrefix(key, "resume.trust."), "."):
+		if !isTable && v != lua.LFalse {
+			return fmt.Sprintf("rex.set: %q takes a rule table, or false to remove the rule, not %s", key, typeName(v))
+		}
+	}
+	return ""
+}
 
 func (r *runtime) set(L *lua.LState) int {
 	if r.kind == kindScript {
@@ -577,14 +603,12 @@ func (r *runtime) set(L *lua.LState) int {
 		r.diag("error", fmt.Sprintf("rex.set: expected a string, got %s", typeName(L.Get(1))))
 		return 0
 	}
-	known := false
-	for _, p := range knownSettings {
-		if strings.HasPrefix(string(key), p) {
-			known = true
-		}
-	}
-	if !known {
+	if !knownSetting(string(key)) {
 		r.diag("warning", fmt.Sprintf("rex.set: this version of Rex does not know the setting %q, so this line has no effect", string(key)))
+		return 0
+	}
+	if msg := settingShape(string(key), L.Get(2)); msg != "" {
+		r.diag("error", msg)
 		return 0
 	}
 	v, err := ToGo(L.Get(2))
@@ -592,7 +616,7 @@ func (r *runtime) set(L *lua.LState) int {
 		r.diag("error", "rex.set: "+err.Error())
 		return 0
 	}
-	r.cfg.Settings = append(r.cfg.Settings, Setting{Key: string(key), Value: v, Source: r.where()})
+	r.cfg.Settings = append(r.cfg.Settings, Setting{Key: string(key), Value: v, Source: relativize(r.dir, r.where())})
 	return 0
 }
 

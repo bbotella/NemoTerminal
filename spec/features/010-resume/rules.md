@@ -1,6 +1,6 @@
 # 010 Program resume: trust rules
 
-Status: implemented in `internal/resume/rules` (not yet wired as the server's policy, see tasks T6/T7).
+Status: implemented in `internal/resume/rules`; the server's policy, with rules read from init.lua (tasks T6, T7).
 
 Sources, marked per requirement:
 
@@ -244,6 +244,99 @@ Source: rex-docs. A detected program is restarted under the rule's program word 
 `/opt/homebrew/bin/htop`), which the caller then looks up (RESUME-RULE-032); a rule naming an absolute
 path comes back as that path. The rest is the command line as typed, minus dropped flags and their values.
 
+### RESUME-RULE-060: Settings from init.lua
+Verification: conformance
+Source: rex-observed. The rules in force are the built-in rules changed by the file's `rex.set` calls
+under `resume.`, replayed in file order (`Apply`). The keys are `resume.defaults`,
+`resume.trust.NAME` (a whole rule, or `false`), `resume.trust.NAME.MEMBER` (one member) and
+`resume.trust.NAME.flags.FLAG` (one flag; the flag's name is everything after `flags.`). A table set at
+`resume.trust` sets each rule it holds, as if each were its own line. The name is everything between
+`resume.trust.` and the next dot. Rules in force are kept in name order (nemo-choice; the reference
+lists them that way). A file with no such setting gives exactly the built-in rules.
+
+### RESUME-RULE-061: Whole rules and parts
+Verification: unit
+Source: rex-docs, rex-observed. A rule's members are `command`, `flags`, `dir`, `except`, `detect`, `run`
+and `env`. A whole rule replaces whatever had that name, built-in parts included; a part replaces one
+member and keeps the rest. Later lines win, so a whole rule set after a part replaces that part too.
+`command` is a list: the first element a word or a list of words, each later one a word, a list of
+words, or a `rex.match` matcher (`uuid`, `id` and `name` with an optional `prefix`, `under` with a
+directory, `any`). `dir` and `except` take a word, a list of words, or `false` for none; an empty table
+counts as an empty list. `detect` is a boolean, `run` a list of words, `env` a table of variable names
+set to `"keep"` (nemo also takes a list of names). After the last line each rule is read and then
+checked as in RESUME-RULE-020.
+
+### RESUME-RULE-062: Flags in settings
+Verification: unit
+Source: rex-docs, rex-observed. In a flags table a flag is `"keep"`, `"drop"`, `"refuse"`, `false`
+(the same as `"refuse"`), a one-element list holding one of those words, or a table with the word first
+or as `action` and an optional `values` of `1`, `"optional"`, `"many"` or `"none"`.
+`resume.trust.NAME.flags.FLAG = false` takes the flag out of the rule; `"refuse"` keeps it listed as
+refused; `"keep"` or `"drop"` change only the action of a listed flag, which keeps its value count; a
+table sets action and values. `resume.trust.NAME.flags` replaces the whole table and forgets earlier
+single-flag changes.
+
+### RESUME-RULE-063: Turning the built-ins off
+Verification: conformance
+Source: rex-docs, rex-observed. `resume.defaults = false` (the last such line counts) leaves out every
+built-in rule that the file did not set in full; one the file set in full stays, whatever its name.
+Each partial change to a built-in left out this way gets a warning at its line.
+
+### RESUME-RULE-064: Rules not in force
+Verification: conformance
+Source: rex-observed. A rule is not in force for one of three reasons: `removed` (a built-in set to
+`false`), `defaults_off` (RESUME-RULE-063) or `mistake`. A mistake leaves out only its rule, with a
+warning at the line that caused it: the line that set the faulty flag or member, else the line that
+set the whole rule. A mistake in a change to a built-in leaves out the whole built-in. A rule the file
+made and then set to `false`, or a `false` for a name that names nothing, is not reported. Partial lines
+for a rule that has no command (a new name, or a built-in removed earlier) are a mistake with a hint.
+A rule name with a dot cannot be written: `resume.trust.my.tool = {...}` sets member `tool` of rule
+`my`, and that unknown member is reported as such. Unknown members, actions and values get the
+closest known word as a suggestion. Settings the engine cannot use at all (a `resume.defaults` that is
+not a boolean, a `resume.trust` that is not a table) are skipped with a warning; `rex.set` itself
+already refuses most of them (CFG-SET-002).
+
+### RESUME-RULE-065: The report in config check
+Verification: conformance
+Source: rex-observed; layout copied from the reference, flag counts differ where DEV-010 applies.
+`config check` prints `resume rules: N` (rules in force), then each rule as `  NAME (built in)` or
+`  NAME (SOURCE)` followed by, when they apply: `command:`, `dir:` (or `dir: any directory` when a part
+cleared it), `except:` (or `except: none`), `flags: K kept, D dropped` (a zero part left out, or
+`none may be given`), `env: keeps A, B`, `detect: resumes without a report` (with `, if started with no
+flags` when it keeps and drops none), `run:`. A member set by a partial line carries ` (SOURCE)`. Then
+come single-flag changes, indented further, as `FLAG removed|refused|kept|dropped[, takes 1 value|, takes
+an optional value|, takes any number of values] (SOURCE)`, in file order, except that for a built-in
+rule removed flags come first. Then `  not in force:` lists `NAME removed at SOURCE` and
+`NAME left out for a mistake, see the warning for SOURCE` in name order, and last one line
+`A, B and C off because resume.defaults is false at SOURCE`. When the file failed before its end, a
+note says the rules shown are not applied. The warnings follow the file's own diagnostics: defaults
+warnings, then each rule's in name order, then notes on replaced flag tables. The JSON form adds
+`removed_settings` `[{key, source}]`, `settings_incomplete`, `resume_rules`
+`[{name, built_in?, source ("default" for a built-in), rule, kept_env?, changes?:[{key, source, removed?}]}]`
+and `resume_rules_omitted` `[{name, reason, source}]`.
+
+### RESUME-RULE-066: Warnings that keep the rule
+Verification: unit
+Source: rex-observed. These warn but leave the rule in force: a program word that starts with `~` or is
+a relative path (it can never match); a `resume.trust.NAME.flags` line that replaces a built-in's flag
+table (with the counts before and after); and, in a detect rule with `run`, every command element that
+can match more than one argument (whatever it matched, `run` is the same).
+
+### RESUME-RULE-067: A rule as data
+Verification: unit
+Source: rex-observed. A rule is written back in the shape `rex.set` takes: `command` as a list with
+matchers as `{match, prefix?}` or `{match: "under", dir}`, `flags` as a table of action words or
+`{"1": action, values}`, `dir` as a word for one directory and a list for more, `except` and `run` as
+lists, `detect: true` when set, `env` as `{NAME: "keep"}`. Reading that shape back gives the same rule.
+
+### RESUME-RULE-068: Rules follow the server's config
+Verification: unit
+Source: rex-docs; mechanism nemo-choice. The server builds the rules from the settings of every config
+load that runs to its end, at start and at each `server.config_reload`, and swaps them in at once. A
+load that fails keeps the rules of the last one that worked. Until one has worked, nothing is trusted
+(RESUME-RULE-031). With no config file the built-in rules apply. The settings' warnings join the load's
+diagnostics, so `config reload` prints them.
+
 ## Open questions
 
 - **Q1:** Which reason the reference gives for a refused (as opposed to unlisted) flag. nemo uses
@@ -251,7 +344,9 @@ path comes back as that path. The rest is the command line as typed, minus dropp
 - **Q2:** Whether the reference checks identity, wrapping and directory in the same order as nemo
   (RESUME-RULE-007). The order only changes which reason is shown when several apply.
 - **Q3:** Whether many-valued flags may have zero values in the reference.
+- **Q5:** The exact order in which the reference lists warnings of different kinds for one line.
 - **Q4:** Windows rules (case-insensitive names, `PATHEXT`, drive letters) are not implemented.
 
 ## Changelog
 - 2026-12-17: first draft; built-in tables probed with `config check` on Rex 1.0.1.
+- 2026-12-17: settings from init.lua and the `config check` report (RESUME-RULE-060..068).

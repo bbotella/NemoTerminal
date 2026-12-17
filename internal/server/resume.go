@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/osc/resume"
 	"github.com/bbotella/NemoTerminal/internal/persist"
 )
@@ -47,6 +48,18 @@ type ResumePolicy interface {
 	// Recheck judges a saved command (in Reported) against the rules in
 	// force now, at restart (RESUME-SRV-006).
 	Recheck(ResumeInput) ResumeDecision
+}
+
+// ConfiguredResumePolicy is a ResumePolicy whose rules come from init.lua
+// (RESUME-RULE-068). The server calls ApplySettings after each load of the
+// config file that ran to its end, and never after one that failed, so the
+// policy keeps its last good rules. Until the first call the policy must
+// trust nothing (RESUME-RULE-031). ApplySettings returns the warnings the
+// settings caused; it must swap its rules atomically, as decisions are
+// asked for concurrently.
+type ConfiguredResumePolicy interface {
+	ResumePolicy
+	ApplySettings(settings []nlua.Setting) []nlua.Diagnostic
 }
 
 // trustNothing is the policy when none is configured.

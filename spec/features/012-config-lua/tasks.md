@@ -11,7 +11,7 @@
 - [x] T9 client.perform, client.set_script (CFG-CLIENT-001, CFG-SCRIPT-001)
 - [x] T10 CLI: config check/reload, keymap, actions (CFG-CLI-001..004)
 - [x] T11 conformance scenario `config-keymap`
-- [ ] T12 resume rule report in `config check` (with 010; closes DEV-006)
+- [x] T12 resume rule report in `config check` (with 010; closes DEV-011); conformance scenario `config-resume-rules`
 - [ ] T13 key matching for `client.key` (sequences, mode stack, function bindings) when an app or attach
   routes keys through the server
 - [x] T14 fuzz target for the key parser and config loading (constitution §7)

@@ -279,6 +279,46 @@ rex.action{ name = "bindx", title = "B", run = function() rex.bind("cmd+k", "x")
 	}
 }
 
+// covers: CFG-SET-001, CFG-SET-002
+func TestResumeSettingShapes(t *testing.T) {
+	c := load(t, `rex.set("resume.foo", 1)
+rex.set("resume.defaults", "x")
+rex.set("resume.trust.claude", nil)
+rex.set("resume.trust.j", "x")
+rex.set("resume.trust", 1)
+rex.set("resume.defaults", false)
+rex.set("resume.trust.codex", false)
+rex.set("resume.trust", { a = { command = { "a" } } })
+rex.set("resume.trust.x", { command = { "x", rex.match.uuid { prefix = "T-" }, rex.match.under("~/s") } })
+rex.set("resume.trust.claude.flags.--model", { "keep", values = 1 })
+rex.set("resume.trust", nil)
+`)
+	wantDiags(t, c.Diagnostics,
+		`warning init.lua:1: rex.set: this version of Rex does not know the setting "resume.foo", so this line has no effect`,
+		`error init.lua:2: rex.set: "resume.defaults" takes true or false, not string`,
+		`error init.lua:3: rex.set("resume.trust.claude"): the value is nil; use false to remove the item`,
+		`error init.lua:4: rex.set: "resume.trust.j" takes a rule table, or false to remove the rule, not string`,
+		`error init.lua:5: rex.set: "resume.trust" takes a table of rules, not number`,
+		`error init.lua:11: rex.set("resume.trust"): the value is nil; use false to remove the item`)
+	var keys []string
+	for _, s := range c.Settings {
+		keys = append(keys, s.Key+" "+s.Source)
+	}
+	want := []string{"resume.defaults init.lua:6", "resume.trust.codex init.lua:7", "resume.trust init.lua:8",
+		"resume.trust.x init.lua:9", "resume.trust.claude.flags.--model init.lua:10"}
+	if strings.Join(keys, "|") != strings.Join(want, "|") {
+		t.Errorf("settings %v", keys)
+	}
+	b, _ := json.Marshal(c.Settings[3].Value)
+	if string(b) != `{"command":["x",{"match":"uuid","prefix":"T-"},{"dir":"~/s","match":"under"}]}` {
+		t.Errorf("rule value %s", b)
+	}
+	b, _ = json.Marshal(c.Settings[4].Value)
+	if string(b) != `{"1":"keep","values":1}` {
+		t.Errorf("flag value %s", b)
+	}
+}
+
 // fakeCaller records calls and answers from a table.
 type fakeCaller struct {
 	calls   []string

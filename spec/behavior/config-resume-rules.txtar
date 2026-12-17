@@ -1,0 +1,41 @@
+# covers: RESUME-RULE-060, RESUME-RULE-061, RESUME-RULE-062, RESUME-RULE-063, RESUME-RULE-064, RESUME-RULE-065, CFG-CLI-001
+# config check reads the resume.* settings into the rule report. The file
+# turns the built-in rules off, so the report does not depend on their
+# flag tables (DEV-010). Then the server loads the same file.
+
+cli config check rules.lua
+golden check
+
+cp rules.lua init.lua
+cli config reload
+golden reload
+
+-- rules.lua --
+rex.set("resume.defaults", false)
+rex.set("resume.trust.codex", { command = { "codex", "resume", rex.match.uuid }, dir = { "~/code", "/srv/work" } })
+rex.set("resume.trust.nvim", { command = { "nvim", "-S", rex.match.under("~/.local/state/nvim/sessions") } })
+rex.set("resume.trust.ssh", {
+  command = { { "ssh", "/usr/bin/ssh" }, rex.match.name },
+  flags = { ["-A"] = "keep", ["-p"] = { "keep", values = 1 }, ["-v"] = "drop", ["-L"] = { action = "drop", values = "many" } },
+  detect = true,
+})
+rex.set("resume.trust.amp", {
+  command = { "amp", "threads", "continue", rex.match.uuid { prefix = "T-" } },
+  flags = {},
+  except = { "login", "logout" },
+  env = { AMP_HOME = "keep" },
+})
+rex.set("resume.trust.dev", { command = { "npm run dev" }, run = { "npm", "run", "dev" }, dir = "~/code", detect = true })
+rex.set("resume.trust.gone", { command = { "gone" } })
+rex.set("resume.trust.gone", false)
+rex.set("resume.trust.codex.except", { "exec" })
+rex.set("resume.trust.codex.flags", { ["-m"] = { "keep", values = 1 } })
+rex.set("resume.trust.w", { cmd = { "x" } })
+rex.set("resume.trust.ssh.dir", "~/code")
+rex.set("resume.trust.ssh.flags.-v", "keep")
+rex.set("resume.trust.ssh.flags.-p", "drop")
+rex.set("resume.trust.ssh.flags.-A", false)
+rex.set("resume.trust.ssh.flags.-4", { "keep", values = "optional" })
+rex.set("resume.trust.ssh.flags.--nothere", false)
+rex.set("resume.trust.amp.except", false)
+rex.set("resume.trust.pi", false)
