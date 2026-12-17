@@ -86,7 +86,7 @@ func TestDescribe(t *testing.T) {
 		{Rule{Command: []Matcher{OneOf("agent", "cursor-agent"), OneOf("--resume", "-r"), ID("")}}, "<one of agent, cursor-agent> <one of --resume, -r> <id>"},
 		{Rule{Command: []Matcher{Exact("tmux"), Exact("attach"), Exact("-t"), Name("")}}, "tmux attach -t <name>"},
 		{Rule{Command: []Matcher{Exact("ssh"), Any()}}, "ssh <any argument>"},
-		{Rule{Command: []Matcher{Exact("/usr/bin/nvim"), Exact("-S"), Under("~/.local/state/nvim")}}, "/usr/bin/nvim -S <path under ~/.local/state/nvim>"},
+		{Rule{Command: []Matcher{Exact("/usr/bin/nvim"), Exact("-S"), Under("~/.cache/nvim-sessions")}}, "/usr/bin/nvim -S <path under ~/.cache/nvim-sessions>"},
 		{Rule{Command: []Matcher{Exact("npm run dev")}}, `"npm run dev"`},
 		{Rule{Command: []Matcher{Exact("x"), Exact("")}}, `x ""`},
 	}

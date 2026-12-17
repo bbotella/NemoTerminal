@@ -243,7 +243,7 @@ func (r *runtime) unbind(L *lua.LState) int {
 	switch a := L.Get(1).(type) {
 	case *lua.LTable:
 		if mode, ok := a.RawGetString("mode").(lua.LString); ok && a.RawGetString("key") == lua.LNil {
-			// rex.unbind{ mode = NAME } removes a whole mode.
+			// rex.unbind{ mode = NAME }: drop the mode together with everything in it.
 			n := 0
 			kept := c.Bindings[:0]
 			for _, b := range c.Bindings {
@@ -453,7 +453,7 @@ func (r *runtime) action(L *lua.LState) int {
 		r.scriptOrDiag(fmt.Sprintf("rex.action: action name %q: a dotted name belongs to a client or a block type", a.Name))
 		return 0
 	case !validActionName(a.Name):
-		r.scriptOrDiag(fmt.Sprintf("rex.action: action name %q may contain only lowercase letters, digits and underscores", a.Name))
+		r.scriptOrDiag(fmt.Sprintf("rex.action: action name %q has a character outside a-z, 0-9 and \"_\"", a.Name))
 		return 0
 	case a.Title == "":
 		r.scriptOrDiag(`rex.action: field "title" is required`)
@@ -500,8 +500,9 @@ func (r *runtime) scriptOrDiag(msg string) {
 }
 
 // argsSchema turns an action's args declaration into JSON Schema
-// (CFG-ACTION-002): a table with a "type" key is a schema already; otherwise
-// each field names a type, with a trailing "?" for optional ones.
+// (CFG-ACTION-002). A declaration that has its own "type" key is passed
+// through untouched; any other table maps field names to type names, where a
+// "?" suffix marks the field optional.
 func argsSchema(v lua.LValue) (any, error) {
 	t, ok := v.(*lua.LTable)
 	if !ok {
@@ -682,8 +683,8 @@ func (r *runtime) clientCall(L *lua.LState, name string) int {
 	return pushResult(L, v, err)
 }
 
-// blockCall implements rex.block.call(creator, method, args): the block
-// method named creator.method on the current block.
+// blockCall backs rex.block.call. It invokes creator.method on the current
+// block, forwarding the optional args table.
 func (r *runtime) blockCall(L *lua.LState) int {
 	creator, method := L.CheckString(1), L.CheckString(2)
 	full := creator + "." + method

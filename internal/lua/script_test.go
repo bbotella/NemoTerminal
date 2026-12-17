@@ -62,7 +62,7 @@ func resultJSON(r ScriptResult) string {
 
 // covers: LUA-SCRIPT-001, LUA-SCRIPT-002, LUA-SEC-001
 func TestScriptBasics(t *testing.T) {
-	r := runScriptT(t, `print("hello", rex.args.n, type(rex.args.n), rex.session_id, rex.block_id)
+	r := runScriptT(t, `print("hello", rex.args.n, type(rex.args.n), rex.block_id, rex.session_id)
 assert(nemo == rex)
 assert(not pcall(io.popen, "ls"))
 assert(not pcall(os.execute, "ls"))
@@ -92,8 +92,8 @@ return { a = 1, t = { 1, 2, "x" } }`, ScriptOptions{Args: map[string]any{"n": js
 			t.Errorf("%s: code %d err %q, want %d %q", c.src, r.res.Code, got, c.code, c.err)
 		}
 	}
-	r = runScriptT(t, `return rex.session_id .. " " .. rex.block_id .. " " .. rex.client_id`, ScriptOptions{SessionID: "session:1", BlockID: "block:2", ClientID: "client:3"})
-	if resultJSON(r.res) != `"session:1 block:2 client:3"` {
+	r = runScriptT(t, `return rex.client_id .. " " .. rex.block_id .. " " .. rex.session_id`, ScriptOptions{SessionID: "session:1", BlockID: "block:2", ClientID: "client:3"})
+	if resultJSON(r.res) != `"client:3 block:2 session:1"` {
 		t.Errorf("ids: %s", resultJSON(r.res))
 	}
 }
@@ -158,24 +158,24 @@ local ev2 = rex.wait("session_view_changed", function(ev, ctx) return ev.revisio
 print("wait2", ev2.revision)
 local ev3, why = rex.wait("never", { x = 1 }, 0.05)
 print("wait3", ev3, why)
-`, ScriptOptions{SessionID: "s:1", SessionLabel: "work"},
+`, ScriptOptions{SessionID: "s:1", SessionLabel: "build"},
 		sessionEvent("s:other", "block_created", `{"block_id":"b:0"}`),
 		sessionEvent("s:1", "block_created", `{"block_id":"b:1"}`),
 		sessionEvent("s:1", "window_created", `{"window_id":"w:1","label":"W"}`),
 		sessionEvent("s:1", "session_view_changed", `{"revision":2}`),
 		sessionEvent("s:1", "session_view_changed", `{"revision":3}`),
-		blockEvent("s:1", "b:1", "child_exited", `{"exit_code":2,"error":"exit status 2"}`),
+		blockEvent("s:1", "b:1", "child_exited", `{"exit_code":3,"error":"exit status 3"}`),
 	)
 	want := `wait	{"block_id":"b:1","payload":{"block_id":"b:1"},"session_id":"s:1","source":"session","type":"block_created"}	{"session_id":"s:1"}
 wait2	3
 wait3	nil	timeout
 on	{"session_id":"s:1"}	{"label":"W","payload":{"label":"W","window_id":"w:1"},"session_id":"s:1","source":"session","type":"window_created","window_id":"w:1"}
-exit	{"block_id":"b:1","session_id":"s:1"}	{"block_id":"b:1","creator_name":"com.superlogical.terminal","error":"exit status 2","exit_code":2,"name":"child_exited","payload":{"error":"exit status 2","exit_code":2},"session_id":"s:1","source":"session","type":"block_event"}
+exit	{"block_id":"b:1","session_id":"s:1"}	{"block_id":"b:1","creator_name":"com.superlogical.terminal","error":"exit status 3","exit_code":3,"name":"child_exited","payload":{"error":"exit status 3","exit_code":3},"session_id":"s:1","source":"session","type":"block_event"}
 `
 	if r.stdout != want || r.res.Code != 0 || r.res.Err != nil {
 		t.Errorf("stdout:\n%s\nwant:\n%s\nres %+v", r.stdout, want, r.res)
 	}
-	if r.stderr != "listening: 2 handlers, session work; Ctrl-C to stop\n" {
+	if r.stderr != "listening: 2 handlers, session build; Ctrl-C to stop\n" {
 		t.Errorf("stderr = %q", r.stderr)
 	}
 }
@@ -186,7 +186,7 @@ func TestHandlerScopeAndErrors(t *testing.T) {
 	// subscribing with session.attach_all.
 	r := runScriptT(t, `rex.on("session_created", function(ctx, ev) print(ev.session.label, ev.source, next(ctx)) end)
 rex.on("bell", function() error("boom") end)
-rex.on("terminal.bell", function(ctx, ev) print("bell", ev.block_id) end)
+rex.on("terminal.bell", function(_, ev) print("bell", ev.block_id) end)
 rex.on("session_destroyed", function() rex.stop(7) end)`, ScriptOptions{},
 		`{"type":"session_created","payload":{"session":{"session_id":"s:2","label":"tmpx"}}}`,
 		blockEvent("s:2", "b:2", "bell", `{}`),

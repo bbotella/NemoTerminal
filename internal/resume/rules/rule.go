@@ -17,7 +17,7 @@ type Action int
 const (
 	// Keep: the flag (and its values) comes back in the restart command.
 	Keep Action = iota
-	// Drop: the flag is left out of the restart command.
+	// Drop: the restart command omits the flag.
 	Drop
 	// Refuse: a launch line with this flag is not trusted.
 	Refuse
@@ -43,7 +43,8 @@ const (
 	ValuesNone Values = iota
 	// ValuesOne: the next argument, whatever it looks like.
 	ValuesOne
-	// ValuesOptional: the next argument unless it starts with '-'.
+	// ValuesOptional: takes the following argument only when it does not
+	// begin with '-'.
 	ValuesOptional
 	// ValuesMany: every following argument up to one that starts with '-'
 	// (at least one).
@@ -74,8 +75,9 @@ type Flag struct {
 type Rule struct {
 	// Name identifies the rule; it may not contain '.'.
 	Name string
-	// Command is the start of the resume command (reporting path) or the
-	// whole command line pattern (detect path). Element 0 names the program:
+	// Command is the leading part of the command that resumes the program
+	// (reporting path) or the whole command line pattern (detect path).
+	// Element 0 names the program:
 	// an Exact or OneOf matcher whose words are bare names or absolute paths.
 	Command []Matcher
 	// Flags lists the flags the rule knows. nil means the rule has no flags
@@ -252,7 +254,7 @@ func (r Rule) Validate() error {
 		case KindUnder:
 			d := m.Dir
 			if !(d == "~" || strings.HasPrefix(d, "~/") || filepath.IsAbs(d)) {
-				return fmt.Errorf("command element %d: under: %q must be absolute or start with ~", n, d)
+				return fmt.Errorf("command element %d: under: %q is not absolute and does not begin with ~", n, d)
 			}
 		case KindAny:
 			if !r.Detect {
@@ -278,7 +280,7 @@ func (r Rule) Validate() error {
 	}
 	for _, d := range r.Dir {
 		if !(d == "~" || strings.HasPrefix(d, "~/") || filepath.IsAbs(d)) {
-			return fmt.Errorf("dir: %q must be absolute or start with ~", d)
+			return fmt.Errorf("dir: %q is not absolute and does not begin with ~", d)
 		}
 	}
 	if len(r.Except) > 0 && r.Flags == nil {

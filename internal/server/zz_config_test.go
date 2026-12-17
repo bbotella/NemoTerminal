@@ -186,7 +186,7 @@ func TestClientAction(t *testing.T) {
 		{map[string]any{"action": "pane.split"}, "not_found", `the server cannot perform "pane.split" because no block type is named "pane" (client actions are performed by the client)`},
 		{map[string]any{"action": "com.superlogical.terminal.process"}, "bad_request", `client action request: session_id is required for block action "com.superlogical.terminal.process"`},
 		{map[string]any{"action": "com.superlogical.terminal.nosuch", "session_id": sess.SessionID}, "not_found", `block type "com.superlogical.terminal" has no action or method named "nosuch"`},
-		{map[string]any{"action": "hello", "args": []int{1}}, "bad_request", "client action request: args must be a JSON object"},
+		{map[string]any{"action": "hello", "args": []int{1}}, "bad_request", "client action request: args is not a JSON object"},
 		{map[string]any{"action": "hello", "server": "zz"}, "bad_request", `client action request: server "zz" is not in servers`},
 	} {
 		pe := c.callErr("client.action", tc.payload)

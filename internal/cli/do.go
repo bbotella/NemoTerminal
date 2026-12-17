@@ -39,22 +39,22 @@ type doOpts struct {
 func newDoCmd(g *globals) *cobra.Command {
 	var o doOpts
 	c := &cobra.Command{
-		Use:   "do (ACTION | SCRIPT | -e CODE) [KEY=VALUE...]",
-		Short: "Perform an action or run a Lua script",
+		Use:   "do (SCRIPT | ACTION | -e CODE) [KEY=VALUE...]",
+		Short: "Invoke a named action, or execute Lua from a file or -e",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDo(cmd, g, &o, args)
 		},
 	}
 	f := c.Flags()
-	f.StringVar(&o.argsJSON, "args", "", "pass the arguments as a JSON object (@FILE, or - for stdin)")
+	f.StringVar(&o.argsJSON, "args", "", "action arguments given as one JSON object; @FILE reads a file and - reads stdin")
 	f.StringVarP(&o.session, "session", "s", "", "use session SESSION")
-	f.StringVarP(&o.block, "block", "b", "", "apply the action to BLOCK (default: the focused block)")
-	f.StringVar(&o.origin, "origin", "cli", "report the origin as ORIGIN: key, palette, api, or cli")
-	f.StringVarP(&o.eval, "eval", "e", "", "run CODE as a Lua script")
-	f.StringVarP(&o.action, "action", "a", "", "run the action NAME that the script defines")
-	f.BoolVar(&o.all, "all", false, "listen for events from every session")
-	f.DurationVar(&o.forDur, "for", 0, "stop listening for events after DURATION")
-	f.BoolVar(&o.failFast, "fail-fast", false, "exit at the first rex.on handler that fails")
+	f.StringVarP(&o.block, "block", "b", "", "target BLOCK instead of whichever block has focus")
+	f.StringVar(&o.origin, "origin", "cli", "origin to claim for the call (one of key, palette, api, cli)")
+	f.StringVarP(&o.eval, "eval", "e", "", "execute the Lua source CODE given inline")
+	f.StringVarP(&o.action, "action", "a", "", "after loading the script, invoke its rex.action called NAME")
+	f.BoolVar(&o.all, "all", false, "receive events of all sessions, not just the current one")
+	f.DurationVar(&o.forDur, "for", 0, "give up waiting for events once DURATION has passed")
+	f.BoolVar(&o.failFast, "fail-fast", false, "quit as soon as any rex.on handler raises an error")
 	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON")
 	return c
 }
@@ -146,7 +146,7 @@ func readArgsJSON(cmd *cobra.Command, s string) (map[string]any, error) {
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.UseNumber()
 	if err := dec.Decode(&m); err != nil || m == nil {
-		return nil, fmt.Errorf("--args must be a JSON object")
+		return nil, fmt.Errorf("--args is not a JSON object")
 	}
 	return m, nil
 }
@@ -382,7 +382,7 @@ func runAction(ctx context.Context, cmd *cobra.Command, g *globals, o *doOpts, c
 		if strings.Contains(name, ".") {
 			return clientAction(rctx, g, cc, name, kvs, argsObj)
 		}
-		return fmt.Errorf("no action named %q. Run \"nemo actions\" to list them.", name)
+		return fmt.Errorf("no action named %q (\"nemo actions\" shows the available ones)", name)
 	}
 	args := argsObj
 	if args == nil && len(kvs) > 0 {
@@ -495,7 +495,8 @@ func targetClient(ctx context.Context, g *globals, cc *nlua.ConnCaller) (string,
 	return out.Results[0].Target.ClientID, nil
 }
 
-// clientAction asks an app client to perform one of its own actions.
+// clientAction has a connected app client carry out an action that the
+// client itself defines.
 func clientAction(ctx context.Context, g *globals, cc *nlua.ConnCaller, name string, kvs []string, argsObj map[string]any) error {
 	clientID, err := targetClient(ctx, g, cc)
 	if err != nil {

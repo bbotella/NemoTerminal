@@ -21,8 +21,9 @@ const (
 	// ReasonExtraArgument: a detected command line has a plain argument the
 	// rule's command does not name.
 	ReasonExtraArgument = "extra_argument"
-	// ReasonFlagsDiffer: a report goes on past a rule without flags, or a
-	// saved command holds something the rule no longer keeps.
+	// ReasonFlagsDiffer: either a reported command has arguments beyond the
+	// end of a rule that lists no flags, or a saved command carries something
+	// the rule has stopped keeping.
 	ReasonFlagsDiffer = "flags_differ"
 	// ReasonProgramDiffers: the reporting process is not the program the
 	// command starts.
@@ -30,8 +31,9 @@ const (
 	// ReasonProgramNotFound: no absolute PATH entry holds the program
 	// (produced by Lookup).
 	ReasonProgramNotFound = "program_not_found"
-	// ReasonProgramInDir: every file PATH finds is inside the program's
-	// directory and none is the running program (produced by Lookup).
+	// ReasonProgramInDir: each file that PATH resolves lies in the program's
+	// own directory, and the process actually running is none of them
+	// (produced by Lookup).
 	ReasonProgramInDir = "program_in_dir"
 	// ReasonWrapped: the process runs under a parent that is not a shell.
 	ReasonWrapped = "wrapped"

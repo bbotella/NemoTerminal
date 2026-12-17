@@ -19,7 +19,7 @@ func TestDetect(t *testing.T) {
 	htop := Rule{Name: "htop", Command: []Matcher{Exact("htop")}, Detect: true}
 	nvim := Rule{Name: "nvim", Command: []Matcher{Exact("nvim"), Under("~/code")}, Detect: true}
 	dev := Rule{Name: "dev", Command: []Matcher{Exact("npm run dev")}, Run: []string{"npm", "run", "dev"}, Dir: []string{"~/code"}, Detect: true}
-	django := Rule{Name: "django", Command: []Matcher{Exact("Python"), Exact("manage.py"), Exact("runserver")}, Run: []string{"python3", "manage.py", "runserver"}, Detect: true}
+	django := Rule{Name: "django", Command: []Matcher{Exact("Python"), Exact("manage.py"), Exact("runserver")}, Detect: true, Run: []string{"python3", "manage.py", "runserver"}}
 	sleep := Rule{Name: "sleep", Command: []Matcher{Exact("sleep")}, Detect: true}
 	tool := Rule{Name: "tool", Command: []Matcher{Exact("tool"), Any()}, Flags: map[string]Flag{"-q": keep0}, Except: []string{"rm"}, Detect: true}
 	abs := Rule{Name: "abs", Command: []Matcher{Exact("/usr/bin/top")}, Detect: true}
@@ -78,7 +78,7 @@ func TestDetect(t *testing.T) {
 		{name: "bare program with a flag", rules: []Rule{htop}, in: Input{Launch: w("htop -d 10"), ProgramPath: "/opt/homebrew/bin/htop"},
 			named: true, rule: "htop", reason: ReasonFlagNotListed, command: w("htop")},
 		// covers: RESUME-RULE-054
-		{name: "comes back under the rule's name", rules: []Rule{htop}, in: Input{Launch: w("/opt/homebrew/bin/htop"), ProgramPath: "/opt/homebrew/bin/htop"},
+		{name: "reported under the rule's program word", rules: []Rule{htop}, in: Input{Launch: w("/opt/homebrew/bin/htop"), ProgramPath: "/opt/homebrew/bin/htop"},
 			named: true, trusted: true, rule: "htop", command: w("htop")},
 		// covers: RESUME-RULE-054
 		{name: "path rule keeps its path", rules: []Rule{abs}, in: Input{Launch: w("top"), ProgramPath: "/usr/bin/top"},

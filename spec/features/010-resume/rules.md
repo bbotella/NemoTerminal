@@ -59,7 +59,7 @@ reason is `dir_not_allowed`.
 
 ### RESUME-RULE-006: Which process is the program
 Verification: unit
-Source: rex-docs; details nemo-choice. A report's first word is a bare name or an absolute path.
+Source: rex-docs; details nemo-choice. The first word of a report is either an absolute path or a bare name.
 - A rule naming the exact reported path is tried before rules naming its file name.
 - A bare report matches rules naming that word; it also matches a rule naming an absolute path with that
   file name, and the restart then runs the rule's path.
@@ -89,9 +89,10 @@ unreadable one does not matter. The restart runs the report.
 ### RESUME-RULE-011: Flag values
 Verification: unit
 Source: rex-docs, value counts rex-observed. A flag takes no value, exactly one (the next argument, even
-one starting with `-`), an optional one (the next argument unless it starts with `-`), or many (the
-following arguments up to one starting with `-`; nemo requires at least one, nemo-choice). A long flag
-may carry its value attached, `--name=value`; that counts as its one value (for many, more may follow).
+one starting with `-`), an optional one (taken from the next argument only if that does not begin
+with `-`), or many (the following arguments up to one starting with `-`; nemo requires at least one,
+nemo-choice). A long flag may carry its value attached, `--name=value`; that counts as its one value
+(for many, more may follow).
 An attached value on a no-value flag, or a missing value, gives `flag_value`. Short flags never take an
 attached value: `-p2200` is looked up as a flag named `-p2200`.
 
@@ -107,8 +108,8 @@ unreadable command line gives `launch_unreadable`.
 
 ### RESUME-RULE-013: Skipping the rule's own command
 Verification: unit
-Source: rex-docs. If the process's command line starts with the rule's command elements (a program that
-was itself resumed), those words are skipped before flags are read. Otherwise they are read as flags, so a
+Source: rex-docs. When the rule's command elements open the process's command line (a program that was
+itself resumed), flag reading begins after those words. Otherwise they are read as flags, so a
 bare `--resume` (a session picker) is a dropped flag for the claude rule.
 
 ### RESUME-RULE-014: Except words
@@ -133,7 +134,7 @@ or dotted name, an empty command, a program element that is not a word or list o
 or `dir` entry that is neither absolute nor starting with `~`, an any matcher outside a detect rule,
 except without flags, an except word that is empty, starts with `-` or holds a space, a flag name that
 does not start with `-` or holds `=` or a space, `run` without detect, and an empty `run`. A program
-element such as `~/bin/x` or `./x` is accepted, as the reference keeps it, but never matches.
+element like `./tool` or `~/bin/tool` is accepted, as the reference keeps it, but never matches.
 
 ### RESUME-RULE-021: Describing rules
 Verification: unit
@@ -178,13 +179,13 @@ Source: rex-observed. nemo ships these rules, all reporting rules for any direct
 
 | Rule | Command | Flags | Except |
 |---|---|---|---|
-| claude | `claude --resume <uuid>` | 44 kept, 12 dropped | mcp, ultrareview, attach, agents |
-| codex | `codex resume <uuid>` | none | |
+| claude | `claude --resume <uuid>` | kept 44, dropped 12 | mcp, ultrareview, attach, agents |
+| codex | `codex resume <uuid>` | no flags | |
 | copilot | `copilot --resume <uuid>` | approximate, see 041 | init, workflow |
 | crush | `crush --session <uuid>` | approximate | run, server |
 | gemini | `gemini --resume <uuid>` | approximate | |
-| opencode | `opencode --session <id>` | none | |
-| pi | `pi --session <uuid>` | none | |
+| opencode | `opencode --session <id>` | no flags | |
+| pi | `pi --session <uuid>` | no flags | |
 | vibe | `vibe --resume <uuid>` | approximate | |
 
 The claude table was reconstructed from `claude --help` (Claude Code 2.1.345) and matches the reference
@@ -221,15 +222,15 @@ name the program, the first that trusts it wins; if none does, the first one's r
 
 ### RESUME-RULE-051: Flags on a detected command line
 Verification: unit
-Source: rex-docs. Only flags the rule lists may appear, before, between or after the words, with the
-value rules of RESUME-RULE-011. A detect rule without a flags table allows no flag at all
+Source: rex-docs. No flag may appear unless the rule lists it, whether before, between or after the
+words, and values follow RESUME-RULE-011. A detect rule without a flags table allows no flag at all
 (`flag_not_listed`); an unlisted or refused flag gives the same. Except words apply as on the reporting
 path.
 
 ### RESUME-RULE-052: Detected records that are refused
 Verification: unit
-Source: rex-docs. When a rule names the program but refuses it, the decision's command holds only the
-program word. Wrapped processes, directories outside `dir` and an unreadable command line are refused
+Source: rex-docs. If the program is named by a rule that then refuses it, the decision's command is
+just the program word. Wrapped processes, directories outside `dir` and an unreadable command line are refused
 with their reasons. The built-in rules contain no detect rule.
 
 ### RESUME-RULE-053: Fixed run commands
@@ -239,7 +240,7 @@ restarts exactly that command, with nothing from the command line, not even kept
 
 ### RESUME-RULE-054: Restarted name of a detected program
 Verification: unit
-Source: rex-docs. A detected program comes back under the rule's program word (`htop`, not
+Source: rex-docs. A detected program is restarted under the rule's program word (`htop`, not
 `/opt/homebrew/bin/htop`), which the caller then looks up (RESUME-RULE-032); a rule naming an absolute
 path comes back as that path. The rest is the command line as typed, minus dropped flags and their values.
 

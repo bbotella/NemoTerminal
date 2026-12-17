@@ -38,7 +38,7 @@ type Matcher struct {
 	// KindOneOf.
 	Words []string
 	// Prefix is an exact, case-sensitive prefix for KindUUID, KindID and
-	// KindName. The rest of the argument must match the kind.
+	// KindName; whatever follows it is checked against the kind.
 	Prefix string
 	// Dir is the directory of KindUnder: absolute or starting with "~".
 	Dir string
@@ -143,8 +143,8 @@ func isID(s string) bool {
 	return true
 }
 
-// isName reports whether s is a name such as "my-proj", "1234.tty.host" or
-// "deploy/web": 1-255 ASCII letters, digits and the punctuation . _ - / : @ +,
+// isName reports whether s is a name (for example "api-dev", "77.pts.box"
+// or "infra/db"): 1-255 ASCII letters, digits and the punctuation . _ - / : @ +,
 // not starting with '-' or '/', and with no "." or ".." path component.
 func isName(s string) bool {
 	if len(s) == 0 || len(s) > 255 || s[0] == '-' || s[0] == '/' {

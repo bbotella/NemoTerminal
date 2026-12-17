@@ -21,7 +21,7 @@ type Input struct {
 	ProgramPath string
 	// Cwd is the record's directory (reported cwd, or the process's cwd).
 	Cwd string
-	// Home is the home directory of the server's user, for "~".
+	// Home is what "~" expands to: the server user's home.
 	Home string
 	// Wrapped is true when the process's parent is neither a shell nor the
 	// program itself (a sandbox, sudo); the caller computes it.
@@ -50,7 +50,7 @@ type Decision struct {
 }
 
 // launchers are interpreters that run a program given as a script path,
-// as an npm-installed command does ("node /opt/homebrew/bin/claude").
+// which is how npm-installed commands start, e.g. "node /usr/local/bin/claude".
 var launchers = map[string]bool{"node": true, "nodejs": true, "bun": true}
 
 // view is one way of reading the process: directly, or as the script that

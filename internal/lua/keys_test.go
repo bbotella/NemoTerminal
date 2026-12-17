@@ -51,8 +51,8 @@ func TestParseKey(t *testing.T) {
 		{"cmd+", `invalid key binding "cmd+"`},
 		{"", `key sequence "" has an empty key`},
 		{"a>", `key sequence "a>" has an empty key`},
-		{"Resize/x", `mode name "Resize" may contain only lowercase letters, digits, underscores and hyphens`},
-		{"re size/x", `mode name "re size" may contain only lowercase letters, digits, underscores and hyphens`},
+		{"Resize/x", `mode name "Resize" has a character outside a-z, 0-9, "_" and "-"`},
+		{"re size/x", `mode name "re size" has a character outside a-z, 0-9, "_" and "-"`},
 		{"foo", `unknown key "foo"`},
 	}
 	for _, c := range bad {

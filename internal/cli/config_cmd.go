@@ -45,7 +45,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
 		Use:   "check [PATH]",
-		Short: "Load the config file and report what it found",
+		Short: "Parse a config file locally and summarise what it defines",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p := defaultConfigPath()
@@ -100,7 +100,7 @@ func newConfigReloadCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
 		Use:   "reload",
-		Short: "Make the server read the config file again",
+		Short: "Have the running server reload init.lua",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
@@ -199,7 +199,7 @@ func newKeymapCmd(g *globals) *cobra.Command {
 			})
 		},
 	}
-	c.Flags().StringVar(&request, "request", "", `send the client.keymap request in FILE ("-" reads stdin)`)
+	c.Flags().StringVar(&request, "request", "", `take the client.keymap request body from FILE, or stdin when FILE is "-"`)
 	c.Flags().BoolVar(&asJSON, "json", false, "output the response as JSON")
 	return c
 }
@@ -239,12 +239,13 @@ func printKeymap(w io.Writer, km *keymapReplyFull) {
 	printDiagnostics(w, km.Diagnostics)
 }
 
-// newActionsCmd lists the actions the server offers (CFG-CLI-004).
+// newActionsCmd prints the action catalogue of the server, or of a client
+// when one is targeted (CFG-CLI-004).
 func newActionsCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
 		Use:   "actions",
-		Short: "List the actions a client or the server offers",
+		Short: "Show which actions the server (or a chosen client) can perform",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if g.client != "" || env("CLIENT") != "" {

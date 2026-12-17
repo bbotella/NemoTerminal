@@ -96,9 +96,9 @@ func TestEvaluateClaude(t *testing.T) {
 		{name: "plain launch", in: claudeIn("claude"), trusted: true, rule: "claude", command: rep},
 		// covers: RESUME-RULE-012
 		{name: "kept flags in typed order, prompt and -c gone",
-			in:      claudeIn("claude --dangerously-skip-permissions --model opus -c fix-the-tests"),
+			in:      claudeIn("claude --dangerously-skip-permissions --model sonnet -c fix-the-build"),
 			trusted: true, rule: "claude",
-			command:  []string{"claude", "--resume", u1, "--dangerously-skip-permissions", "--model", "opus"},
+			command:  []string{"claude", "--resume", u1, "--dangerously-skip-permissions", "--model", "sonnet"},
 			reported: rep},
 		// covers: RESUME-RULE-012
 		{name: "order follows the launch line",
@@ -211,7 +211,7 @@ func TestEvaluateIdentity(t *testing.T) {
 	runEval(t, []evalCase{
 		// covers: RESUME-RULE-006
 		{name: "bare name, process by path", in: Input{Reported: codex, Launch: w("codex"), ProgramPath: "/opt/homebrew/bin/codex"},
-			trusted: true, rule: "codex", command: codex},
+			rule: "codex", trusted: true, command: codex},
 		// covers: RESUME-RULE-006
 		{name: "process with an odd executable name but argv0 claude",
 			in:      Input{Reported: []string{"claude", "--resume", u1}, Launch: w("claude"), ProgramPath: home + "/.local/share/claude/versions/2.1.332"},

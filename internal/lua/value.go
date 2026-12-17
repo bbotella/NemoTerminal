@@ -13,10 +13,10 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// Values cross between Lua and JSON as described by LUA-JSON-001: a table
-// whose keys are exactly 1..n (n ≥ 1) is an array, any other table
-// (including an empty one) is an object; JSON null becomes nil and nulls
-// inside arrays are dropped.
+// Lua/JSON conversion follows LUA-JSON-001. Only a table keyed 1..n with
+// n ≥ 1 and no other keys turns into an array; every other table, the
+// empty table too, turns into an object. JSON null maps to nil, and null
+// array elements are discarded.
 
 // ToGo converts a Lua value to a JSON-ready Go value.
 func ToGo(v lua.LValue) (any, error) {
@@ -148,7 +148,8 @@ func ToLua(L *lua.LState, v any) lua.LValue {
 	return JSONToLua(L, b)
 }
 
-// JSONToLua decodes JSON text into a Lua value (nil on bad input).
+// JSONToLua parses JSON and returns the matching Lua value, or nil when
+// the input does not parse.
 func JSONToLua(L *lua.LState, b []byte) lua.LValue {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return lua.LNil

@@ -272,7 +272,7 @@ func matchTable(L *lua.LState) *lua.LTable {
 			mt.RawSetString("__call", L.NewFunction(func(L *lua.LState) int {
 				opts, ok := L.Get(2).(*lua.LTable)
 				if L.GetTop() >= 2 && !ok {
-					L.RaiseError("rex.match.%s takes one table of options, such as { prefix = \"T-\" }", name)
+					L.RaiseError("rex.match.%s: the only argument allowed is an options table, e.g. { prefix = \"T-\" }", name)
 				}
 				out := L.NewTable()
 				out.RawSetString("match", lua.LString(name))

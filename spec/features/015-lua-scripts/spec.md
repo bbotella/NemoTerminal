@@ -12,13 +12,13 @@ asked; **scripts** run inside the `nemo do` process, as a client of the server o
 Verification: unit, conformance
 `client.action {action, args?, session_id?, block_id?, origin?, server?, servers?}` runs the config
 action named `action` as `run(ctx, args)`. `args` is always a table (empty when absent); a non-object
-`args` fails with `bad_request` `client action request: args must be a JSON object`. `ctx` holds
-`session_id` and `block_id` (the session's focused block when only the session is given), `client_id`
-(the calling connection), `origin` (`"api"` for every API request) and `server`, each left out when
-unknown. The reply is `{"result":R,"client_actions":[…]}`; `result` is left out when `run` returns
-nothing, `nil` or `true`. An error raised by `run` fails the request with `internal`/500 and the error's
-message: `error(msg, 0)` gives `msg`, other errors `FILE:LINE: msg` with FILE relative to the config
-directory.
+`args` fails with `bad_request` `client action request: args is not a JSON object`. The server fills
+`ctx` with `session_id`, `block_id` (falling back to the focused block when only a session is named),
+`client_id` (the calling connection), `origin` (always `"api"` for API requests) and `server`; any of
+these it cannot determine is omitted. The reply is `{"result":R,"client_actions":[…]}`; `result` is left
+out when `run` returns nothing, `nil` or `true`. An error raised by `run` fails the request with
+`internal`/500 and the error's message: `error(msg, 0)` gives `msg`, other errors `FILE:LINE: msg` with
+FILE relative to the config directory.
 
 ### LUA-ACTION-002: Other action names
 Verification: unit
@@ -70,12 +70,12 @@ argument without `=` exits 2 with `argument "A" must be written KEY=VALUE`. The 
 one the CLI exits 1 with `NAME ran, but its client action was not delivered: no client is targeted. Use
 -C.` A dotted name the server does not offer is a client action: without an app client it exits 3 with
 `client target default not found: no app client is connected`. Any other unknown name exits 1 with
-`no action named "NAME". Run "nemo actions" to list them.`
+`no action named "NAME" ("nemo actions" shows the available ones)`
 
 ### LUA-DO-003: --action
 Verification: unit
-`nemo do FILE --action NAME [KEY=VALUE…]` runs FILE as a script, then runs the action NAME that the
-script defined with `rex.action`, without touching the server's config.
+`nemo do FILE --action NAME [KEY=VALUE…]` loads FILE as a script and afterwards invokes
+the `rex.action` it registered under NAME. The server's config plays no part.
 
 ## Scripts
 
@@ -93,16 +93,17 @@ effect in a script, except `rex.action`, which defines script-local actions.
 Verification: unit, conformance
 A value returned by the top level is printed as compact JSON (LUA-JSON-001), indented with `--json`;
 nothing is printed for `nil`. An uncaught error prints `Error: MESSAGE` and exits 1 (a syntax error reads
-`CHUNK at LINE:   syntax error` or `CHUNK at EOF:   syntax error`). `rex.stop([code])` ends the script at
-once, even inside `pcall`, with that exit status (0 by default) and prints nothing.
+`CHUNK at LINE:   syntax error` or `CHUNK at EOF:   syntax error`). `rex.stop([code])` terminates the
+script immediately, even from inside `pcall`, prints nothing, and exits with `code` (default 0).
 
 ### LUA-CALL-001: Calling the server
 Verification: unit
-`rex.call(method[, args])` calls any method by name and fills nothing; without `args` the request has no
-payload. `rex.session.NAME(args)` calls `session.NAME` with `session_id` filled from the script (or, in a
-handler, the event's session) unless given. `rex.client.NAME(args)` fills `client_id`.
-`rex.block.call(creator, method, args?)` calls the method `CREATOR.METHOD` with `{args, session_id?,
-block_id?}`. Every call returns the decoded result, or `nil` and an error message; calls never raise.
+`rex.call(method[, args])` sends an arbitrary method by name and adds no fields of its own; a call
+without `args` sends no payload. `rex.session.NAME(args)` calls `session.NAME` with `session_id` filled from
+the script (or, in a handler, the event's session) unless given. `rex.client.NAME(args)` fills `client_id`.
+`rex.block.call(creator, method, args?)` targets the method `CREATOR.METHOD`, sending `{args, session_id?,
+block_id?}`. None of these functions raise: on success they give back the decoded result, on failure
+`nil` plus a message.
 
 ### LUA-CALL-002: Error messages
 Verification: unit
@@ -117,11 +118,11 @@ Verification: unit
 
 ### LUA-JSON-001: Lua and JSON
 Verification: unit
-A table whose keys are exactly 1..n (n ≥ 1) becomes an array; any other table, including an empty one,
-becomes an object with string keys (number keys written as numbers, `{[2]="x"}` → `{"2":"x"}`) in sorted
-order. Integral numbers are written without a fraction. Functions, userdata and cycles cannot be
-encoded. JSON `null` becomes `nil`, and nulls inside arrays are dropped. `rex.json.encode(v[, {indent =
-true}])` and `rex.json.decode(s)` expose the same conversion.
+Only a table keyed exactly 1..n (n ≥ 1) turns into an array. Every other table, the empty one too, turns
+into an object whose keys are strings (number keys written as numbers, `{[2]="x"}` → `{"2":"x"}`) in
+sorted order. Integral numbers are written without a fraction. Functions, userdata and cycles cannot be
+encoded. JSON `null` becomes `nil`, and nulls inside arrays are dropped.
+`rex.json.encode(v[, {indent = true}])` and `rex.json.decode(s)` expose the same conversion.
 
 ## Events, waiting and timers
 
@@ -153,8 +154,8 @@ method, attaches to each listed session (nemo-choice fallback).
 ### LUA-WAIT-001: rex.wait
 Verification: unit
 `rex.wait(name[, filter][, timeout])` blocks until an event with that name arrives and returns `ev, ctx`,
-or `nil, "timeout"` after `timeout` seconds (no timeout: forever). `filter` is a table of fields that must
-equal the event's, or a function `filter(ev, ctx)`. Events that arrive meanwhile are kept for the
+or `nil, "timeout"` after `timeout` seconds (no timeout: forever). `filter` is either a table whose fields
+the event must equal, or a function `filter(ev, ctx)`. Events that arrive meanwhile are kept for the
 handlers. `rex.sleep(seconds)` blocks the same way without consuming events.
 
 ### LUA-TIMER-001: Timers
@@ -169,19 +170,20 @@ script with status 1, uncatchably. A timer error is reported like a handler erro
 
 ### LUA-EXEC-001: rex.exec
 Verification: unit
-`rex.exec(argv[, opts])` runs a program directly (no shell, `PATH` lookup), waits, and returns
-`{code, signal?, stdout, stderr, timed_out?, ok}`: `code` is -1 when a signal ended it, `ok` is true for
-code 0 without a timeout. Options: `cwd`, `env` (`false` removes a variable), `clear_env`, `stdin`
-(text), `timeout` (seconds; then SIGTERM, and SIGKILL 2 s later), `stdout`/`stderr` (`false` discards).
-When the program cannot start it returns `nil, "ARGV0: REASON"`. A non-zero exit is not an error.
+`rex.exec(argv[, opts])` launches a program itself (no shell; `PATH` is searched), waits for it, and
+gives back `{code, signal?, stdout, stderr, timed_out?, ok}`: `code` is -1 when a signal ended it, `ok`
+is true for code 0 without a timeout. Options: `cwd`, `env` (`false` removes a variable), `clear_env`,
+`stdin` (text), `timeout` (seconds; then SIGTERM, and SIGKILL 2 s later), `stdout`/`stderr` (`false`
+discards). When the program cannot start it returns `nil, "ARGV0: REASON"`. A non-zero exit is not an
+error.
 
 ### LUA-EXEC-002: rex.exec.start
 Verification: unit
-`rex.exec.start(argv[, opts])` starts a program and returns a handle `{pid}` with `h:wait([seconds])`
-(result, or `nil, "timeout"`), `h:write(data)` (needs `stdin = true`), `h:close_stdin()`,
-`h:kill([signal])` and `h:running()`. `stdout`/`stderr` may be functions that receive output chunks on
-the script's thread. Unless `detach = true`, the program is stopped when the part of the script that
-started it (top level, handler, timer or action) returns.
+`rex.exec.start(argv[, opts])` launches a program without waiting and hands back `{pid}` with
+`h:wait([seconds])` (result, or `nil, "timeout"`), `h:write(data)` (needs `stdin = true`),
+`h:close_stdin()`, `h:kill([signal])` and `h:running()`. `stdout`/`stderr` may be functions that receive
+output chunks on the script's thread. Without `detach = true`, the program is stopped as soon as
+whichever piece of the script launched it (top level, handler, timer or action) has returned.
 
 ### LUA-EXEC-003: rex.exec.session
 Verification: unit

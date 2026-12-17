@@ -287,7 +287,7 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 		dec := json.NewDecoder(strings.NewReader(a))
 		dec.UseNumber()
 		if dec.Decode(&args) != nil || !strings.HasPrefix(a, "{") {
-			return nil, proto.Errorf("bad_request", "client action request: args must be a JSON object")
+			return nil, proto.Errorf("bad_request", "client action request: args is not a JSON object")
 		}
 	}
 	if req.Server != "" {
@@ -303,8 +303,8 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 	}
 	good, _, _ := s.configState().snapshot()
 	if good.Action(req.Action) != nil {
-		// LUA-ACTION-001: ctx.origin is "api" for every API request, and the
-		// block defaults to the session's focused block.
+		// LUA-ACTION-001: API requests always carry ctx.origin "api"; with no
+		// block given, whichever block has focus in the session is used.
 		actx := nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID, ClientID: c.id, Origin: "api", Server: req.Server}
 		if actx.SessionID != "" && actx.BlockID == "" {
 			b, perr := s.focusedBlock(c, actx.SessionID)
@@ -381,8 +381,8 @@ func knownCreators() map[string]bool {
 
 // ---- client.perform ------------------------------------------------------------
 
-// mClientPerform asks a client to perform one of its actions. nemo has no
-// app clients yet, so no client can (CFG-CLIENT-001).
+// mClientPerform forwards an action request to a client. Since nemo has
+// no app clients yet, every such request fails (CFG-CLIENT-001).
 func (s *Server) mClientPerform(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		ClientID string `json:"client_id"`

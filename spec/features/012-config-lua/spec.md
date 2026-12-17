@@ -28,8 +28,8 @@ same table is also reachable as `nemo` (nemo-extension). `print` writes to the s
 
 ### CFG-LOAD-002: Errors and diagnostics
 Verification: unit
-A bad call to a `rex` function is skipped and recorded as a diagnostic; the rest of the file still
-runs. A Lua error (a syntax error, or an error the file raises) stops the load; it is recorded as an
+When a call into `rex` is malformed, only that call is dropped, a diagnostic notes it, and loading
+carries on. A Lua error (a syntax error, or an error the file raises) stops the load; it is recorded as an
 error diagnostic and the load counts as failed. A diagnostic has a `severity` (`error` or `warning`),
 a `message`, and usually a `source` `FILE:LINE`, where FILE is relative to the config directory
 (`keys.lua:2` for a required file). Some also carry `mode`, `action` or `key`. In text output each one is
@@ -37,17 +37,17 @@ written `SEVERITY SOURCE: MESSAGE`, or `SEVERITY: MESSAGE` without a source.
 
 ### CFG-LOAD-003: What works while the file loads
 Verification: unit
-While the file loads there is no client in scope. API calls (`rex.call`, `rex.session.*`,
-`rex.block.call`, `rex.client.*`) return `nil` and the message `the configuration file cannot call
+While the file loads there is no client in scope. API calls (`rex.session.*`, `rex.client.*`,
+`rex.call`, `rex.block.call`) return `nil` and the message `the configuration file cannot call
 METHOD here: there is no client in scope`, and record a warning `FN: MESSAGE`. `rex.on` handlers are
 counted and reported with one warning at the end; they never run. `rex.invoke` warns and returns
-`nil, err`. `rex.log` does nothing. The script-only names (`rex.sleep`, `rex.wait`, `rex.stop`,
-`rex.after`, `rex.every`, `rex.args`, `rex.session_id`, `rex.block_id`, `rex.client_id`) are `nil`.
+`nil, err`. `rex.log` does nothing. The script-only names (`rex.wait`, `rex.sleep`, `rex.stop`,
+`rex.after`, `rex.every`, `rex.args`, `rex.client_id`, `rex.block_id`, `rex.session_id`) are `nil`.
 `rex.exec`, `rex.layout.*`, `rex.json.*` and `rex.match.*` work as in scripts.
 
 ### CFG-LOAD-004: After the file loads
 Verification: unit
-The definition functions (`rex.bind`, `rex.unbind`, `rex.mode`, `rex.bindings`, `rex.modes`, `rex.action`,
+The definition functions (`rex.bind`, `rex.unbind`, `rex.bindings`, `rex.mode`, `rex.modes`, `rex.action`,
 `rex.host`, `rex.set`) raise an error when called later, from an action. `rex.set` raises
 `rex.set: settings can only be set while the file loads`.
 
@@ -79,30 +79,32 @@ keymap reports a warning for it naming both bindings: `"KEY" (SOURCE) cannot fir
 ### KEY-MODE-001: Modes
 Verification: unit
 `mode/KEY` binds KEY in a mode. Mode names contain only lowercase letters, digits, `_` and `-`
-(`mode name "X" may contain only lowercase letters, digits, underscores and hyphens`). A mode exists once
-anything is bound, unbound or declared in it. `rex.mode(name, { exclusive = BOOL })` declares a mode and
-sets its only option. A binding in a mode must name an action: binding a function there is an error.
+(`mode name "X" has a character outside a-z, 0-9, "_" and "-"`). A mode exists once
+anything is bound, unbound or declared in it. `rex.mode(name, { exclusive = BOOL })` creates the mode if
+needed; `exclusive` is the one option it has. Inside a mode only action names can be bound, so binding a
+function there is an error.
 
 ### KEY-BIND-001: rex.bind
 Verification: unit
-`rex.bind(key, action[, args])` adds a binding; `action` is an action name or a Lua function, `args` an
+`rex.bind(key, action[, args])` adds a binding; `action` names an action or is a Lua function, `args` an
 optional table. Errors: `rex.bind: expected a string, got TYPE` (key), `rex.bind: expected an action
 name or function, got TYPE`, `action name is required` (empty name), `rex.bind: expected a table, got
 TYPE` (args). Binding a key again stacks the new binding on top; the newest wins.
 
 ### KEY-BIND-002: Function bindings
 Verification: unit
-A key bound to a Lua function is served to clients as the action `client.key.forward`, which sends the
-key back to the server (`client.key`). Function bindings are never listed as actions.
+Clients see a key whose binding is a Lua function as the action `client.key.forward`; performing it
+hands the key back to the server (`client.key`). Function bindings are never listed as actions.
 
 ### KEY-UNBIND-001: rex.unbind
 Verification: unit
 `rex.unbind(key)` removes every binding of KEY made so far by the file and records a removal that also
 hides the client's own default bindings for KEY. `rex.unbind(key, action)` removes only bindings of
 KEY to ACTION. `rex.unbind(binding)`, with a table from `rex.bindings`, removes exactly that binding.
-`rex.unbind("mode/key")` also blocks KEY in the mode. `rex.unbind{ mode = NAME }` removes the mode: its
-bindings, blocked keys and options. Unbinding a key never touches sequences that start with it, and a
-global unbind never touches modes. The result is the number of the file's bindings removed.
+Given `"mode/key"`, `rex.unbind` additionally blocks KEY inside that mode. The table form
+`rex.unbind{ mode = NAME }` deletes the mode outright, together with every binding, blocked key and
+option it had. Unbinding a key never touches sequences that start with it, and a global unbind never
+touches modes. The result is the number of the file's bindings removed.
 
 ### KEY-INTRO-001: rex.bindings and rex.modes
 Verification: unit
@@ -116,17 +118,18 @@ or fn, args, source}` (`source` is the absolute `FILE:LINE`); `filter` may hold 
 Verification: unit
 `rex.action{ name, title, run, description?, category?, keywords?, args?, repeats? }` defines a custom
 action. `name` holds only lowercase letters, digits and `_`; a dotted name is refused
-(`rex.action: action name "N": a dotted name belongs to a client or a block type`). `name`, `title` and
-`run` are required (`rex.action: field "F" is required`). `category` defaults to `Actions`. Defining a
-name again replaces the earlier action with a warning `action "N" is already defined at SOURCE, so this
-definition replaces it`.
+(`rex.action: action name "N": a dotted name belongs to a client or a block type`). Leaving out
+`name`, `title` or `run` is an error (`rex.action: field "F" is required`). `category` defaults to
+`Actions`. Defining a name again replaces the earlier action with a warning `action "N" is already
+defined at SOURCE, so this definition replaces it`.
 
 ### CFG-ACTION-002: Argument declarations
 Verification: unit
-`args` is either a JSON Schema (a table with a `type` key, used as is) or a table mapping each argument to
-a type: `string`, `number`, `integer`, `boolean`, `object`, `array` or `any`, with a trailing `?` for
-optional ones. The short form becomes `{"type":"object","properties":{…},"required":[…sorted],
-"additionalProperties":false}`. Without `args` an action takes any arguments.
+`args` is either a JSON Schema (recognised by its `type` key and taken unchanged) or a table mapping each
+argument to a type: `string`, `number`, `integer`, `boolean`, `object`, `array` or `any`, with a trailing
+`?` for optional ones. The short form becomes
+`{"type":"object","properties":{…},"required":[…sorted], "additionalProperties":false}`. Without `args`
+an action takes any arguments.
 
 ### CFG-SET-001: rex.set
 Verification: unit
@@ -176,7 +179,7 @@ schema (`arguments for "A": PROBLEM`).
 
 ### CFG-CLIENT-001: Client methods without an app
 Verification: unit
-`client.perform` fails with `not_found` (`client ID not found`) for every well-formed client ID, since
+Every well-formed client ID makes `client.perform` fail with `not_found` (`client CLIENT_ID not found`), since
 nemo has no app clients that perform actions; a malformed ID is `bad_request`.
 
 ### CFG-SCRIPT-001: client.set_script

@@ -102,7 +102,7 @@ func ValidModeName(name string) bool {
 }
 
 func modeNameError(name string) error {
-	return fmt.Errorf("mode name %q may contain only lowercase letters, digits, underscores and hyphens", name)
+	return fmt.Errorf("mode name %q has a character outside a-z, 0-9, \"_\" and \"-\"", name)
 }
 
 // ParseKey parses a binding key such as "shift+cmd+d", "ctrl+b>c" or

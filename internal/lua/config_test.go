@@ -90,9 +90,9 @@ print(k.answer)`,
 
 // covers: CFG-LOAD-002, CFG-LOAD-003
 func TestLoadDiagnostics(t *testing.T) {
-	c := load(t, `rex.bind("cmd+e", "pane.zoom")
-rex.bind({}, "x")
+	c := load(t, `rex.bind("cmd+y", "pane.zoom")
 rex.bind("foo", "x")
+rex.bind({}, "x")
 rex.unbind("cmd+t")
 rex.set("bogus.key", 1)
 rex.on("terminal.bell", function() end)
@@ -107,8 +107,8 @@ assert(rex.exec ~= nil and rex.layout ~= nil)
 		t.Fatalf("load failed: %v", c.Diagnostics)
 	}
 	wantDiags(t, c.Diagnostics,
-		`error init.lua:2: rex.bind: expected a string, got table`,
-		`error init.lua:3: unknown key "foo"`,
+		`error init.lua:2: unknown key "foo"`,
+		`error init.lua:3: rex.bind: expected a string, got table`,
 		`warning init.lua:5: rex.set: this version of Rex does not know the setting "bogus.key", so this line has no effect`,
 		`warning init.lua:7: rex.call: the configuration file cannot call session.list here: there is no client in scope`,
 		`warning init.lua:9: rex.session.view: the configuration file cannot call session.view here: there is no client in scope`,
@@ -153,7 +153,7 @@ rex.mode("Bad")
 		`error init.lua:3: rex.bind: expected an action name or function, got nil`,
 		`error init.lua:4: action name is required`,
 		`error init.lua:5: rex.bind: "resize/q" binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that`,
-		`error init.lua:7: mode name "Bad" may contain only lowercase letters, digits, underscores and hyphens`,
+		`error init.lua:7: mode name "Bad" has a character outside a-z, 0-9, "_" and "-"`,
 	)
 	if c.Diagnostics[4].Mode != "resize" {
 		t.Errorf("mode field = %q", c.Diagnostics[4].Mode)
@@ -173,16 +173,16 @@ rex.bind("cmd+j", "j1", { a = 1 })
 rex.unbind("cmd+j")
 rex.bind("cmd+m", "m1")
 rex.unbind("cmd+m", "zz")
-rex.unbind("resize/left")
-rex.bind("resize/right", "pane.resize")
-rex.mode("resize", { exclusive = true })
+rex.unbind("grow/left")
+rex.bind("grow/right", "pane.resize")
+rex.mode("grow", { exclusive = true })
 rex.mode("other")
 rex.unbind{ mode = "nomode" }
 rex.bind("vi/h", "h")
 rex.unbind{ mode = "vi" }
 local b = rex.bindings()
 print(#b, b[1].key, b[1].action, b[1].source:match("init.lua:1$") ~= nil)
-print(#rex.bindings{ key = "cmd+k" }, #rex.bindings{ action = "k2" }, #rex.bindings{ mode = "resize" })
+print(#rex.bindings{ key = "cmd+k" }, #rex.bindings{ action = "k2" }, #rex.bindings{ mode = "grow" })
 local m = rex.modes()
 print(#m, m[1].name, m[1].exclusive)
 print("unbound", rex.unbind("cmd+k"))
@@ -193,7 +193,7 @@ print("one", rex.unbind(rex.bindings{ key = "cmd+q" }[1]))
 `})
 	c := LoadConfig(path, LoadOptions{Stdout: &out})
 	defer c.Close()
-	want := "5\tctrl+alt+shift+cmd+x\to1\ttrue\n2\t1\t1\n2\tresize\ttrue\nunbound\t2\none\t1\n"
+	want := "5\tctrl+alt+shift+cmd+x\to1\ttrue\n2\t1\t1\n2\tgrow\ttrue\nunbound\t2\none\t1\n"
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out.String(), want)
 	}
@@ -202,7 +202,7 @@ print("one", rex.unbind(rex.bindings{ key = "cmd+q" }[1]))
 	for _, b := range km.Bindings {
 		keys = append(keys, ParsedKey{Mode: b.Mode, Keys: b.Keys}.Display()+"="+b.Action)
 	}
-	wantKeys := []string{"ctrl+b c=seqc", "resize/right=pane.resize", "cmd+m=m1", "ctrl+alt+shift+cmd+x=o1"}
+	wantKeys := []string{"ctrl+b c=seqc", "grow/right=pane.resize", "cmd+m=m1", "ctrl+alt+shift+cmd+x=o1"}
 	if !reflect.DeepEqual(keys, wantKeys) {
 		t.Errorf("bindings = %q, want %q", keys, wantKeys)
 	}
@@ -213,7 +213,7 @@ print("one", rex.unbind(rex.bindings{ key = "cmd+q" }[1]))
 		`warning init.lua:22: nothing is bound to "ctrl+b"`,
 		`warning init.lua:11: mode "other" is declared but nothing is bound in it`,
 	)
-	wantModes := []KeymapMode{{Name: "other"}, {Name: "resize", Exclusive: true, Blocked: [][]string{{"left"}}}}
+	wantModes := []KeymapMode{{Name: "grow", Exclusive: true, Blocked: [][]string{{"left"}}}, {Name: "other"}}
 	if !reflect.DeepEqual(km.Modes, wantModes) {
 		t.Errorf("modes = %+v", km.Modes)
 	}
@@ -235,7 +235,7 @@ rex.action{ name = "hello", title = "Hello2", run = function() end }
 	for i, want := range []string{
 		`error init.lua:3: rex.action: action name "Bad.Name": a dotted name belongs to a client or a block type`,
 		`error init.lua:4: rex.action: field "title" is required`,
-		`error init.lua:5: rex.action: action name "Upper" may contain only lowercase letters, digits and underscores`,
+		`error init.lua:5: rex.action: action name "Upper" has a character outside a-z, 0-9 and "_"`,
 		`error init.lua:6: rex.action: args: argument "a": unknown type "str"`,
 	} {
 		if got := c.Diagnostics[i].String(); got != want {
@@ -260,12 +260,12 @@ rex.action{ name = "hello", title = "Hello2", run = function() end }
 
 // covers: CFG-SET-001, CFG-LOAD-004
 func TestSettingsAndLaterCalls(t *testing.T) {
-	c := load(t, `rex.set("resume.trust.claude.dir", "~/code")
+	c := load(t, `rex.set("resume.trust.codex.dir", "~/src")
 rex.set(5, 1)
 rex.action{ name = "setx", title = "S", run = function() rex.set("a", 1) end }
 rex.action{ name = "bindx", title = "B", run = function() rex.bind("cmd+k", "x") end }
 `)
-	if len(c.Settings) != 1 || c.Settings[0].Key != "resume.trust.claude.dir" {
+	if len(c.Settings) != 1 || c.Settings[0].Key != "resume.trust.codex.dir" {
 		t.Errorf("settings = %+v", c.Settings)
 	}
 	wantDiags(t, c.Diagnostics, `error init.lua:2: rex.set: expected a string, got number`)
