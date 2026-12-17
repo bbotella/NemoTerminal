@@ -57,8 +57,12 @@ type termBlock struct {
 	block *Block
 	cmd   *exec.Cmd
 	ptmx  *os.File
-	vt    vt.Terminal
-	token string // OSC7577_TOKEN of this pane
+	// tty is the server's own handle on the program's side of the PTY,
+	// kept until the program's last output has been read (pty.go).
+	tty     *os.File
+	ttyOnce sync.Once
+	vt      vt.Terminal
+	token   string // OSC7577_TOKEN of this pane
 
 	closeOnExit bool
 
@@ -139,12 +143,12 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 		Replies: replyWriter{t},
 		Engine:  s.engine(),
 	})
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
+	ptmx, tty, err := startPTY(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	if err != nil {
 		t.vt.Close()
 		return fmt.Errorf("starting %q: %w", argv[0], err)
 	}
-	t.cmd, t.ptmx = cmd, ptmx
+	t.cmd, t.ptmx, t.tty = cmd, ptmx, tty
 	b.term = t
 	go t.readLoop()
 	go t.waitLoop()
@@ -459,6 +463,10 @@ func (t *termBlock) waitLoop() {
 		info.ExitCode = -1
 		info.Error = err.Error()
 	}
+	// The program is gone: let go of the server's handle on its side of
+	// the PTY, so that the reader sees the end once no background job holds
+	// it either (startPTY, TERM-EXIT-001).
+	t.closeTTY()
 	// Background jobs can keep the PTY open; give the reader a moment to
 	// drain what the program wrote, then stop waiting.
 	select {
@@ -551,6 +559,7 @@ func (t *termBlock) closePTY() {
 		if t.ptmx != nil {
 			_ = t.ptmx.Close()
 		}
+		t.closeTTY()
 	})
 }
 
