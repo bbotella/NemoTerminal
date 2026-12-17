@@ -1,0 +1,654 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package lua
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// Binding is one rex.bind call that is still in force.
+type Binding struct {
+	Key    ParsedKey
+	Action string // "" when Fn is set
+	Fn     *lua.LFunction
+	Args   any // JSON-ready, nil when absent
+	Source string
+	id     int
+}
+
+// ActionName is the action a client sees: function bindings are reported
+// as client.key.forward, the client's way of asking the server to run them
+// (KEY-BIND-002).
+func (b *Binding) ActionName() string {
+	if b.Fn != nil {
+		return "client.key.forward"
+	}
+	return b.Action
+}
+
+// Removal is an rex.unbind call that also applies to client defaults.
+type Removal struct {
+	Key    ParsedKey
+	Action string
+	Source string
+}
+
+// Mode is a key mode (KEY-MODE-001).
+type Mode struct {
+	Name      string
+	Exclusive bool
+	Declared  bool // rex.mode was called
+	Blocked   [][]string
+	Source    string
+}
+
+// Action is a custom action defined with rex.action (CFG-ACTION-001).
+type Action struct {
+	Name        string
+	Title       string
+	Description string
+	Category    string
+	Keywords    string
+	Args        any // JSON Schema, nil when any arguments are accepted
+	Repeats     bool
+	Source      string
+	run         *lua.LFunction
+}
+
+// Setting is one rex.set call that took effect.
+type Setting struct {
+	Key    string
+	Value  any
+	Source string
+}
+
+// LoadOptions configure LoadConfig.
+type LoadOptions struct {
+	// Stdout receives print output (default: discarded).
+	Stdout io.Writer
+	// ActionTimeout bounds one action run (default 30 s, LUA-ACTION-004).
+	ActionTimeout time.Duration
+	// LoadTimeout bounds running the file (default 30 s, nemo-choice), so
+	// a file that never ends cannot hold up the server's start.
+	LoadTimeout time.Duration
+}
+
+// Config is a loaded init.lua (spec/features/012-config-lua).
+type Config struct {
+	Path   string
+	Exists bool
+	// Hash is the SHA-256 of the file's bytes (of nothing when missing).
+	Hash string
+	// Failed reports a Lua error that stopped the file before its end
+	// (CFG-LOAD-002); the server then keeps its last good config.
+	Failed      bool
+	Bindings    []*Binding
+	Removals    []*Removal
+	Modes       []*Mode
+	Actions     []*Action
+	Settings    []Setting
+	Diagnostics []Diagnostic
+
+	dir      string
+	opts     LoadOptions
+	nextID   int
+	handlers int
+
+	mu sync.Mutex // serialises use of L after loading
+	L  *lua.LState
+	rt *runtime
+}
+
+// Mode returns the named mode, or nil.
+func (c *Config) Mode(name string) *Mode {
+	for _, m := range c.Modes {
+		if m.Name == name {
+			return m
+		}
+	}
+	return nil
+}
+
+// Action returns the named action, or nil.
+func (c *Config) Action(name string) *Action {
+	for _, a := range c.Actions {
+		if a.Name == name {
+			return a
+		}
+	}
+	return nil
+}
+
+// HasErrors reports whether any diagnostic is an error.
+func HasErrors(ds []Diagnostic) bool {
+	for _, d := range ds {
+		if d.Severity == "error" {
+			return true
+		}
+	}
+	return false
+}
+
+// Rel returns a source relative to the config's directory.
+func (c *Config) Rel(source string) string { return relativize(c.dir, source) }
+
+// Close releases the Lua state.
+func (c *Config) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.L != nil {
+		c.L.Close()
+		c.L = nil
+	}
+}
+
+// LoadConfig reads and runs the config file at path (CFG-FILE-001,
+// CFG-LOAD-001..004). A missing file is an empty config.
+func LoadConfig(path string, opts LoadOptions) *Config {
+	src, err := os.ReadFile(path)
+	c := newConfig(path, opts)
+	switch {
+	case err == nil:
+		c.Exists = true
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "error", Message: err.Error()})
+		c.Failed = true
+	}
+	sum := sha256.Sum256(src)
+	c.Hash = hex.EncodeToString(sum[:])
+	if c.Exists {
+		c.run(path, string(src))
+	}
+	return c
+}
+
+// LoadConfigSource runs src as a config named name (tests, client scripts).
+func LoadConfigSource(name, src string, opts LoadOptions) *Config {
+	c := newConfig(name, opts)
+	c.Exists = true
+	sum := sha256.Sum256([]byte(src))
+	c.Hash = hex.EncodeToString(sum[:])
+	c.run(name, src)
+	return c
+}
+
+func newConfig(path string, opts LoadOptions) *Config {
+	if opts.Stdout == nil {
+		opts.Stdout = io.Discard
+	}
+	if opts.ActionTimeout == 0 {
+		opts.ActionTimeout = 30 * time.Second
+	}
+	if opts.LoadTimeout == 0 {
+		opts.LoadTimeout = 30 * time.Second
+	}
+	dir := ""
+	if path != "" && filepath.IsAbs(path) {
+		dir = filepath.Dir(path)
+	}
+	return &Config{Path: path, dir: dir, opts: opts}
+}
+
+func (c *Config) run(chunk, src string) {
+	L := newState(c.dir, c.opts.Stdout)
+	c.L = L
+	r := &runtime{L: L, kind: kindConfig, loading: true, cfg: c, dir: c.dir, stdout: c.opts.Stdout}
+	c.rt = r
+	r.install()
+	fn, err := L.Load(strings.NewReader(src), chunk)
+	if err != nil {
+		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "error", Message: luaErrorMessage(err)})
+		c.Failed = true
+		r.loading = false
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), c.opts.LoadTimeout)
+	L.SetContext(ctx)
+	L.Push(fn)
+	err = L.PCall(0, 0, nil)
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%s: the file did not finish loading within %v", chunk, c.opts.LoadTimeout)
+	}
+	L.RemoveContext()
+	cancel()
+	if err != nil {
+		c.Diagnostics = append(c.Diagnostics, errorDiagnostic(c.dir, luaErrorMessage(err)))
+		c.Failed = true
+	}
+	r.loading = false
+	if c.handlers > 0 {
+		s := "s"
+		if c.handlers == 1 {
+			s = ""
+		}
+		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "warning",
+			Message: fmt.Sprintf("%d rex.on handler%s here does nothing. Handlers in init.lua run from a later version of Rex", c.handlers, s)})
+	}
+}
+
+// errorDiagnostic turns "DIR/file.lua:N: msg" into a diagnostic with a
+// source.
+func errorDiagnostic(dir, msg string) Diagnostic {
+	msg = relativize(dir, msg)
+	if src, rest, ok := splitSource(msg); ok {
+		return Diagnostic{Severity: "error", Source: src, Message: rest}
+	}
+	return Diagnostic{Severity: "error", Message: msg}
+}
+
+// splitSource splits "file.lua:12: message".
+func splitSource(s string) (string, string, bool) {
+	i := strings.Index(s, ": ")
+	if i < 0 {
+		return "", "", false
+	}
+	src := s[:i]
+	j := strings.LastIndex(src, ":")
+	if j < 0 {
+		return "", "", false
+	}
+	for _, r := range src[j+1:] {
+		if r < '0' || r > '9' {
+			return "", "", false
+		}
+	}
+	if j+1 == len(src) {
+		return "", "", false
+	}
+	return src, s[i+2:], true
+}
+
+// ---- running actions ----------------------------------------------------
+
+// RunRequest is one action invocation (client.action, LUA-ACTION-001).
+type RunRequest struct {
+	Name   string
+	Args   any // a JSON object (map) or nil
+	Ctx    ActionContext
+	Caller Caller
+}
+
+// RunResult is what an action produced.
+type RunResult struct {
+	Result        any
+	HasResult     bool
+	ClientActions []ClientAction
+}
+
+// ErrNoAction means the config defines no such action.
+var ErrNoAction = errors.New("no such action")
+
+// ActionError is an error raised by an action's Lua code.
+type ActionError struct{ Msg string }
+
+func (e *ActionError) Error() string { return e.Msg }
+
+// RunAction runs a custom action. Runs are serialised (one Lua state).
+func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.L == nil {
+		return RunResult{}, ErrNoAction
+	}
+	a := c.Action(req.Name)
+	if a == nil {
+		return RunResult{}, ErrNoAction
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.opts.ActionTimeout)
+	defer cancel()
+	r := c.rt
+	r.ctx, r.caller, r.actx = ctx, req.Caller, req.Ctx
+	var queue []ClientAction
+	r.queue = &queue
+	defer func() { r.ctx, r.caller, r.queue = nil, nil, nil }()
+	c.L.SetContext(ctx)
+	defer c.L.RemoveContext()
+	v, err := r.callAction(a, req.Args)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return RunResult{}, &ActionError{Msg: fmt.Sprintf("action %q took longer than %s", a.Name, c.opts.ActionTimeout)}
+		}
+		return RunResult{}, err
+	}
+	res := RunResult{ClientActions: queue}
+	if v != lua.LNil && v != lua.LTrue {
+		g, err := ToGo(v)
+		if err != nil {
+			return RunResult{}, &ActionError{Msg: fmt.Sprintf("action %q returned a value that cannot be sent: %v", a.Name, err)}
+		}
+		res.Result, res.HasResult = g, true
+	}
+	return res, nil
+}
+
+// callAction calls a.run(ctx, args) on the current runtime.
+func (r *runtime) callAction(a *Action, args any) (lua.LValue, error) {
+	L := r.L
+	argt := ToLua(L, args)
+	if _, ok := argt.(*lua.LTable); !ok {
+		argt = L.NewTable()
+	}
+	L.Push(a.run)
+	L.Push(r.actx.table(L))
+	L.Push(argt)
+	if err := L.PCall(2, 1, nil); err != nil {
+		return nil, &ActionError{Msg: relativize(r.dir, luaErrorMessage(err))}
+	}
+	v := L.Get(-1)
+	L.Pop(1)
+	return v, nil
+}
+
+// ---- keymap -------------------------------------------------------------
+
+// KeymapBinding is a binding as client.keymap lists it.
+type KeymapBinding struct {
+	Keys   []string `json:"keys"`
+	Action string   `json:"action"`
+	Args   any      `json:"args,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Mode   string   `json:"mode,omitempty"`
+}
+
+// KeymapRemoval is a removal in a client.keymap request.
+type KeymapRemoval struct {
+	Keys   []string `json:"keys"`
+	Action string   `json:"action,omitempty"`
+	Mode   string   `json:"mode,omitempty"`
+}
+
+// KeymapLayer is a client's defaults or overrides.
+type KeymapLayer struct {
+	Name     string          `json:"name"`
+	Bindings []KeymapBinding `json:"bindings"`
+	Removals []KeymapRemoval `json:"removals"`
+}
+
+// KeymapAction describes an action (client.keymap, rex actions).
+type KeymapAction struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Keywords    string `json:"keywords,omitempty"`
+	Args        any    `json:"args,omitempty"`
+	Repeats     bool   `json:"repeats,omitempty"`
+	Source      string `json:"source,omitempty"`
+}
+
+// KeymapMode is a mode as client.keymap lists it.
+type KeymapMode struct {
+	Name      string     `json:"name"`
+	Exclusive bool       `json:"exclusive"`
+	Blocked   [][]string `json:"blocked,omitempty"`
+}
+
+// KeymapRequest is the client.keymap input.
+type KeymapRequest struct {
+	Actions       []KeymapAction `json:"actions"`
+	Defaults      []KeymapLayer  `json:"defaults"`
+	Overrides     []KeymapLayer  `json:"overrides"`
+	ServerActions string         `json:"server_actions"`
+}
+
+// KeymapResult is the keymap part of the client.keymap reply.
+type KeymapResult struct {
+	Bindings    []KeymapBinding
+	Diagnostics []Diagnostic
+	Modes       []KeymapMode
+}
+
+// LuaActions lists the config's actions as keymap entries.
+func (c *Config) LuaActions() []KeymapAction {
+	out := []KeymapAction{}
+	for _, a := range c.Actions {
+		out = append(out, KeymapAction{Name: a.Name, Kind: "lua", Title: a.Title, Description: a.Description,
+			Category: a.Category, Keywords: a.Keywords, Args: a.Args, Repeats: a.Repeats, Source: c.Rel(a.Source)})
+	}
+	return out
+}
+
+type stackEntry struct {
+	b      KeymapBinding
+	source string // layer name or file source, for messages
+	layer  int    // 0 defaults, 1 config, 2 overrides
+}
+
+// Keymap merges the config with a client's defaults and overrides
+// (CFG-KEYMAP-001..003). known lists the actions a binding may name; nil
+// skips that check. Lower layers come first in req: defaults, then the
+// config, then overrides; the result lists the top of each stack first.
+func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) KeymapResult {
+	var stack []stackEntry
+	removeFrom := func(maxLayer int, mode string, keys []string, action string) int {
+		n := 0
+		kept := stack[:0]
+		for _, e := range stack {
+			if e.layer < maxLayer && e.b.Mode == mode && equalKeys(e.b.Keys, keys) && (action == "" || e.b.Action == action) {
+				n++
+				continue
+			}
+			kept = append(kept, e)
+		}
+		stack = kept
+		return n
+	}
+	var diags []Diagnostic
+	for _, l := range req.Defaults {
+		for _, b := range l.Bindings {
+			b.Source = l.Name
+			stack = append(stack, stackEntry{b: b, source: l.Name, layer: 0})
+		}
+		for _, r := range l.Removals {
+			removeFrom(0, r.Mode, r.Keys, r.Action)
+		}
+	}
+	// The config's removals apply to the client's defaults; its own
+	// bindings were already removed while it loaded.
+	for _, r := range c.Removals {
+		// A mode key unbound without an action is blocked, not a removal
+		// that must match something.
+		if removeFrom(1, r.Key.Mode, r.Key.Keys, r.Action) == 0 && !(r.Key.Mode != "" && r.Action == "") {
+			d := Diagnostic{Severity: "warning", Source: c.Rel(r.Source), Key: r.Key.Display()}
+			if r.Action != "" {
+				d.Message = fmt.Sprintf("%q is not bound to %q", r.Action, r.Key.Display())
+				d.Action = r.Action
+			} else {
+				d.Message = fmt.Sprintf("nothing is bound to %q", r.Key.Display())
+			}
+			diags = append(diags, d)
+		}
+	}
+	for _, b := range c.Bindings {
+		kb := KeymapBinding{Keys: b.Key.Keys, Action: b.ActionName(), Args: b.Args, Source: c.Rel(b.Source), Mode: b.Key.Mode}
+		stack = append(stack, stackEntry{b: kb, source: kb.Source, layer: 1})
+	}
+	for _, l := range req.Overrides {
+		for _, r := range l.Removals {
+			removeFrom(2, r.Mode, r.Keys, r.Action)
+		}
+		for _, b := range l.Bindings {
+			b.Source = l.Name
+			stack = append(stack, stackEntry{b: b, source: l.Name, layer: 2})
+		}
+	}
+	// Top of the stack first.
+	out := make([]KeymapBinding, 0, len(stack))
+	for i := len(stack) - 1; i >= 0; i-- {
+		out = append(out, stack[i].b)
+	}
+	// Checks against the actions the client and server offer.
+	if known != nil {
+		for _, e := range stack {
+			if e.b.Action == "client.key.forward" {
+				continue
+			}
+			a, ok := known[e.b.Action]
+			d := Diagnostic{Severity: "warning", Source: e.source, Action: e.b.Action, Key: displayKeys(e.b.Mode, e.b.Keys)}
+			if !ok {
+				d.Message = fmt.Sprintf("unknown action %q", e.b.Action)
+				diags = append(diags, d)
+				continue
+			}
+			if msg := checkArgs(a.Args, e.b.Args); msg != "" {
+				d.Message = fmt.Sprintf("arguments for %q: %s", e.b.Action, msg)
+				diags = append(diags, d)
+			}
+		}
+	}
+	// A key that starts a sequence higher up can never fire on its own
+	// (KEY-SEQ-002).
+	for i := len(stack) - 1; i >= 0; i-- {
+		hi := stack[i]
+		if len(hi.b.Keys) < 2 {
+			continue
+		}
+		for j := i - 1; j >= 0; j-- {
+			lo := stack[j]
+			if lo.b.Mode == hi.b.Mode && len(lo.b.Keys) < len(hi.b.Keys) && equalKeys(lo.b.Keys, hi.b.Keys[:len(lo.b.Keys)]) {
+				diags = append(diags, Diagnostic{Severity: "warning", Source: lo.source, Action: lo.b.Action, Key: displayKeys(lo.b.Mode, lo.b.Keys),
+					Message: fmt.Sprintf("%q (%s) cannot fire, because key sequence %q is bound above it (%s)",
+						displayKeys(lo.b.Mode, lo.b.Keys), lo.source, displayKeys(hi.b.Mode, hi.b.Keys), hi.source)})
+			}
+		}
+	}
+	modes := []KeymapMode{}
+	used := map[string]bool{}
+	for _, e := range stack {
+		if e.b.Mode != "" {
+			used[e.b.Mode] = true
+		}
+	}
+	names := []string{}
+	byName := map[string]*Mode{}
+	for _, m := range c.Modes {
+		names = append(names, m.Name)
+		byName[m.Name] = m
+	}
+	for n := range used {
+		if byName[n] == nil {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		km := KeymapMode{Name: n}
+		if m := byName[n]; m != nil {
+			km.Exclusive, km.Blocked = m.Exclusive, m.Blocked
+			if !used[n] && len(m.Blocked) == 0 && m.Declared {
+				diags = append(diags, Diagnostic{Severity: "warning", Source: c.Rel(m.Source), Mode: n,
+					Message: fmt.Sprintf("mode %q is declared but nothing is bound in it", n)})
+			}
+		}
+		modes = append(modes, km)
+	}
+	return KeymapResult{Bindings: out, Diagnostics: diags, Modes: modes}
+}
+
+func displayKeys(mode string, keys []string) string {
+	return ParsedKey{Mode: mode, Keys: keys}.Display()
+}
+
+func equalKeys(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// checkArgs does the small part of JSON Schema validation the keymap needs:
+// required properties, unknown properties and basic types.
+func checkArgs(schema, args any) string {
+	s, ok := schema.(map[string]any)
+	if !ok {
+		return ""
+	}
+	a, _ := args.(map[string]any)
+	props, _ := s["properties"].(map[string]any)
+	if req, ok := s["required"].([]any); ok {
+		for _, r := range req {
+			name, _ := r.(string)
+			if _, ok := a[name]; !ok {
+				return fmt.Sprintf("missing required property %q", name)
+			}
+		}
+	}
+	keys := make([]string, 0, len(a))
+	for k := range a {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		p, ok := props[k]
+		if !ok {
+			if ap, ok := s["additionalProperties"].(bool); ok && !ap {
+				return fmt.Sprintf("unknown property %q", k)
+			}
+			continue
+		}
+		if pm, ok := p.(map[string]any); ok {
+			if t, ok := pm["type"].(string); ok && !jsonTypeMatches(t, a[k]) {
+				return fmt.Sprintf("property %q must be of type %s", k, t)
+			}
+		}
+	}
+	return ""
+}
+
+func jsonTypeMatches(t string, v any) bool {
+	switch t {
+	case "string":
+		_, ok := v.(string)
+		return ok
+	case "number":
+		switch v.(type) {
+		case float64, int, int64:
+			return true
+		}
+		_, ok := v.(interface{ Float64() (float64, error) })
+		return ok
+	case "integer":
+		switch x := v.(type) {
+		case float64:
+			return x == float64(int64(x))
+		case int, int64:
+			return true
+		}
+		if n, ok := v.(interface{ Float64() (float64, error) }); ok {
+			f, _ := n.Float64()
+			return f == float64(int64(f))
+		}
+		return false
+	case "boolean":
+		_, ok := v.(bool)
+		return ok
+	case "object":
+		_, ok := v.(map[string]any)
+		return ok
+	case "array":
+		_, ok := v.([]any)
+		return ok
+	}
+	return true
+}

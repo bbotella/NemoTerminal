@@ -1,0 +1,17 @@
+KEY          ACTION          ARGS                  SOURCE
+resize/left  pane.resize     {"direction":"left"}  init.lua:3
+ctrl+b c     client.tab.new  -                     init.lua:2
+shift+cmd+d  pane.split      {"direction":"down"}  init.lua:1
+
+MODE    EXCLUSIVE  BLOCKED
+resize  yes        h
+
+config: $WORK/init.lua (exists: yes, generation: 1)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:6: rex.bind: expected a string, got table
+error init.lua:7: unknown key "hyper"
+warning init.lua:9: rex.set: this version of Rex does not know the setting "bogus.key", so this line has no effect
+warning init.lua:11: rex.call: the configuration file cannot call session.list here: there is no client in scope
+warning: 1 rex.on handler here does nothing. Handlers in init.lua run from a later version of Rex
+warning init.lua:8: nothing is bound to "cmd+t"

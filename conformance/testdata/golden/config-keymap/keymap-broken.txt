@@ -1,0 +1,11 @@
+KEY     ACTION     ARGS  SOURCE
+vi/g g  pane.zoom  -     init.lua:2
+cmd+k   pane.zoom  -     init.lua:1
+
+MODE  EXCLUSIVE  BLOCKED
+vi    no         -
+
+config: $WORK/init.lua (exists: yes, generation: 3)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:2: stop here

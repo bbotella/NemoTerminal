@@ -1,0 +1,36 @@
+# covers: LUA-ACTION-001, LUA-DO-001, LUA-DO-002, CFG-ACTION-002, CFG-CLI-004
+# nemo do runs an action of init.lua in the server and prints its result.
+
+cli do hello name=bob n=2
+golden hello
+cli do hello --args '{"name":"x"}'
+golden hello-args
+cli do typed a=1 b=true c=x d=1.5 f=[1,2] g='{"k":null}'
+golden typed
+cli do quiet
+! stdout .
+
+! cli do boom
+stderr '^Error: boom$'
+! cli do boom2
+stderr '^Error: init.lua:4: boom2$'
+! cli do hello bogus=1
+stderr 'no argument named "bogus"; the action takes name, n\?'
+! cli do hello name
+stderr 'argument "name" must be written KEY=VALUE'
+! cli do queue
+stdout '^1$'
+stderr 'queue ran, but its client action was not delivered: no client is targeted. Use -C.'
+
+cli new work
+cli do view -s work
+golden view
+
+-- init.lua --
+rex.action{ name = "hello", title = "Hello", args = { name = "string", n = "number?" }, run = function(ctx, args) return { greet = "hi " .. args.name, n = args.n, origin = ctx.origin } end }
+rex.action{ name = "typed", title = "Typed", run = function(ctx, args) return args end }
+rex.action{ name = "boom", title = "Boom", run = function() error("boom", 0) end }
+rex.action{ name = "boom2", title = "Boom 2", run = function() error("boom2") end }
+rex.action{ name = "quiet", title = "Quiet", run = function() return true end }
+rex.action{ name = "queue", title = "Queue", run = function() rex.client.queue("pane.zoom") return 1 end }
+rex.action{ name = "view", title = "View", run = function(ctx) local v = rex.session.view{} return { label = v.label, has_block = ctx.block_id ~= nil, windows = #v.windows } end }

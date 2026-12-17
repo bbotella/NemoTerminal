@@ -1,0 +1,40 @@
+# covers: CFG-KEYMAP-001, CFG-CLI-002, CFG-CLI-003, CFG-RELOAD-001, CFG-RELOAD-002, KEY-NOTATION-001, KEY-SEQ-001, KEY-MODE-001, KEY-UNBIND-001, CFG-LOAD-002, CFG-LOAD-003
+# The server reads init.lua at start; keymap lists the merged bindings and
+# the diagnostics. A reload counts a generation even when the file fails,
+# and keeps the last good bindings.
+
+! cli keymap
+golden keymap
+stderr '^Error: the configuration has errors$'
+
+cp good.lua init.lua
+cli config reload
+golden reload-good
+cli keymap
+golden keymap-good
+
+cp broken.lua init.lua
+! cli config reload
+golden reload-broken
+stderr '^Error: the configuration has errors$'
+! cli keymap
+golden keymap-broken
+
+-- init.lua --
+rex.bind("Cmd+Shift+D", "pane.split", { direction = "down" })
+rex.bind("ctrl+b > c", "client.tab.new")
+rex.bind("resize/left", "pane.resize", { direction = "left" })
+rex.mode("resize", { exclusive = true })
+rex.unbind("resize/h")
+rex.bind({}, "x")
+rex.bind("cmd+hyper", "x")
+rex.unbind("cmd+t")
+rex.set("bogus.key", 1)
+rex.on("terminal.bell", function() end)
+local r = rex.call("session.list")
+-- good.lua --
+rex.bind("cmd+k", "pane.zoom")
+rex.bind("vi/g>g", "pane.zoom")
+-- broken.lua --
+rex.bind("cmd+j", "pane.zoom")
+error("stop here")

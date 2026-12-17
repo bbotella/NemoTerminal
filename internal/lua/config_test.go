@@ -1,0 +1,421 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package lua
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// writeConfig writes files into a temp dir and returns init.lua's path.
+func writeConfig(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, "init.lua")
+}
+
+func load(t *testing.T, src string) *Config {
+	t.Helper()
+	c := LoadConfig(writeConfig(t, map[string]string{"init.lua": src}), LoadOptions{})
+	t.Cleanup(c.Close)
+	return c
+}
+
+func diagStrings(ds []Diagnostic) []string {
+	var out []string
+	for _, d := range ds {
+		out = append(out, d.String())
+	}
+	return out
+}
+
+func wantDiags(t *testing.T, got []Diagnostic, want ...string) {
+	t.Helper()
+	g := diagStrings(got)
+	if !reflect.DeepEqual(g, want) {
+		t.Errorf("diagnostics:\n got  %q\n want %q", g, want)
+	}
+}
+
+// covers: CFG-FILE-001, CFG-LOAD-001
+func TestLoadMissingAndEnvironment(t *testing.T) {
+	c := LoadConfig(filepath.Join(t.TempDir(), "nope.lua"), LoadOptions{})
+	if c.Exists || c.Failed || len(c.Diagnostics) != 0 {
+		t.Fatalf("missing file: exists=%v failed=%v diags=%v", c.Exists, c.Failed, c.Diagnostics)
+	}
+	if c.Hash != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+		t.Errorf("hash of nothing = %s", c.Hash)
+	}
+	var out bytes.Buffer
+	path := writeConfig(t, map[string]string{
+		"init.lua": `print("v", _VERSION, nemo == rex)
+local ok, err = pcall(io.popen, "ls")
+print(ok, err)
+ok, err = pcall(os.execute, "ls")
+print(ok)
+local k = require("keys")
+print(k.answer)`,
+		"keys.lua": `rex.bind("cmd+k", "x") return { answer = 42 }`,
+	})
+	c = LoadConfig(path, LoadOptions{Stdout: &out})
+	defer c.Close()
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if lines[0] != "v\tLua 5.1\ttrue" {
+		t.Errorf("print = %q", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "false\t") || !strings.Contains(lines[1], "init.lua:2: io.popen is not available") {
+		t.Errorf("io.popen: %q", lines[1])
+	}
+	if lines[2] != "false" || lines[3] != "42" {
+		t.Errorf("os.execute / require: %q", lines[2:])
+	}
+	if len(c.Bindings) != 1 || c.Rel(c.Bindings[0].Source) != "keys.lua:1" {
+		t.Errorf("required file binding: %+v", c.Bindings)
+	}
+}
+
+// covers: CFG-LOAD-002, CFG-LOAD-003
+func TestLoadDiagnostics(t *testing.T) {
+	c := load(t, `rex.bind("cmd+e", "pane.zoom")
+rex.bind({}, "x")
+rex.bind("foo", "x")
+rex.unbind("cmd+t")
+rex.set("bogus.key", 1)
+rex.on("terminal.bell", function() end)
+local r, e = rex.call("session.list")
+assert(r == nil and e:match("no client in scope"))
+local v, e2 = rex.session.view{}
+assert(v == nil)
+assert(rex.sleep == nil and rex.wait == nil and rex.args == nil and rex.session_id == nil)
+assert(rex.exec ~= nil and rex.layout ~= nil)
+`)
+	if c.Failed {
+		t.Fatalf("load failed: %v", c.Diagnostics)
+	}
+	wantDiags(t, c.Diagnostics,
+		`error init.lua:2: rex.bind: expected a string, got table`,
+		`error init.lua:3: unknown key "foo"`,
+		`warning init.lua:5: rex.set: this version of Rex does not know the setting "bogus.key", so this line has no effect`,
+		`warning init.lua:7: rex.call: the configuration file cannot call session.list here: there is no client in scope`,
+		`warning init.lua:9: rex.session.view: the configuration file cannot call session.view here: there is no client in scope`,
+		`warning: 1 rex.on handler here does nothing. Handlers in init.lua run from a later version of Rex`,
+	)
+	if len(c.Bindings) != 1 || len(c.Removals) != 1 {
+		t.Errorf("bindings=%d removals=%d", len(c.Bindings), len(c.Removals))
+	}
+}
+
+// covers: CFG-LOAD-002
+func TestLoadFatal(t *testing.T) {
+	c := load(t, "rex.bind(\n")
+	if !c.Failed || len(c.Diagnostics) != 1 || !strings.HasSuffix(c.Diagnostics[0].Message, "at EOF:   syntax error") || c.Diagnostics[0].Source != "" {
+		t.Errorf("syntax error: failed=%v %+v", c.Failed, c.Diagnostics)
+	}
+	path := writeConfig(t, map[string]string{
+		"init.lua":  "rex.bind(\"cmd+k\", \"a\")\nrequire(\"keys2\")\nerror(\"stop\")\nrex.bind(\"cmd+l\",\"b\")\n",
+		"keys2.lua": "rex.bind(\"cmd+j\", \"b\")\nrex.bind(\"bad key\", \"b\")\n",
+	})
+	c = LoadConfig(path, LoadOptions{})
+	defer c.Close()
+	if !c.Failed || len(c.Bindings) != 2 {
+		t.Errorf("runtime error: failed=%v bindings=%d", c.Failed, len(c.Bindings))
+	}
+	wantDiags(t, c.Diagnostics, `error keys2.lua:2: unknown key "bad key"`, `error init.lua:3: stop`)
+}
+
+// covers: KEY-BIND-001, KEY-BIND-002, KEY-MODE-001
+func TestBindErrors(t *testing.T) {
+	c := load(t, `rex.bind("cmd+a", "a41", "notatable")
+rex.bind("cmd+b", 5)
+rex.bind("cmd+c")
+rex.bind("cmd+d", "")
+rex.bind("resize/q", function() end)
+rex.bind("x>y", function() return true end)
+rex.mode("Bad")
+`)
+	wantDiags(t, c.Diagnostics,
+		`error init.lua:1: rex.bind: expected a table, got string`,
+		`error init.lua:2: rex.bind: expected an action name or function, got number`,
+		`error init.lua:3: rex.bind: expected an action name or function, got nil`,
+		`error init.lua:4: action name is required`,
+		`error init.lua:5: rex.bind: "resize/q" binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that`,
+		`error init.lua:7: mode name "Bad" may contain only lowercase letters, digits, underscores and hyphens`,
+	)
+	if c.Diagnostics[4].Mode != "resize" {
+		t.Errorf("mode field = %q", c.Diagnostics[4].Mode)
+	}
+	if len(c.Bindings) != 1 || c.Bindings[0].ActionName() != "client.key.forward" {
+		t.Errorf("function binding: %+v", c.Bindings)
+	}
+}
+
+// covers: KEY-UNBIND-001, KEY-INTRO-001, KEY-MODE-001, CFG-KEYMAP-003
+func TestUnbindModesAndIntrospection(t *testing.T) {
+	var out bytes.Buffer
+	path := writeConfig(t, map[string]string{"init.lua": `rex.bind("cmd+alt+ctrl+shift+x", "o1")
+rex.bind("cmd+k", "k1")
+rex.bind("cmd+k", "k2")
+rex.bind("cmd+j", "j1", { a = 1 })
+rex.unbind("cmd+j")
+rex.bind("cmd+m", "m1")
+rex.unbind("cmd+m", "zz")
+rex.unbind("resize/left")
+rex.bind("resize/right", "pane.resize")
+rex.mode("resize", { exclusive = true })
+rex.mode("other")
+rex.unbind{ mode = "nomode" }
+rex.bind("vi/h", "h")
+rex.unbind{ mode = "vi" }
+local b = rex.bindings()
+print(#b, b[1].key, b[1].action, b[1].source:match("init.lua:1$") ~= nil)
+print(#rex.bindings{ key = "cmd+k" }, #rex.bindings{ action = "k2" }, #rex.bindings{ mode = "resize" })
+local m = rex.modes()
+print(#m, m[1].name, m[1].exclusive)
+print("unbound", rex.unbind("cmd+k"))
+rex.bind("ctrl+b>c", "seqc")
+rex.unbind("ctrl+b")
+rex.bind("cmd+q", "q")
+print("one", rex.unbind(rex.bindings{ key = "cmd+q" }[1]))
+`})
+	c := LoadConfig(path, LoadOptions{Stdout: &out})
+	defer c.Close()
+	want := "5\tctrl+alt+shift+cmd+x\to1\ttrue\n2\t1\t1\n2\tresize\ttrue\nunbound\t2\none\t1\n"
+	if out.String() != want {
+		t.Errorf("output:\n%s\nwant:\n%s", out.String(), want)
+	}
+	km := c.Keymap(KeymapRequest{}, nil)
+	var keys []string
+	for _, b := range km.Bindings {
+		keys = append(keys, ParsedKey{Mode: b.Mode, Keys: b.Keys}.Display()+"="+b.Action)
+	}
+	wantKeys := []string{"ctrl+b c=seqc", "resize/right=pane.resize", "cmd+m=m1", "ctrl+alt+shift+cmd+x=o1"}
+	if !reflect.DeepEqual(keys, wantKeys) {
+		t.Errorf("bindings = %q, want %q", keys, wantKeys)
+	}
+	wantDiags(t, km.Diagnostics,
+		`warning init.lua:5: nothing is bound to "cmd+j"`,
+		`warning init.lua:7: "zz" is not bound to "cmd+m"`,
+		`warning init.lua:20: nothing is bound to "cmd+k"`,
+		`warning init.lua:22: nothing is bound to "ctrl+b"`,
+		`warning init.lua:11: mode "other" is declared but nothing is bound in it`,
+	)
+	wantModes := []KeymapMode{{Name: "other"}, {Name: "resize", Exclusive: true, Blocked: [][]string{{"left"}}}}
+	if !reflect.DeepEqual(km.Modes, wantModes) {
+		t.Errorf("modes = %+v", km.Modes)
+	}
+}
+
+// covers: CFG-ACTION-001, CFG-ACTION-002
+func TestActions(t *testing.T) {
+	c := load(t, `rex.action{ name = "hello", title = "Hello", args = { name = "string", n = "number?" }, run = function() end }
+rex.action{ name = "raw", title = "Raw", args = { type = "object", properties = { x = { type = "integer" } } }, run = function() end }
+rex.action{ name = "Bad.Name", title = "B", run = function() end }
+rex.action{ name = "notitle", run = function() end }
+rex.action{ name = "Upper", title = "U", run = function() end }
+rex.action{ name = "badarg", title = "B", args = { a = "str" }, run = function() end }
+rex.action{ name = "hello", title = "Hello2", run = function() end }
+`)
+	if len(c.Diagnostics) != 5 {
+		t.Fatalf("diagnostics: %q", diagStrings(c.Diagnostics))
+	}
+	for i, want := range []string{
+		`error init.lua:3: rex.action: action name "Bad.Name": a dotted name belongs to a client or a block type`,
+		`error init.lua:4: rex.action: field "title" is required`,
+		`error init.lua:5: rex.action: action name "Upper" may contain only lowercase letters, digits and underscores`,
+		`error init.lua:6: rex.action: args: argument "a": unknown type "str"`,
+	} {
+		if got := c.Diagnostics[i].String(); got != want {
+			t.Errorf("diag %d = %q, want %q", i, got, want)
+		}
+	}
+	if !strings.HasPrefix(c.Diagnostics[4].Message, `action "hello" is already defined at /`) {
+		t.Errorf("duplicate: %q", c.Diagnostics[4].Message)
+	}
+	acts := c.LuaActions()
+	if len(acts) != 2 || acts[0].Name != "hello" || acts[0].Title != "Hello2" || acts[0].Args != nil {
+		t.Errorf("actions = %+v", acts)
+	}
+	c2 := load(t, `rex.action{ name = "hello", title = "Hello", args = { name = "string", n = "number?" }, run = function() end }`)
+	a := c2.LuaActions()[0]
+	b, _ := json.Marshal(a)
+	want := `{"name":"hello","kind":"lua","title":"Hello","category":"Actions","args":{"additionalProperties":false,"properties":{"n":{"type":"number"},"name":{"type":"string"}},"required":["name"],"type":"object"},"source":"init.lua:1"}`
+	if string(b) != want {
+		t.Errorf("action JSON:\n%s\nwant\n%s", b, want)
+	}
+}
+
+// covers: CFG-SET-001, CFG-LOAD-004
+func TestSettingsAndLaterCalls(t *testing.T) {
+	c := load(t, `rex.set("resume.trust.claude.dir", "~/code")
+rex.set(5, 1)
+rex.action{ name = "setx", title = "S", run = function() rex.set("a", 1) end }
+rex.action{ name = "bindx", title = "B", run = function() rex.bind("cmd+k", "x") end }
+`)
+	if len(c.Settings) != 1 || c.Settings[0].Key != "resume.trust.claude.dir" {
+		t.Errorf("settings = %+v", c.Settings)
+	}
+	wantDiags(t, c.Diagnostics, `error init.lua:2: rex.set: expected a string, got number`)
+	_, err := c.RunAction(context.Background(), RunRequest{Name: "setx"})
+	if err == nil || err.Error() != "init.lua:3: rex.set: settings can only be set while the file loads" {
+		t.Errorf("rex.set later: %v", err)
+	}
+	_, err = c.RunAction(context.Background(), RunRequest{Name: "bindx"})
+	if err == nil || !strings.Contains(err.Error(), "rex.bind: can only be called while the file loads") {
+		t.Errorf("rex.bind later: %v", err)
+	}
+}
+
+// fakeCaller records calls and answers from a table.
+type fakeCaller struct {
+	calls   []string
+	answers map[string]string
+	errs    map[string]error
+}
+
+func (f *fakeCaller) Call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
+	b, _ := json.Marshal(payload)
+	f.calls = append(f.calls, method+" "+string(b))
+	if e, ok := f.errs[method]; ok {
+		return nil, e
+	}
+	if a, ok := f.answers[method]; ok {
+		return json.RawMessage(a), nil
+	}
+	return json.RawMessage(`{}`), nil
+}
+
+// covers: LUA-ACTION-001, LUA-ACTION-003
+func TestRunAction(t *testing.T) {
+	c := load(t, `
+rex.action{ name = "hello", title = "H", run = function(ctx, args) return { greet = "hi " .. (args.name or "?"), ctx = ctx } end }
+rex.action{ name = "boom", title = "B", run = function() error("boom", 0) end }
+rex.action{ name = "boom2", title = "B", run = function() error("boom2") end }
+rex.action{ name = "rnil", title = "R", run = function() return nil end }
+rex.action{ name = "rtrue", title = "R", run = function() return true end }
+rex.action{ name = "rempty", title = "R", run = function() return {} end }
+rex.action{ name = "view", title = "V", run = function() local v, e = rex.session.view{} return { v = v, e = e } end }
+rex.action{ name = "q", title = "Q", run = function() rex.client.queue("pane.zoom", { a = 1 }) rex.client.queue("x") return 1 end }
+rex.action{ name = "inv", title = "I", run = function() return rex.invoke("hello", { name = "inv" }) end }
+rex.action{ name = "ui", title = "U", run = function() return { rex.ui.input{ title = "x" } } end }
+rex.action{ name = "deep", title = "D", run = function() local r, e = rex.invoke("deep") return e or r end }
+`)
+	ctx := context.Background()
+	fc := &fakeCaller{answers: map[string]string{"session.view": `{"label":"work"}`}, errs: map[string]error{}}
+	actx := ActionContext{SessionID: "session:1", BlockID: "block:2", ClientID: "client:3", Origin: "api"}
+	run := func(name string, args any) (RunResult, error) {
+		return c.RunAction(ctx, RunRequest{Name: name, Args: args, Ctx: actx, Caller: fc})
+	}
+	res, err := run("hello", map[string]any{"name": "bob"})
+	b, _ := json.Marshal(res.Result)
+	if err != nil || !res.HasResult || string(b) != `{"ctx":{"block_id":"block:2","client_id":"client:3","origin":"api","session_id":"session:1"},"greet":"hi bob"}` {
+		t.Errorf("hello: %s %v", b, err)
+	}
+	if _, err := run("boom", nil); err == nil || err.Error() != "boom" {
+		t.Errorf("boom: %v", err)
+	}
+	if _, err := run("boom2", nil); err == nil || err.Error() != "init.lua:4: boom2" {
+		t.Errorf("boom2: %v", err)
+	}
+	for _, n := range []string{"rnil", "rtrue"} {
+		if res, err := run(n, nil); err != nil || res.HasResult {
+			t.Errorf("%s: %+v %v", n, res, err)
+		}
+	}
+	if res, _ := run("rempty", nil); !res.HasResult || !reflect.DeepEqual(res.Result, map[string]any{}) {
+		t.Errorf("rempty: %+v", res)
+	}
+	res, _ = run("view", nil)
+	if b, _ := json.Marshal(res.Result); string(b) != `{"v":{"label":"work"}}` || fc.calls[0] != `session.view {"session_id":"session:1"}` {
+		t.Errorf("view: %s, calls %q", b, fc.calls)
+	}
+	fc.errs["session.view"] = errors.New("netapi: nope")
+	res, _ = run("view", nil)
+	if b, _ := json.Marshal(res.Result); string(b) != `{"e":"netapi: nope"}` {
+		t.Errorf("view error: %s", b)
+	}
+	res, _ = run("q", nil)
+	if b, _ := json.Marshal(res.ClientActions); string(b) != `[{"action":"pane.zoom","args":{"a":1}},{"action":"x"}]` {
+		t.Errorf("queue: %s", b)
+	}
+	res, _ = run("inv", nil)
+	if b, _ := json.Marshal(res.Result); !strings.Contains(string(b), `"greet":"hi inv"`) {
+		t.Errorf("invoke: %s", b)
+	}
+	res, _ = run("ui", nil)
+	if b, _ := json.Marshal(res.Result); string(b) != `{"2":"no_client"}` {
+		t.Errorf("ui: %s", b)
+	}
+	res, _ = run("deep", nil)
+	if b, _ := json.Marshal(res.Result); !strings.Contains(string(b), "nest more than 16") {
+		t.Errorf("deep: %s", b)
+	}
+	if _, err := run("nope", nil); !errors.Is(err, ErrNoAction) {
+		t.Errorf("unknown: %v", err)
+	}
+}
+
+// covers: LUA-ACTION-004
+func TestActionTimeLimit(t *testing.T) {
+	path := writeConfig(t, map[string]string{"init.lua": `rex.action{ name = "spin", title = "S", run = function() while true do end end }`})
+	c := LoadConfig(path, LoadOptions{ActionTimeout: 200 * time.Millisecond})
+	defer c.Close()
+	start := time.Now()
+	_, err := c.RunAction(context.Background(), RunRequest{Name: "spin"})
+	if err == nil || !strings.Contains(err.Error(), "took longer than") || time.Since(start) > 5*time.Second {
+		t.Errorf("spin: %v after %v", err, time.Since(start))
+	}
+}
+
+// covers: CFG-KEYMAP-002, CFG-KEYMAP-003, KEY-SEQ-002
+func TestKeymapMerge(t *testing.T) {
+	c := load(t, `rex.bind("cmd+k", "pane.zom")
+rex.bind("cmd+j", "pane.zoom", {bogus=1})
+rex.bind("cmd+l", "aa")
+rex.bind("ctrl+b>c", "pane.zoom")
+rex.unbind("cmd+t")
+rex.unbind("cmd+w", "client.close")
+rex.action{name="aa", title="A", args={n="number"}, run=function() end}
+`)
+	req := KeymapRequest{
+		Actions: []KeymapAction{{Name: "pane.zoom", Args: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, {Name: "client.tab.new"}},
+		Defaults: []KeymapLayer{{Name: "mac", Bindings: []KeymapBinding{
+			{Keys: []string{"cmd+t"}, Action: "client.tab.new"}, {Keys: []string{"ctrl+b"}, Action: "pane.zoom"}, {Keys: []string{"cmd+w"}, Action: "client.close"}}}},
+		Overrides: []KeymapLayer{{Name: "user", Bindings: []KeymapBinding{{Keys: []string{"cmd+l"}, Action: "pane.zoom"}},
+			Removals: []KeymapRemoval{{Keys: []string{"cmd+j"}}}}},
+	}
+	known := map[string]KeymapAction{}
+	for _, a := range req.Actions {
+		known[a.Name] = a
+	}
+	for _, a := range c.LuaActions() {
+		known[a.Name] = a
+	}
+	km := c.Keymap(req, known)
+	var got []string
+	for _, b := range km.Bindings {
+		got = append(got, strings.Join(b.Keys, " ")+"="+b.Action+"@"+b.Source)
+	}
+	want := []string{"cmd+l=pane.zoom@user", "ctrl+b c=pane.zoom@init.lua:4", "cmd+l=aa@init.lua:3", "cmd+k=pane.zom@init.lua:1", "ctrl+b=pane.zoom@mac"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bindings:\n got  %q\n want %q", got, want)
+	}
+	wantDiags(t, km.Diagnostics,
+		`warning init.lua:1: unknown action "pane.zom"`,
+		`warning init.lua:3: arguments for "aa": missing required property "n"`,
+		`warning mac: "ctrl+b" (mac) cannot fire, because key sequence "ctrl+b c" is bound above it (init.lua:4)`,
+	)
+}

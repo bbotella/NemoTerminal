@@ -1,0 +1,39 @@
+# covers: LUA-SCRIPT-001, LUA-SCRIPT-002, LUA-CALL-001, LUA-CALL-002, LUA-LAYOUT-001, LUA-JSON-001, LUA-EXEC-001, LUA-SEC-001, LUA-TIMER-001
+# nemo do runs Lua scripts in the CLI process.
+
+cli do -e 'return { a = 1, list = { 1, 2, "x" }, empty = {}, s = { [2] = "y" } }'
+golden result
+cli do -e 'return rex.args' n=2 s=hi t=true
+golden args
+cli do --json -e 'return { b = { c = 1 } }'
+golden indented
+cli do -e 'return rex.layout.horizontal(0.3, rex.layout.block{ flavor = "x" }, rex.layout.vertical(0.5, rex.layout.block{}, rex.layout.block{}))'
+golden layout
+cli do -e 'return rex.exec({ "sh", "-c", "echo hi; echo err >&2; exit 3" })'
+golden exec
+cli do -e 'return { rex.session_id == nil, rex.block_id == nil, _VERSION }'
+golden ids
+cli do -e 'local r, e = rex.call("session.view", { session_id = "nope" }) return { r == nil, type(e) }'
+golden call-error
+cli do -e 'local n = 0 rex.every(0.05, function(ctx) n = n + 1 if n == 3 then print(ctx.origin, n) rex.stop(0) end end)'
+stdout '^timer\t3$'
+stderr '^running: 1 timer; Ctrl-C to stop$'
+
+! cli do -e 'error("bad")'
+stderr '^Error: -e:1: bad$'
+! cli do -e 'x('
+stderr '^Error: -e at EOF:   syntax error$'
+! cli do -e 'rex.stop(4)'
+! stdout .
+! stderr .
+! cli do -e 'io.popen("ls")'
+stderr '^Error: -e:1: io.popen is not available'
+
+cli new work
+cli do -s work script.lua
+golden script
+
+-- script.lua --
+local v = rex.session.view{}
+local l = rex.call("session.list")
+return { label = v.label, sessions = #l.sessions, has_session = rex.session_id ~= nil }

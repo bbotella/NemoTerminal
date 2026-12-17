@@ -1,0 +1,780 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package lua
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+const (
+	kindConfig = iota
+	kindScript
+)
+
+// maxInvokeDepth bounds rex.invoke nesting (LUA-ACTION-003).
+const maxInvokeDepth = 16
+
+// runtime is the state behind one Lua environment's rex table.
+type runtime struct {
+	L       *lua.LState
+	kind    int
+	loading bool // config: the file is loading; script: unused
+	dir     string
+	stdout  io.Writer
+	cfg     *Config // config being built; for scripts, the script's own actions
+
+	// Set while an action (config) runs.
+	ctx    context.Context
+	caller Caller
+	actx   ActionContext
+	queue  *[]ClientAction
+	depth  int
+
+	script *Script // scripts only
+
+	bindingIDs map[*lua.LTable]int // tables returned by rex.bindings
+}
+
+// where returns the caller's "file:line" for diagnostics.
+func (r *runtime) where() string {
+	w := strings.TrimSuffix(r.L.Where(1), ":")
+	return w
+}
+
+// diag records a load-time diagnostic at the calling line.
+func (r *runtime) diag(sev, msg string, extra ...func(*Diagnostic)) {
+	if r.cfg == nil || r.kind != kindConfig {
+		return
+	}
+	d := Diagnostic{Severity: sev, Source: relativize(r.dir, r.where()), Message: msg}
+	for _, f := range extra {
+		f(&d)
+	}
+	r.cfg.Diagnostics = append(r.cfg.Diagnostics, d)
+}
+
+// loadOnly raises the error for a load-time-only function called later.
+func (r *runtime) loadOnly(name string) bool {
+	if r.kind == kindConfig && !r.loading {
+		r.L.RaiseError("%s: can only be called while the file loads", name)
+		return false
+	}
+	return true
+}
+
+func (r *runtime) context() context.Context {
+	if r.ctx != nil {
+		return r.ctx
+	}
+	return context.Background()
+}
+
+// install creates the rex table (and its nemo alias) in the state's
+// globals (CFG-LOAD-001, LUA-SCRIPT-001).
+func (r *runtime) install() {
+	L := r.L
+	r.bindingIDs = map[*lua.LTable]int{}
+	rex := L.NewTable()
+	fn := func(name string, f lua.LGFunction) { rex.RawSetString(name, L.NewFunction(f)) }
+
+	fn("bind", r.bind)
+	fn("unbind", r.unbind)
+	fn("mode", r.mode)
+	fn("bindings", r.bindings)
+	fn("modes", r.modes)
+	fn("action", r.action)
+	fn("set", r.set)
+	fn("host", func(L *lua.LState) int { r.loadOnly("rex.host"); return 0 })
+	fn("servers", func(L *lua.LState) int { L.Push(L.NewTable()); return 1 })
+	fn("server", func(L *lua.LState) int {
+		L.RaiseError("rex.server: no server is labelled %q", L.CheckString(1))
+		return 0
+	})
+	fn("on", r.on)
+	fn("call", r.call)
+	fn("invoke", r.invoke)
+	fn("log", r.log)
+	rex.RawSetString("session", proxyTable(L, r.sessionCall))
+	block := L.NewTable()
+	block.RawSetString("call", L.NewFunction(r.blockCall))
+	rex.RawSetString("block", block)
+	client := proxyTable(L, r.clientCall)
+	if mt, ok := L.GetMetatable(client).(*lua.LTable); ok {
+		idx := mt.RawGetString("__index").(*lua.LFunction)
+		queue := L.NewFunction(r.clientQueue)
+		mt.RawSetString("__index", L.NewFunction(func(L *lua.LState) int {
+			if L.CheckString(2) == "queue" {
+				L.Push(queue)
+				return 1
+			}
+			L.Push(idx)
+			L.Push(L.Get(1))
+			L.Push(L.Get(2))
+			L.Call(2, 1)
+			return 1
+		}))
+	}
+	rex.RawSetString("client", client)
+	ui := L.NewTable()
+	uiFn := func(L *lua.LState) int {
+		L.Push(lua.LNil)
+		if r.kind == kindScript {
+			L.Push(lua.LString("unsupported"))
+		} else if r.loading {
+			r.diag("warning", "rex.ui: prompts can only be shown from an action")
+			L.Push(lua.LString("failed"))
+		} else {
+			L.Push(lua.LString("no_client"))
+		}
+		return 2
+	}
+	ui.RawSetString("input", L.NewFunction(uiFn))
+	ui.RawSetString("pick", L.NewFunction(uiFn))
+	rex.RawSetString("ui", ui)
+	rex.RawSetString("exec", r.execTable())
+	rex.RawSetString("layout", layoutTable(L))
+	rex.RawSetString("json", jsonTable(L))
+	rex.RawSetString("match", matchTable(L))
+	if r.kind == kindScript {
+		r.script.installScript(rex)
+	}
+	L.SetGlobal("rex", rex)
+	L.SetGlobal("nemo", rex) // nemo-extension alias (CFG-LOAD-001)
+}
+
+// ---- key bindings (config) ---------------------------------------------
+
+func (r *runtime) bind(L *lua.LState) int {
+	if r.kind == kindScript {
+		return 0 // no effect in scripts
+	}
+	if !r.loading {
+		L.RaiseError("rex.bind: can only be called while the file loads")
+	}
+	c := r.cfg
+	keyV := L.Get(1)
+	key, ok := keyV.(lua.LString)
+	if !ok {
+		r.diag("error", fmt.Sprintf("rex.bind: expected a string, got %s", typeName(keyV)))
+		return 0
+	}
+	pk, err := ParseKey(string(key))
+	if err != nil {
+		r.diag("error", err.Error())
+		return 0
+	}
+	b := &Binding{Key: pk, Source: r.where()}
+	switch a := L.Get(2).(type) {
+	case lua.LString:
+		if a == "" {
+			r.diag("error", "action name is required")
+			return 0
+		}
+		b.Action = string(a)
+	case *lua.LFunction:
+		if pk.Mode != "" {
+			r.diag("error", fmt.Sprintf("rex.bind: %q binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that", string(key)),
+				func(d *Diagnostic) { d.Mode = pk.Mode })
+			return 0
+		}
+		b.Fn = a
+	default:
+		r.diag("error", fmt.Sprintf("rex.bind: expected an action name or function, got %s", typeName(L.Get(2))))
+		return 0
+	}
+	if L.GetTop() >= 3 && L.Get(3) != lua.LNil {
+		t, ok := L.Get(3).(*lua.LTable)
+		if !ok {
+			r.diag("error", fmt.Sprintf("rex.bind: expected a table, got %s", typeName(L.Get(3))))
+			return 0
+		}
+		g, err := ToGo(t)
+		if err != nil {
+			r.diag("error", "rex.bind: "+err.Error())
+			return 0
+		}
+		if _, isArr := g.([]any); isArr {
+			g = map[string]any{}
+		}
+		b.Args = g
+	}
+	c.nextID++
+	b.id = c.nextID
+	c.Bindings = append(c.Bindings, b)
+	if pk.Mode != "" {
+		c.touchMode(pk.Mode, b.Source)
+	}
+	return 0
+}
+
+// touchMode makes sure a mode exists.
+func (c *Config) touchMode(name, source string) *Mode {
+	if m := c.Mode(name); m != nil {
+		return m
+	}
+	m := &Mode{Name: name, Source: source}
+	c.Modes = append(c.Modes, m)
+	return m
+}
+
+func typeName(v lua.LValue) string {
+	if v == lua.LNil {
+		return "nil"
+	}
+	return v.Type().String()
+}
+
+func (r *runtime) unbind(L *lua.LState) int {
+	if r.kind == kindScript {
+		L.Push(lua.LNumber(0))
+		return 1
+	}
+	if !r.loading {
+		L.RaiseError("rex.unbind: can only be called while the file loads")
+	}
+	c := r.cfg
+	switch a := L.Get(1).(type) {
+	case *lua.LTable:
+		if mode, ok := a.RawGetString("mode").(lua.LString); ok && a.RawGetString("key") == lua.LNil {
+			// rex.unbind{ mode = NAME } removes a whole mode.
+			n := 0
+			kept := c.Bindings[:0]
+			for _, b := range c.Bindings {
+				if b.Key.Mode == string(mode) {
+					n++
+					continue
+				}
+				kept = append(kept, b)
+			}
+			c.Bindings = kept
+			ms := c.Modes[:0]
+			for _, m := range c.Modes {
+				if m.Name != string(mode) {
+					ms = append(ms, m)
+				}
+			}
+			c.Modes = ms
+			rs := c.Removals[:0]
+			for _, rm := range c.Removals {
+				if rm.Key.Mode != string(mode) {
+					rs = append(rs, rm)
+				}
+			}
+			c.Removals = rs
+			L.Push(lua.LNumber(n))
+			return 1
+		}
+		// rex.unbind(binding) removes exactly one binding.
+		id := r.bindingIDs[a]
+		n := 0
+		kept := c.Bindings[:0]
+		for _, b := range c.Bindings {
+			if n == 0 && int(id) == b.id {
+				n++
+				continue
+			}
+			kept = append(kept, b)
+		}
+		c.Bindings = kept
+		L.Push(lua.LNumber(n))
+		return 1
+	case lua.LString:
+		pk, err := ParseKey(string(a))
+		if err != nil {
+			r.diag("error", err.Error())
+			L.Push(lua.LNumber(0))
+			return 1
+		}
+		var action string
+		var fn *lua.LFunction
+		switch t := L.Get(2).(type) {
+		case lua.LString:
+			action = string(t)
+		case *lua.LFunction:
+			fn = t
+		}
+		n := 0
+		kept := c.Bindings[:0]
+		for _, b := range c.Bindings {
+			if b.Key.Mode == pk.Mode && equalKeys(b.Key.Keys, pk.Keys) &&
+				(action == "" && fn == nil || action != "" && b.Action == action || fn != nil && b.Fn == fn) {
+				n++
+				continue
+			}
+			kept = append(kept, b)
+		}
+		c.Bindings = kept
+		if fn == nil {
+			c.Removals = append(c.Removals, &Removal{Key: pk, Action: action, Source: r.where()})
+		}
+		if pk.Mode != "" && action == "" && fn == nil {
+			m := c.touchMode(pk.Mode, r.where())
+			m.Blocked = append(m.Blocked, pk.Keys)
+		}
+		L.Push(lua.LNumber(n))
+		return 1
+	}
+	r.diag("error", fmt.Sprintf("rex.unbind: expected a string or table, got %s", typeName(L.Get(1))))
+	L.Push(lua.LNumber(0))
+	return 1
+}
+
+func (r *runtime) mode(L *lua.LState) int {
+	if r.kind == kindScript || !r.loadOnly("rex.mode") {
+		return 0
+	}
+	name := L.CheckString(1)
+	if !ValidModeName(name) {
+		r.diag("error", modeNameError(name).Error())
+		return 0
+	}
+	m := r.cfg.touchMode(name, r.where())
+	m.Declared = true
+	m.Source = r.where()
+	if opts, ok := L.Get(2).(*lua.LTable); ok {
+		var bad string
+		opts.ForEach(func(k, v lua.LValue) {
+			if k.String() == "exclusive" {
+				m.Exclusive = lua.LVAsBool(v)
+			} else if bad == "" {
+				bad = k.String()
+			}
+		})
+		if bad != "" {
+			r.diag("warning", fmt.Sprintf("rex.mode: unknown option %q", bad))
+		}
+	}
+	return 0
+}
+
+func (r *runtime) bindings(L *lua.LState) int {
+	if !r.loadOnly("rex.bindings") {
+		return 0
+	}
+	out := L.NewTable()
+	if r.kind == kindScript {
+		L.Push(out)
+		return 1
+	}
+	var fk, fm, fa string
+	if f, ok := L.Get(1).(*lua.LTable); ok {
+		fk, fm, fa = lua.LVAsString(f.RawGetString("key")), lua.LVAsString(f.RawGetString("mode")), lua.LVAsString(f.RawGetString("action"))
+	}
+	for _, b := range r.cfg.Bindings {
+		key := strings.Join(b.Key.Keys, ">")
+		if fk != "" {
+			if pk, err := ParseKey(fk); err != nil || strings.Join(pk.Keys, ">") != key {
+				continue
+			}
+		}
+		if fm != "" && b.Key.Mode != fm || fa != "" && b.Action != fa {
+			continue
+		}
+		t := L.NewTable()
+		t.RawSetString("key", lua.LString(key))
+		if b.Key.Mode != "" {
+			t.RawSetString("mode", lua.LString(b.Key.Mode))
+		}
+		if b.Fn != nil {
+			t.RawSetString("fn", b.Fn)
+		} else {
+			t.RawSetString("action", lua.LString(b.Action))
+		}
+		if b.Args != nil {
+			t.RawSetString("args", ToLua(L, b.Args))
+		}
+		t.RawSetString("source", lua.LString(b.Source))
+		r.bindingIDs[t] = b.id
+		out.Append(t)
+	}
+	L.Push(out)
+	return 1
+}
+
+func (r *runtime) modes(L *lua.LState) int {
+	if !r.loadOnly("rex.modes") {
+		return 0
+	}
+	out := L.NewTable()
+	if r.kind == kindConfig {
+		for _, m := range r.cfg.Modes {
+			t := L.NewTable()
+			t.RawSetString("name", lua.LString(m.Name))
+			t.RawSetString("exclusive", lua.LBool(m.Exclusive))
+			t.RawSetString("source", lua.LString(m.Source))
+			out.Append(t)
+		}
+	}
+	L.Push(out)
+	return 1
+}
+
+// ---- actions ------------------------------------------------------------
+
+func validActionName(n string) bool {
+	if n == "" {
+		return false
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *runtime) action(L *lua.LState) int {
+	if r.kind == kindConfig && !r.loadOnly("rex.action") {
+		return 0
+	}
+	if r.kind == kindScript && r.script.started {
+		L.RaiseError("rex.action: can only be called while the script's top level runs")
+	}
+	t, ok := L.Get(1).(*lua.LTable)
+	if !ok {
+		r.scriptOrDiag(fmt.Sprintf("rex.action: expected a table, got %s", typeName(L.Get(1))))
+		return 0
+	}
+	str := func(k string) string { return lua.LVAsString(t.RawGetString(k)) }
+	a := &Action{Name: str("name"), Title: str("title"), Description: str("description"), Category: str("category"),
+		Keywords: str("keywords"), Repeats: lua.LVAsBool(t.RawGetString("repeats")), Source: r.where()}
+	switch {
+	case a.Name == "":
+		r.scriptOrDiag(`rex.action: field "name" is required`)
+		return 0
+	case strings.Contains(a.Name, "."):
+		r.scriptOrDiag(fmt.Sprintf("rex.action: action name %q: a dotted name belongs to a client or a block type", a.Name))
+		return 0
+	case !validActionName(a.Name):
+		r.scriptOrDiag(fmt.Sprintf("rex.action: action name %q may contain only lowercase letters, digits and underscores", a.Name))
+		return 0
+	case a.Title == "":
+		r.scriptOrDiag(`rex.action: field "title" is required`)
+		return 0
+	}
+	run, ok := t.RawGetString("run").(*lua.LFunction)
+	if !ok {
+		r.scriptOrDiag(`rex.action: field "run" is required`)
+		return 0
+	}
+	a.run = run
+	if a.Category == "" {
+		a.Category = "Actions"
+	}
+	if args := t.RawGetString("args"); args != lua.LNil {
+		schema, err := argsSchema(args)
+		if err != nil {
+			r.scriptOrDiag("rex.action: " + err.Error())
+			return 0
+		}
+		a.Args = schema
+	}
+	c := r.cfg
+	for i, old := range c.Actions {
+		if old.Name == a.Name {
+			if r.kind == kindConfig {
+				r.diag("warning", fmt.Sprintf("action %q is already defined at %s, so this definition replaces it", a.Name, old.Source))
+			}
+			c.Actions[i] = a
+			return 0
+		}
+	}
+	c.Actions = append(c.Actions, a)
+	return 0
+}
+
+// scriptOrDiag reports a bad call: a diagnostic in a config, an error in
+// a script.
+func (r *runtime) scriptOrDiag(msg string) {
+	if r.kind == kindScript {
+		r.L.RaiseError("%s", msg)
+	}
+	r.diag("error", msg)
+}
+
+// argsSchema turns an action's args declaration into JSON Schema
+// (CFG-ACTION-002): a table with a "type" key is a schema already; otherwise
+// each field names a type, with a trailing "?" for optional ones.
+func argsSchema(v lua.LValue) (any, error) {
+	t, ok := v.(*lua.LTable)
+	if !ok {
+		return nil, fmt.Errorf("args: expected a table, got %s", typeName(v))
+	}
+	if t.RawGetString("type") != lua.LNil {
+		return ToGo(t)
+	}
+	props := map[string]any{}
+	var required []any
+	var err error
+	names := []string{}
+	t.ForEach(func(k, val lua.LValue) {
+		if err != nil {
+			return
+		}
+		name, ok := k.(lua.LString)
+		if !ok {
+			err = fmt.Errorf("args: argument names must be strings")
+			return
+		}
+		typ, ok := val.(lua.LString)
+		if !ok {
+			err = fmt.Errorf("args: argument %q: expected a type name, got %s", string(name), typeName(val))
+			return
+		}
+		ts := string(typ)
+		opt := strings.HasSuffix(ts, "?")
+		ts = strings.TrimSuffix(ts, "?")
+		switch ts {
+		case "string", "number", "integer", "boolean", "object", "array":
+			props[string(name)] = map[string]any{"type": ts}
+		case "any":
+			props[string(name)] = map[string]any{}
+		default:
+			err = fmt.Errorf("args: argument %q: unknown type %q", string(name), ts)
+			return
+		}
+		if !opt {
+			names = append(names, string(name))
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		required = append(required, n)
+	}
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s, nil
+}
+
+// ---- settings -------------------------------------------------------------
+
+// knownSettings are the setting prefixes nemo accepts. Resume rules are
+// stored for feature 010, which validates them.
+var knownSettings = []string{"resume."}
+
+func (r *runtime) set(L *lua.LState) int {
+	if r.kind == kindScript {
+		return 0
+	}
+	if !r.loading {
+		L.RaiseError("rex.set: settings can only be set while the file loads")
+	}
+	key, ok := L.Get(1).(lua.LString)
+	if !ok {
+		r.diag("error", fmt.Sprintf("rex.set: expected a string, got %s", typeName(L.Get(1))))
+		return 0
+	}
+	known := false
+	for _, p := range knownSettings {
+		if strings.HasPrefix(string(key), p) {
+			known = true
+		}
+	}
+	if !known {
+		r.diag("warning", fmt.Sprintf("rex.set: this version of Rex does not know the setting %q, so this line has no effect", string(key)))
+		return 0
+	}
+	v, err := ToGo(L.Get(2))
+	if err != nil {
+		r.diag("error", "rex.set: "+err.Error())
+		return 0
+	}
+	r.cfg.Settings = append(r.cfg.Settings, Setting{Key: string(key), Value: v, Source: r.where()})
+	return 0
+}
+
+// ---- events (config side) -------------------------------------------------
+
+func (r *runtime) on(L *lua.LState) int {
+	if r.kind == kindScript {
+		return r.script.on(L)
+	}
+	if !r.loading {
+		L.RaiseError("rex.on: can only be called while the file loads")
+	}
+	r.cfg.handlers++
+	return 0
+}
+
+// ---- calling the server -----------------------------------------------------
+
+// noClient reports a session API call made while a config loads, where no
+// client is in scope (CFG-LOAD-004).
+func (r *runtime) noClient(fn, method string) int {
+	msg := fmt.Sprintf("the configuration file cannot call %s here: there is no client in scope", method)
+	r.diag("warning", fn+": "+msg)
+	r.L.Push(lua.LNil)
+	r.L.Push(lua.LString(msg))
+	return 2
+}
+
+// apiCaller returns the caller for API calls, or nil when there is none.
+func (r *runtime) apiCaller() Caller {
+	if r.kind == kindScript {
+		return r.script.caller
+	}
+	if r.loading {
+		return nil
+	}
+	return r.caller
+}
+
+// sessionID is the session API calls default to.
+func (r *runtime) sessionID() string {
+	if r.kind == kindScript {
+		return r.script.currentSession()
+	}
+	return r.actx.SessionID
+}
+
+func (r *runtime) blockID() string {
+	if r.kind == kindScript {
+		return r.script.currentBlock()
+	}
+	return r.actx.BlockID
+}
+
+func (r *runtime) call(L *lua.LState) int {
+	method := L.CheckString(1)
+	c := r.apiCaller()
+	if c == nil {
+		return r.noClient("rex.call", method)
+	}
+	v, err := callAPI(L, r.context(), c, method, L.Get(2))
+	return pushResult(L, v, err)
+}
+
+func (r *runtime) sessionCall(L *lua.LState, name string) int {
+	method := "session." + name
+	c := r.apiCaller()
+	if c == nil {
+		return r.noClient("rex.session."+name, method)
+	}
+	args := withField(L, L.Get(1), "session_id", r.sessionID())
+	v, err := callAPI(L, r.context(), c, method, args)
+	return pushResult(L, v, err)
+}
+
+func (r *runtime) clientCall(L *lua.LState, name string) int {
+	method := "client." + name
+	c := r.apiCaller()
+	if c == nil {
+		return r.noClient("rex.client."+name, method)
+	}
+	clientID := r.actx.ClientID
+	if r.kind == kindScript {
+		clientID = r.script.opts.ClientID
+	}
+	args := withField(L, L.Get(1), "client_id", clientID)
+	v, err := callAPI(L, r.context(), c, method, args)
+	return pushResult(L, v, err)
+}
+
+// blockCall implements rex.block.call(creator, method, args): the block
+// method named creator.method on the current block.
+func (r *runtime) blockCall(L *lua.LState) int {
+	creator, method := L.CheckString(1), L.CheckString(2)
+	full := creator + "." + method
+	c := r.apiCaller()
+	if c == nil {
+		return r.noClient("rex.block.call", full)
+	}
+	args := L.Get(3)
+	if args == lua.LNil {
+		args = L.NewTable()
+	}
+	payload := L.NewTable()
+	payload.RawSetString("args", args)
+	if s := r.sessionID(); s != "" {
+		payload.RawSetString("session_id", lua.LString(s))
+	}
+	if b := r.blockID(); b != "" {
+		payload.RawSetString("block_id", lua.LString(b))
+	}
+	v, err := callAPI(L, r.context(), c, full, payload)
+	return pushResult(L, v, err)
+}
+
+func (r *runtime) clientQueue(L *lua.LState) int {
+	name := L.CheckString(1)
+	if r.kind == kindScript {
+		return r.script.queue(L, name)
+	}
+	if r.loading || r.queue == nil {
+		L.RaiseError("rex.client.queue: can only be called from an action")
+	}
+	var args any
+	if L.GetTop() >= 2 && L.Get(2) != lua.LNil {
+		g, err := ToGo(L.Get(2))
+		if err != nil {
+			L.RaiseError("rex.client.queue: %v", err)
+		}
+		args = g
+	}
+	*r.queue = append(*r.queue, ClientAction{Action: name, Args: args})
+	return 0
+}
+
+// invoke runs another custom action: the config's own in a config, the
+// script's own or else the server's in a script (LUA-ACTION-003).
+func (r *runtime) invoke(L *lua.LState) int {
+	name := L.CheckString(1)
+	if r.kind == kindConfig && r.loading {
+		r.diag("warning", "rex.invoke: actions cannot run while the file loads")
+		L.Push(lua.LNil)
+		L.Push(lua.LString("actions cannot run while the file loads"))
+		return 2
+	}
+	a := r.cfg.Action(name)
+	if a == nil {
+		if r.kind == kindScript {
+			return r.script.invokeServer(L, name, L.Get(2))
+		}
+		L.Push(lua.LNil)
+		L.Push(lua.LString(fmt.Sprintf("the configuration file defines no action %q", name)))
+		return 2
+	}
+	if r.depth >= maxInvokeDepth {
+		L.Push(lua.LNil)
+		L.Push(lua.LString(fmt.Sprintf("rex.invoke: actions nest more than %d deep", maxInvokeDepth)))
+		return 2
+	}
+	args, err := ToGo(L.Get(2))
+	if err != nil {
+		return pushResult(L, nil, err)
+	}
+	r.depth++
+	v, err := r.callAction(a, args)
+	r.depth--
+	if err != nil {
+		return pushResult(L, nil, err)
+	}
+	L.Push(v)
+	return 1
+}
+
+func (r *runtime) log(L *lua.LState) int {
+	if r.kind != kindScript {
+		return 0 // no effect in a config
+	}
+	level, msg := "info", ""
+	if L.GetTop() >= 2 {
+		level, msg = L.CheckString(1), L.ToStringMeta(L.Get(2)).String()
+	} else {
+		msg = L.ToStringMeta(L.Get(1)).String()
+	}
+	r.script.logf(level, msg)
+	return 0
+}

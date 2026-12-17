@@ -1,0 +1,276 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+	"github.com/spf13/cobra"
+)
+
+// errConfig ends config commands whose report includes an error.
+var errConfig = errors.New("the configuration has errors")
+
+func newConfigCmd(g *globals) *cobra.Command {
+	cmd := &cobra.Command{Use: "config", Short: "Work with nemo's config file"}
+	cmd.AddCommand(newConfigCheckCmd(g), newConfigReloadCmd(g))
+	return cmd
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func printDiagnostics(w io.Writer, ds []nlua.Diagnostic) {
+	for _, d := range ds {
+		fmt.Fprintln(w, d.String())
+	}
+}
+
+// newConfigCheckCmd loads a config file locally and reports what it found
+// (CFG-CLI-001).
+func newConfigCheckCmd(g *globals) *cobra.Command {
+	var asJSON bool
+	c := &cobra.Command{
+		Use:   "check [PATH]",
+		Short: "Load the config file and report what it found",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p := defaultConfigPath()
+			if len(args) == 1 {
+				p = args[0]
+			}
+			if abs, err := absPath(p); err == nil {
+				p = abs
+			}
+			w := cmd.OutOrStdout()
+			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w})
+			defer cfg.Close()
+			if asJSON {
+				settings := []any{}
+				for _, s := range cfg.Settings {
+					settings = append(settings, map[string]any{"key": s.Key, "value": s.Value, "source": cfg.Rel(s.Source)})
+				}
+				diags := cfg.Diagnostics
+				if diags == nil {
+					diags = []nlua.Diagnostic{}
+				}
+				out := struct {
+					Path        string              `json:"path"`
+					Exists      bool                `json:"exists"`
+					Bindings    int                 `json:"bindings"`
+					Removals    int                 `json:"removals"`
+					Modes       int                 `json:"modes"`
+					Actions     []nlua.KeymapAction `json:"actions"`
+					Settings    []any               `json:"settings"`
+					Diagnostics []nlua.Diagnostic   `json:"diagnostics"`
+				}{p, cfg.Exists, len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), cfg.LuaActions(), settings, diags}
+				if err := printJSON(w, out); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\nmodes: %d\nactions: %d\nsettings: %d\n",
+					p, yesNo(cfg.Exists), len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), len(cfg.Actions), len(cfg.Settings))
+				printDiagnostics(w, cfg.Diagnostics)
+			}
+			if nlua.HasErrors(cfg.Diagnostics) {
+				return errConfig
+			}
+			return nil
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, "output the result as JSON")
+	return c
+}
+
+// newConfigReloadCmd makes the server read its config again (CFG-CLI-002).
+func newConfigReloadCmd(g *globals) *cobra.Command {
+	var asJSON bool
+	c := &cobra.Command{
+		Use:   "reload",
+		Short: "Make the server read the config file again",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				raw, err := c.CallRaw(ctx, "server.config_reload", nil)
+				if err != nil {
+					return err
+				}
+				var out struct {
+					Generation  int               `json:"generation"`
+					Diagnostics []nlua.Diagnostic `json:"diagnostics"`
+				}
+				if err := json.Unmarshal(raw, &out); err != nil {
+					return err
+				}
+				w := cmd.OutOrStdout()
+				if asJSON {
+					if err := printRaw(w, raw); err != nil {
+						return err
+					}
+				} else {
+					fmt.Fprintf(w, "generation: %d\n", out.Generation)
+					printDiagnostics(w, out.Diagnostics)
+				}
+				if nlua.HasErrors(out.Diagnostics) {
+					return errConfig
+				}
+				return nil
+			})
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, "output the result as JSON")
+	return c
+}
+
+// keymapReplyFull is the client.keymap reply.
+type keymapReplyFull struct {
+	Bindings    []nlua.KeymapBinding `json:"bindings"`
+	Diagnostics []nlua.Diagnostic    `json:"diagnostics"`
+	Actions     []nlua.KeymapAction  `json:"actions"`
+	Modes       []nlua.KeymapMode    `json:"modes"`
+	Config      struct {
+		Path       string `json:"path"`
+		Exists     bool   `json:"exists"`
+		Generation int    `json:"generation"`
+		InstanceID string `json:"instance_id"`
+		Hash       string `json:"hash"`
+	} `json:"config"`
+}
+
+// newKeymapCmd shows the keymap the server resolves (CFG-CLI-003).
+func newKeymapCmd(g *globals) *cobra.Command {
+	var request string
+	var asJSON bool
+	c := &cobra.Command{
+		Use:   "keymap",
+		Short: "Show what each key does",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var req any = map[string]any{}
+			if request != "" {
+				var b []byte
+				var err error
+				if request == "-" {
+					b, err = io.ReadAll(cmd.InOrStdin())
+				} else {
+					b, err = os.ReadFile(request)
+				}
+				if err != nil {
+					return err
+				}
+				if err := json.Unmarshal(b, &req); err != nil {
+					return exitErr(exitUsage, fmt.Errorf("invalid request: %w", err))
+				}
+			}
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				raw, err := c.CallRaw(ctx, "client.keymap", req)
+				if err != nil {
+					return err
+				}
+				var km keymapReplyFull
+				if err := json.Unmarshal(raw, &km); err != nil {
+					return err
+				}
+				w := cmd.OutOrStdout()
+				if asJSON {
+					if err := printRaw(w, raw); err != nil {
+						return err
+					}
+				} else {
+					printKeymap(w, &km)
+				}
+				if nlua.HasErrors(km.Diagnostics) {
+					return errConfig
+				}
+				return nil
+			})
+		},
+	}
+	c.Flags().StringVar(&request, "request", "", `send the client.keymap request in FILE ("-" reads stdin)`)
+	c.Flags().BoolVar(&asJSON, "json", false, "output the response as JSON")
+	return c
+}
+
+func printKeymap(w io.Writer, km *keymapReplyFull) {
+	var rows [][]string
+	for _, b := range km.Bindings {
+		args := "-"
+		if b.Args != nil {
+			if bb, err := nlua.MarshalJSON(b.Args, false); err == nil {
+				args = string(bb)
+			}
+		}
+		rows = append(rows, []string{nlua.ParsedKey{Mode: b.Mode, Keys: b.Keys}.Display(), b.Action, args, b.Source})
+	}
+	table(w, "KEY\tACTION\tARGS\tSOURCE", rows)
+	if len(km.Modes) > 0 {
+		fmt.Fprintln(w)
+		rows = nil
+		for _, m := range km.Modes {
+			blocked := "-"
+			if len(m.Blocked) > 0 {
+				var ks []string
+				for _, seq := range m.Blocked {
+					ks = append(ks, strings.Join(seq, " "))
+				}
+				blocked = strings.Join(ks, ", ")
+			}
+			rows = append(rows, []string{m.Name, yesNo(m.Exclusive), blocked})
+		}
+		table(w, "MODE\tEXCLUSIVE\tBLOCKED", rows)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "config: %s (exists: %s, generation: %d)\n", km.Config.Path, yesNo(km.Config.Exists), km.Config.Generation)
+	fmt.Fprintf(w, "instance: %s\n", km.Config.InstanceID)
+	fmt.Fprintf(w, "hash: %s\n", km.Config.Hash)
+	printDiagnostics(w, km.Diagnostics)
+}
+
+// newActionsCmd lists the actions the server offers (CFG-CLI-004).
+func newActionsCmd(g *globals) *cobra.Command {
+	var asJSON bool
+	c := &cobra.Command{
+		Use:   "actions",
+		Short: "List the actions a client or the server offers",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if g.client != "" || env("CLIENT") != "" {
+				return exitErr(exitTarget, errors.New("client actions are not available: nemo has no app clients yet"))
+			}
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				var km keymapReplyFull
+				if err := c.Call(ctx, "client.keymap", map[string]any{"server_actions": "all"}, &km); err != nil {
+					return err
+				}
+				w := cmd.OutOrStdout()
+				if km.Actions == nil {
+					km.Actions = []nlua.KeymapAction{}
+				}
+				if asJSON {
+					return printJSON(w, map[string]any{"actions": km.Actions})
+				}
+				var rows [][]string
+				for _, a := range km.Actions {
+					rows = append(rows, []string{a.Name, a.Title, argSummary(a.Args)})
+				}
+				table(w, "NAME\tTITLE\tARGS", rows)
+				return nil
+			})
+		},
+	}
+	c.Flags().BoolVar(&asJSON, "json", false, "output actions as JSON")
+	return c
+}
