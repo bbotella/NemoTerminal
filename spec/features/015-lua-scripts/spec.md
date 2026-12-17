@@ -159,8 +159,7 @@ Verification: unit, conformance
 `rex.block([target[, creator]])` gives back a handle bound to a single block, which keeps pointing at it whatever
 happens to focus or to the block's label. Without `target` it is the current block (a script's
 `rex.block_id`, a handler's event block, an action's `ctx.block_id`), in the current session; without one
-it raises `rex.block: there is no current block`. A string `target` is resolved once, when the handle is
-made, as `-b` resolves it: `target.resolve` with kind `block`, scoped to the current session when there is
+it raises `rex.block: there is no current block`. A string `target` is resolved a single time, at handle creation, as `-b` resolves it: `target.resolve` with kind `block`, scoped to the current session when there is
 one. When it is not resolved the function returns `nil` and `block target "Q" not found` or `block target
 "Q" is ambiguous`, followed by `: REASON` when the server gives one. A full block ID (`block:` and a UUID)
 always gives a handle; it is resolved without a scope only to learn its session, and keeps the current

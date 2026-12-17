@@ -330,8 +330,7 @@ Verification: conformance
 `session rename [SESSION] LABEL`, `window rename [WINDOW] LABEL` and `block rename [BLOCK] LABEL` take one or
 two arguments; with one, it is the label and the target is the server's default for an empty query with
 the pane context of CLI-CTX-001: for a session, the pane's session, else the only session; for a window,
-the pane's window, else the active window of the default session; for a block, the pane's block, else the
-focused block of the default session's active window.
+the pane's window, else the active window of the default session; for a block, the pane's block, else the block focused in the default session's active window.
 
 ### CLI-WINDOW-INSPECT-001: window inspect
 Verification: conformance

@@ -408,8 +408,7 @@ target error (exit 3).
 
 ### CLI-IO-003: send-key --action
 Verification: conformance
-`send-key --action ACTION` sends only ACTION (`press`, `release` or `repeat`) for each key, instead of a
-press followed by a release. Any other value is a usage error (exit 2), found before connecting.
+`send-key --action ACTION` sends only ACTION (`press`, `release` or `repeat`) for each key, instead of the usual press-then-release pair. Any other value is a usage error (exit 2), found before connecting.
 
 ### TERM-CAPTURE-001: capture
 Verification: conformance

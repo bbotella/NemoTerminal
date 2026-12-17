@@ -215,3 +215,55 @@ end }
 		t.Fatal("Close did not return")
 	}
 }
+
+// stubbornCaller waits on its gate even after its context is cancelled, so a
+// run stays in flight while Close waits for it.
+type stubbornCaller struct{ gateCaller }
+
+func (g *stubbornCaller) Call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
+	if method == "test.wait" {
+		g.entered <- struct{}{}
+		<-g.gate
+	}
+	return json.RawMessage(`{}`), nil
+}
+
+// TestNoRunStartsWhileClosing checks that once Close has begun, a new run
+// is refused instead of starting on a state about to be closed.
+//
+// covers: LUA-ACTION-005
+func TestNoRunStartsWhileClosing(t *testing.T) {
+	c := load(t, `
+rex.action{ name = "wait", title = "W", run = function() rex.call("test.wait") return "after" end }
+rex.action{ name = "quick", title = "Q", run = function() return "ran" end }
+`)
+	g := &stubbornCaller{gateCaller{gate: make(chan struct{}), entered: make(chan struct{}, 1)}}
+	out := runAsync(c, time.Now(), RunRequest{Name: "wait", Caller: g})
+	<-g.entered
+	closed := make(chan struct{})
+	go func() { c.Close(); close(closed) }()
+	// Close has cancelled the waiting run and now waits for it.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c.mu.Lock()
+		closing := c.closing
+		c.mu.Unlock()
+		if closing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Close never began")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if res, err := c.RunAction(context.Background(), RunRequest{Name: "quick", Caller: g}); err != ErrNoAction {
+		t.Errorf("a run started while closing: %+v, %v", res, err)
+	}
+	close(g.gate)
+	<-out
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}

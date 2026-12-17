@@ -73,8 +73,7 @@ stay for the next normal start.
 
 ### PERSIST-DISCARD-001
 Verification: unit
-`server stop --discard [--state-dir DIR]` deletes the saved sessions once the
-server has stopped, or at once when no server runs. If the stop is refused, or the server still answers
+`server stop --discard [--state-dir DIR]` deletes the saved state after the server has stopped, or at once when no server runs. If the stop is refused, or the server still answers
 after the stop, nothing is deleted and the command fails.
 
 

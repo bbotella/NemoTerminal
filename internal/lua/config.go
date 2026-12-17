@@ -122,6 +122,9 @@ type Config struct {
 	// waits has let go of mu. Guarded by mu.
 	runs    sync.WaitGroup
 	cancels map[*context.CancelFunc]struct{}
+	// closing is set by Close, under mu, before it waits for runs: no run
+	// starts after it, so runs.Add never races runs.Wait.
+	closing bool
 }
 
 // startRun registers a run that holds mu and returns its context, already
@@ -179,6 +182,7 @@ func (c *Config) Rel(source string) string { return relativize(c.dir, source) }
 // cancelled and waited for first, so none touches a closed state.
 func (c *Config) Close() {
 	c.mu.Lock()
+	c.closing = true
 	for k := range c.cancels {
 		(*k)()
 	}
@@ -341,7 +345,7 @@ func (e *ActionError) Error() string { return e.Msg }
 func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.L == nil {
+	if c.L == nil || c.closing {
 		return RunResult{}, ErrNoAction
 	}
 	a := c.Action(req.Name)

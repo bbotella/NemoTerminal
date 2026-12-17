@@ -22,7 +22,7 @@ Each report that changes a record emits `block_event program_status_changed {id,
 (not for the root), `state`, `progress`, `app`, `effective_app`, `title`, `msg`, `updated_at`, `owner`.
 `title` and `msg` are the decoded text. `effective_app` is the record's own `app`, else that of its nearest ancestor with one
 (OSC7501-RECORD-004; observed: `us-east/a/b` inherits `k8s` from `us-east/a`, not `deploy` from the root).
-`owner` is `{pid, name}` of the PTY's foreground process at the time of the report. It is left out when there was none, and dropped when that process is gone within 100 ms of the report (a program that reports and exits at once leaves no owner); otherwise it stays, also after the process exits (observed).
+`owner` is `{pid, name}` of the PTY's foreground process at the time of the report. It is left out when there was none, and dropped when that process is gone within 100 ms of the report (a program that reports and exits at once leaves no owner); otherwise it stays, also after the process exits (observed: both outcomes; the 100 ms window is nemo's, DEV-049). The check looks up the pid again, so a pid reused within the window keeps the owner.
 
 ### STATUS-EVT-002: Removed
 Verification: conformance

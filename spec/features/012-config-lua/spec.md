@@ -209,8 +209,7 @@ with the event's modifiers in canonical order, and, for a shifted symbol, the sy
 Verification: unit
 Source: rex-docs (the client side; the server keeps no key state)
 A client looks up a pressed key in the bindings, top of each stack first, skipping bindings to actions it
-cannot perform. If the first one left is a single key, it performs it; if it is a sequence, the client
-waits for the next key. Each next key is looked up among the sequences that continue the keys pressed so
+cannot perform. If the first one left is a single key, it performs it; if it is a sequence, the client holds on for another key. Each next key is looked up among the sequences that continue the keys pressed so
 far, the same way: a whole sequence performs, a longer one waits again. When nothing continues the
 sequence, the sequence ends and the key goes to the block as typed (nemo-choice; the earlier keys never
 do); Escape instead only ends the sequence. A function binding (`client.key.forward`)
@@ -302,7 +301,7 @@ Verification: unit, conformance
 Source: rex-observed. The block actions in `client.keymap` are those of the terminal block methods nemo
 answers, sorted by full name (`com.superlogical.terminal.METHOD`). A method that offers actions of its own
 (TREE-M-BLOCKS-002: `clear` and `reset`) appears through them, as `{name, kind: "block", title,
-description, category, keywords}` with the full name of the action and no `args`. Every other method is
+description, category, keywords}` with the action's complete name and no `args`. Every other method is
 `{name, kind: "block", description, args}`, where `args` is the method's argument schema from
 `spec/api/blocks/` (an object schema with `additionalProperties: false`, with `properties` and `required`
 when it has arguments), its keywords written in the order `type`, `items`, `properties`, `required`,

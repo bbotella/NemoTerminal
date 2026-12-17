@@ -63,7 +63,7 @@ func (c *Config) RunKeyFunctions(ctx context.Context, req KeyRequest) (bool, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.L == nil {
+	if c.L == nil || c.closing {
 		return false, nil
 	}
 	ctx, done := c.startRun(ctx, KeyFunctionTimeout)

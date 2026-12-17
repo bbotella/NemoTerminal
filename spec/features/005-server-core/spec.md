@@ -215,8 +215,7 @@ Verification: conformance
 `info.kind`, `DISPLAY over TRANSPORT` with ` (you)` on the calling connection (` (connection lost)` for a
 client whose `connection_state` is `lost`), `AGE ago`, and the short
 ID (`--short=false` prints full IDs). Clients of kind `cli` are left out unless `--all` is given. `-q`
-prints only full IDs, one per line, of the clients the table would show. `-s SESSION` lists only clients
-attached to that session, without attaching this one. `--json` prints the `client.list` reply unfiltered.
+prints only full IDs, one per line, of the clients the table would show. `-s SESSION` narrows the list to clients of that session, without attaching this one. `--json` prints the `client.list` reply unfiltered.
 
 ### CLI-CLIENT-002: client inspect
 Verification: conformance

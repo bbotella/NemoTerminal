@@ -4,14 +4,18 @@
 package cli
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // TestMain drops every REX_*, NEMO_* and OSC7577_TOKEN variable before any
 // test runs, so no test can reach the server of the terminal it was started
-// from (constitution: tests never touch a real server).
+// from (constitution: tests never touch a real server). HOME and the XDG
+// directories also point into a temporary directory, so a test that forgot
+// -S finds (or autostarts) a server there, never under the real home.
 func TestMain(m *testing.M) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
@@ -19,5 +23,39 @@ func TestMain(m *testing.M) {
 			os.Unsetenv(k)
 		}
 	}
-	os.Exit(m.Run())
+	// A go command run by a test keeps using the real build cache and
+	// module path rather than filling new ones under the temporary HOME.
+	if os.Getenv("GOCACHE") == "" {
+		if d, err := os.UserCacheDir(); err == nil {
+			os.Setenv("GOCACHE", filepath.Join(d, "go-build"))
+		}
+	}
+	if os.Getenv("GOPATH") == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			os.Setenv("GOPATH", filepath.Join(h, "go"))
+		}
+	}
+	// A short path: the default socket lives below it (104-byte limit).
+	home, err := os.MkdirTemp("/tmp", "nemo-cli-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "isolation:", err)
+		os.Exit(1)
+	}
+	os.Setenv("HOME", home)
+	for k, d := range map[string]string{"XDG_RUNTIME_DIR": "run", "XDG_STATE_HOME": "state", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache"} {
+		os.Setenv(k, filepath.Join(home, d))
+	}
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
+// covers: SRV-LISTEN-001
+func TestTestsUseTemporaryHome(t *testing.T) {
+	if h, _ := os.UserHomeDir(); !strings.HasPrefix(h, "/tmp/nemo-cli-") {
+		t.Fatalf("tests run with HOME=%s", h)
+	}
+	if ep := defaultEndpoint(); !strings.HasPrefix(ep.Address, "/tmp/nemo-cli-") {
+		t.Fatalf("the default socket is %s", ep.Address)
+	}
 }

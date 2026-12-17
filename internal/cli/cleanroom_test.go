@@ -27,9 +27,9 @@ func TestHelpTextOwnWords(t *testing.T) {
 		grams[strings.Join(w[i:i+6], " ")] = true
 	}
 	lit := regexp.MustCompile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|`[^`]*`")
-	// A command's usage synopsis ("move [WINDOW] (--before W | ...)") is an
-	// interface identifier, which may match the reference's.
-	synopsis := regexp.MustCompile(`^"[a-z][a-z-]*( [A-Z\[(][^"]*)?"$`)
+	// A command's usage synopsis (the Use: value, "move [WINDOW] (--before
+	// W | ...)") is an interface identifier, which may match the reference's.
+	use := regexp.MustCompile(`Use:\s*("(?:[^"\\\n]|\\.)*")`)
 	files, _ := filepath.Glob("*.go")
 	more, _ := filepath.Glob("../../cmd/*/*.go")
 	ti, _ := filepath.Glob("../terminfo/*.go")
@@ -42,8 +42,13 @@ func TestHelpTextOwnWords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, l := range lit.FindAllString(string(src), -1) {
-			if synopsis.MatchString(l) {
+		synopses := map[int]bool{}
+		for _, m := range use.FindAllStringSubmatchIndex(string(src), -1) {
+			synopses[m[2]] = true
+		}
+		for _, at := range lit.FindAllStringIndex(string(src), -1) {
+			l := string(src[at[0]:at[1]])
+			if synopses[at[0]] {
 				continue
 			}
 			text := strings.ReplaceAll(strings.ToLower(l), "nemo", "rex")
@@ -96,6 +101,22 @@ func TestSpecProseOwnWords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Prose is checked a paragraph at a time, so a run that wraps onto
+		// the next line is still seen; n is the paragraph's first line.
+		var para []string
+		start := 0
+		check := func() {
+			text := strings.Join(para, " ")
+			para = para[:0]
+			text = strings.ReplaceAll(strings.ToLower(code.ReplaceAllString(text, " ")), "nemo", "rex")
+			tw := word.FindAllString(text, -1)
+			for i := 0; i+6 <= len(tw); i++ {
+				if g := strings.Join(tw[i:i+6], " "); grams[g] && !specAllowed[g] {
+					t.Errorf("%s:%d (paragraph) shares %q with the reference docs; reword it", f, start, g)
+					i += 5 // report every run, not each overlapping one
+				}
+			}
+		}
 		fence := false
 		for n, line := range strings.Split(string(src), "\n") {
 			if strings.HasSuffix(f, ".txtar") {
@@ -103,24 +124,34 @@ func TestSpecProseOwnWords(t *testing.T) {
 					break
 				}
 				if !strings.HasPrefix(line, "#") {
+					check()
 					continue
 				}
+				line = strings.TrimPrefix(line, "#")
 			}
-			if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			trim := strings.TrimSpace(line)
+			if strings.HasPrefix(trim, "```") {
+				check()
 				fence = !fence
 				continue
 			}
 			if fence {
 				continue
 			}
-			text := strings.ReplaceAll(strings.ToLower(code.ReplaceAllString(line, " ")), "nemo", "rex")
-			tw := word.FindAllString(text, -1)
-			for i := 0; i+6 <= len(tw); i++ {
-				if g := strings.Join(tw[i:i+6], " "); grams[g] && !specAllowed[g] {
-					t.Errorf("%s:%d shares %q with the reference docs; reword it", f, n+1, g)
-					break
-				}
+			// Blank lines, headings, list items and table rows start a new
+			// paragraph.
+			if trim == "" || strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "|") ||
+				strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "* ") {
+				check()
 			}
+			if trim == "" {
+				continue
+			}
+			if len(para) == 0 {
+				start = n + 1
+			}
+			para = append(para, trim)
 		}
+		check()
 	}
 }
