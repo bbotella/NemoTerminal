@@ -10,4 +10,4 @@
 - [ ] T8 rex.exec.session (LUA-EXEC-003; closes DEV-013) once the reference ships it (absent in Rex 1.0.1)
 - [x] T9 server events for `--all` scripts (`session.attach_all`, `session_created`, `client_joined`)
 - [ ] T10 block handles (`rex.block(target)`) once the reference ships them (absent in Rex 1.0.1)
-- [ ] T11 concurrent config actions (the reference keeps handling keys while an action waits)
+- [x] T11 concurrent config actions (LUA-ACTION-005; closes DEV-014)

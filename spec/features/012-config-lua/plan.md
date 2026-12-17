@@ -20,8 +20,9 @@
   text matches gopher-lua's, so messages line up without rewriting.
 - §6.2: the Lua host talks to a server only through `Caller`; the server passes an in-process caller
   bound to the requesting connection, scripts a `clientcore` connection.
-- One Lua state per config load. Action runs are serialised by a mutex; a reload swaps the state and
-  never waits for a running action.
+- One Lua state per config load. Each action run gets its own coroutine (thread) of that state and a
+  mutex lets one run execute Lua at a time; a run gives the mutex up while it waits on the server, a
+  program or a pipe (LUA-ACTION-005). A reload swaps the state and never waits for a running action.
 - Diagnostics keep absolute sources internally and are made relative to the config directory when
   reported, as the reference does.
 

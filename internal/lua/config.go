@@ -108,7 +108,7 @@ type Config struct {
 	nextID   int
 	handlers int
 
-	mu sync.Mutex // serialises use of L after loading
+	mu sync.Mutex // held by whichever action run is using L (LUA-ACTION-005)
 	L  *lua.LState
 	rt *runtime
 }
@@ -298,7 +298,10 @@ type ActionError struct{ Msg string }
 
 func (e *ActionError) Error() string { return e.Msg }
 
-// RunAction runs a custom action. Runs are serialised (one Lua state).
+// RunAction runs a custom action. Runs share the config's one Lua state,
+// each on a coroutine of its own: only one runs Lua at a time, but a run
+// that waits (an API call, a program) lets go of the state until its wait
+// is over, so other runs go on meanwhile (LUA-ACTION-005).
 func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -311,14 +314,19 @@ func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.ActionTimeout)
 	defer cancel()
+	// The main state has no context, so the coroutine has no cancel
+	// function of its own; ctx bounds it.
+	th, _ := c.L.NewThread()
+	th.SetContext(ctx)
 	r := c.rt
-	r.ctx, r.caller, r.actx = ctx, req.Caller, req.Ctx
 	var queue []ClientAction
-	r.queue = &queue
-	defer func() { r.ctx, r.caller, r.queue = nil, nil, nil }()
-	c.L.SetContext(ctx)
-	defer c.L.RemoveContext()
-	v, err := r.callAction(a, req.Args)
+	r.loadRun(runState{ctx: ctx, caller: req.Caller, actx: req.Ctx, queue: &queue, current: c.L})
+	r.active = true
+	defer func() {
+		r.active = false
+		r.loadRun(runState{current: c.L})
+	}()
+	v, err := r.callAction(th, a, req.Args)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return RunResult{}, &ActionError{Msg: fmt.Sprintf("action %q took longer than %s", a.Name, c.opts.ActionTimeout)}
@@ -336,9 +344,8 @@ func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, erro
 	return res, nil
 }
 
-// callAction calls a.run(ctx, args) on the current runtime.
-func (r *runtime) callAction(a *Action, args any) (lua.LValue, error) {
-	L := r.L
+// callAction calls a.run(ctx, args) on L, the running coroutine.
+func (r *runtime) callAction(L *lua.LState, a *Action, args any) (lua.LValue, error) {
 	argt := ToLua(L, args)
 	if _, ok := argt.(*lua.LTable); !ok {
 		argt = L.NewTable()

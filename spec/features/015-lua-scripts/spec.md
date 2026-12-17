@@ -46,8 +46,19 @@ config).
 Source: rex-docs
 Verification: unit
 An action that runs longer than 30 seconds is stopped and fails. Programs it started with
-`rex.exec.start` without `detach` are stopped with it. Action runs are serialised in phase 0
-(nemo-choice): one config action runs at a time.
+`rex.exec.start` without `detach` are stopped with it. Only the run that ran out of time fails; other
+runs going on at the same moment are unaffected (LUA-ACTION-005).
+
+### LUA-ACTION-005: Actions run concurrently
+Source: rex-docs
+Verification: unit
+An action that is waiting does not hold up the others. While one run waits on the server (`rex.call`,
+`rex.session.*`, `rex.client.*`, `rex.block.call`), on a program (`rex.exec`, `h:wait`) or on a program's
+input pipe (`h:write`), other `client.action` requests for config actions, and actions bound to keys,
+start and can finish. Every run keeps its own `ctx`, caller, `client_actions` and `rex.invoke` depth;
+they share the config's Lua globals. Lua code itself still runs one piece at a time (nemo-choice: the
+config has a single Lua state), so a run that computes without waiting keeps the others waiting until it
+waits, ends or reaches its time limit. An error in one run fails only that run.
 
 ## nemo do
 
@@ -207,4 +218,5 @@ server or changing the environment later panes inherit. In every state, `string.
 than 64 MiB. Scripts run by `nemo do` keep `os.exit`.
 
 ## Changelog
+- 2026-12-17: LUA-ACTION-005, config actions run concurrently; LUA-ACTION-004 no longer serialises runs (closes DEV-014).
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.

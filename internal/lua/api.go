@@ -5,6 +5,7 @@ package lua
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -30,12 +31,14 @@ type runtime struct {
 	stdout  io.Writer
 	cfg     *Config // config being built; for scripts, the script's own actions
 
-	// Set while an action (config) runs.
+	// Set while an action (config) holds the state. Each run keeps its own
+	// copy in a runState while it waits without the state (LUA-ACTION-005).
 	ctx    context.Context
 	caller Caller
 	actx   ActionContext
 	queue  *[]ClientAction
 	depth  int
+	active bool // config: an action run holds cfg.mu
 
 	script *Script // scripts only
 
@@ -67,6 +70,89 @@ func (r *runtime) loadOnly(name string) bool {
 		return false
 	}
 	return true
+}
+
+// runState is the part of the runtime that belongs to one action run.
+type runState struct {
+	ctx     context.Context
+	caller  Caller
+	actx    ActionContext
+	queue   *[]ClientAction
+	depth   int
+	current *lua.LState // the state's current coroutine
+}
+
+func (r *runtime) saveRun() runState {
+	return runState{ctx: r.ctx, caller: r.caller, actx: r.actx, queue: r.queue, depth: r.depth, current: r.L.G.CurrentThread}
+}
+
+func (r *runtime) loadRun(s runState) {
+	r.ctx, r.caller, r.actx, r.queue, r.depth = s.ctx, s.caller, s.actx, s.queue, s.depth
+	r.L.G.CurrentThread = s.current
+}
+
+// unlocked runs f, which must not touch Lua, while the action that called
+// it lets go of the config's state, so that other actions run meanwhile
+// (LUA-ACTION-005). The run takes the state back, with its own context,
+// caller and queue, before it returns. Outside an action run (loading,
+// scripts) f simply runs.
+func (r *runtime) unlocked(f func()) {
+	if r.kind != kindConfig || !r.active {
+		f()
+		return
+	}
+	s := r.saveRun()
+	r.active = false
+	r.loadRun(runState{current: r.L})
+	r.cfg.mu.Unlock()
+	defer func() {
+		r.cfg.mu.Lock()
+		r.active = true
+		r.loadRun(s)
+	}()
+	f()
+}
+
+// callAPI calls method through c and converts the result. In an action
+// the call runs without the state, and a cancelled run stops waiting for
+// it (the in-process caller cannot be interrupted).
+func (r *runtime) callAPI(L *lua.LState, c Caller, method string, args lua.LValue) (lua.LValue, error) {
+	var payload any
+	if args != nil && args != lua.LNil {
+		g, err := ToGo(args)
+		if err != nil {
+			return nil, err
+		}
+		payload = g
+	}
+	ctx := r.context()
+	var raw json.RawMessage
+	var err error
+	if r.kind != kindConfig || !r.active {
+		raw, err = c.Call(ctx, method, payload)
+	} else {
+		r.unlocked(func() {
+			type reply struct {
+				raw json.RawMessage
+				err error
+			}
+			ch := make(chan reply, 1)
+			go func() {
+				raw, err := c.Call(ctx, method, payload)
+				ch <- reply{raw, err}
+			}()
+			select {
+			case rep := <-ch:
+				raw, err = rep.raw, rep.err
+			case <-ctx.Done():
+				err = ctx.Err()
+			}
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	return JSONToLua(L, raw), nil
 }
 
 func (r *runtime) context() context.Context {
@@ -677,7 +763,7 @@ func (r *runtime) call(L *lua.LState) int {
 	if c == nil {
 		return r.noClient("rex.call", method)
 	}
-	v, err := callAPI(L, r.context(), c, method, L.Get(2))
+	v, err := r.callAPI(L, c, method, L.Get(2))
 	return pushResult(L, v, err)
 }
 
@@ -688,7 +774,7 @@ func (r *runtime) sessionCall(L *lua.LState, name string) int {
 		return r.noClient("rex.session."+name, method)
 	}
 	args := withField(L, L.Get(1), "session_id", r.sessionID())
-	v, err := callAPI(L, r.context(), c, method, args)
+	v, err := r.callAPI(L, c, method, args)
 	return pushResult(L, v, err)
 }
 
@@ -703,7 +789,7 @@ func (r *runtime) clientCall(L *lua.LState, name string) int {
 		clientID = r.script.opts.ClientID
 	}
 	args := withField(L, L.Get(1), "client_id", clientID)
-	v, err := callAPI(L, r.context(), c, method, args)
+	v, err := r.callAPI(L, c, method, args)
 	return pushResult(L, v, err)
 }
 
@@ -728,7 +814,7 @@ func (r *runtime) blockCall(L *lua.LState) int {
 	if b := r.blockID(); b != "" {
 		payload.RawSetString("block_id", lua.LString(b))
 	}
-	v, err := callAPI(L, r.context(), c, full, payload)
+	v, err := r.callAPI(L, c, full, payload)
 	return pushResult(L, v, err)
 }
 
@@ -781,7 +867,7 @@ func (r *runtime) invoke(L *lua.LState) int {
 		return pushResult(L, nil, err)
 	}
 	r.depth++
-	v, err := r.callAction(a, args)
+	v, err := r.callAction(L, a, args)
 	r.depth--
 	if err != nil {
 		return pushResult(L, nil, err)

@@ -341,11 +341,17 @@ func (r *runtime) execTable() *lua.LTable {
 
 // waitProc waits for p, or until d elapses when d > 0. A cancelled Lua
 // context kills the program. Scripts keep handling their own I/O (stream
-// callbacks) while they wait. It reports whether p finished.
+// callbacks) while they wait; an action lets go of the config's state
+// (LUA-ACTION-005). It reports whether p finished.
 func (r *runtime) waitProc(L *lua.LState, p *proc, d time.Duration) bool {
 	ctx := r.context()
 	if lctx := L.Context(); lctx != nil {
 		ctx = lctx
+	}
+	if r.kind == kindConfig {
+		var done bool
+		r.unlocked(func() { done = waitProcess(ctx, p, d) })
+		return done
 	}
 	var deadline <-chan time.Time
 	if d > 0 {
@@ -373,6 +379,27 @@ func (r *runtime) waitProc(L *lua.LState, p *proc, d time.Duration) bool {
 			<-p.done
 			return true
 		}
+	}
+}
+
+// waitProcess is waitProc without Lua: it runs while the config's state
+// is free for other actions.
+func waitProcess(ctx context.Context, p *proc, d time.Duration) bool {
+	var deadline <-chan time.Time
+	if d > 0 {
+		tm := time.NewTimer(d)
+		defer tm.Stop()
+		deadline = tm.C
+	}
+	select {
+	case <-p.done:
+		return true
+	case <-deadline:
+		return false
+	case <-ctx.Done():
+		p.kill(syscall.SIGKILL)
+		<-p.done
+		return true
 	}
 }
 
@@ -445,7 +472,11 @@ func (r *runtime) execStart(L *lua.LState) int {
 			L.Push(lua.LString("stdin is not open: start the program with stdin = true"))
 			return 2
 		}
-		if _, err := io.WriteString(p.stdin, L.CheckString(2)); err != nil {
+		data := L.CheckString(2)
+		var err error
+		// A full pipe blocks the write; an action lets others run meanwhile.
+		r.unlocked(func() { _, err = io.WriteString(p.stdin, data) })
+		if err != nil {
 			L.Push(lua.LNil)
 			L.Push(lua.LString(err.Error()))
 			return 2

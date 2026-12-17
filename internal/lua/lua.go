@@ -196,23 +196,6 @@ func pushResult(L *lua.LState, v lua.LValue, err error) int {
 	return 1
 }
 
-// callAPI calls method through c and converts the result.
-func callAPI(L *lua.LState, ctx context.Context, c Caller, method string, args lua.LValue) (lua.LValue, error) {
-	var payload any
-	if args != nil && args != lua.LNil {
-		g, err := ToGo(args)
-		if err != nil {
-			return nil, err
-		}
-		payload = g
-	}
-	raw, err := c.Call(ctx, method, payload)
-	if err != nil {
-		return nil, err
-	}
-	return JSONToLua(L, raw), nil
-}
-
 // withField returns a copy of args (a table or nil) with key set to value
 // unless it is already set. Block handles never appear (nemo has none yet).
 func withField(L *lua.LState, args lua.LValue, key, value string) *lua.LTable {

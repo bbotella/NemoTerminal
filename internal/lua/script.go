@@ -168,7 +168,7 @@ func (s *Script) RunAction(ctx context.Context, name string, args any) ScriptRes
 	s.L.SetContext(s.ctx)
 	s.rt.actx = ActionContext{SessionID: s.opts.SessionID, BlockID: s.opts.BlockID, ClientID: s.opts.ClientID, Origin: "api"}
 	s.beginFrame()
-	v, err := s.rt.callAction(a, args)
+	v, err := s.rt.callAction(s.L, a, args)
 	s.endFrame()
 	if res, done := s.finished(ctx, err); done {
 		return res
