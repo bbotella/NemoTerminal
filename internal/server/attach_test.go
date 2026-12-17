@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -500,5 +501,29 @@ func TestLimitsFromConfig(t *testing.T) {
 	if err := c.callAny("session.new_window", map[string]any{"session_id": cr.SessionID, "layout": cmdBlock("sleep", "60")}); err == nil ||
 		!strings.Contains(err.Message, "maximum of 2 windows") {
 		t.Errorf("third window: %v", err)
+	}
+}
+
+// TestEngineFromConfig checks that terminal.engine picks the engine of new
+// panes.
+//
+// covers: CFG-SET-005
+func TestEngineFromConfig(t *testing.T) {
+	dir := shortDir(t)
+	path := filepath.Join(dir, "init.lua")
+	if err := os.WriteFile(path, []byte(`rex.set("terminal.engine", "cvt")`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := startServer(t, func(c *Config) { c.ConfigPath = path })
+	c := dial(t, ts)
+	cr := c.createSession("e", cmdBlock("sleep", "60"))
+	ts.srv.mu.Lock()
+	_, b, _, perr := ts.srv.lookupBlock(blockReq{SessionID: cr.SessionID, BlockID: cr.InitialWindows[0].BlockIDs[0]})
+	ts.srv.mu.Unlock()
+	if perr != nil || b.term == nil {
+		t.Fatal("no terminal for the block")
+	}
+	if got := vt.EngineOf(b.term.vt); got != "cvt" {
+		t.Errorf("engine %q, want cvt", got)
 	}
 }

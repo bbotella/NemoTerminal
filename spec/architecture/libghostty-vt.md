@@ -218,8 +218,11 @@ DEV-005:
   verified too, if minisign is available.
 
 ## Recommendation and migration plan
-Adopt libghostty-vt as the engine, but keep cvt as the default until the steps below are done:
-1. (This change) Keep the `ghostty` tag and `make ghostty` / `make ghostty-test` as opt-in. Add a CI job
+Adopt libghostty-vt as the engine, but keep cvt as the default until the steps below are done. Decided
+with the maintainer: plain source builds stay pure Go with cvt only, so `go build` and `go install` need
+no C toolchain; builds with the tag carry both engines, default to libghostty-vt, and keep cvt one line of
+configuration away (`terminal.engine`, CFG-SET-005).
+1. (Done) Keep the `ghostty` tag and `make ghostty` / `make ghostty-test` as opt-in. Add a CI job
    that builds the library for linux/amd64 and darwin/arm64, then runs `make ghostty-test`.
 2. Fix the gaps: report the OSC 7 NUL bug upstream; settle the resize case and the G1 charset against the
    reference; decide whether TERM-VT-001's "at least 100,000 lines" stays a requirement or becomes
@@ -229,9 +232,12 @@ Adopt libghostty-vt as the engine, but keep cvt as the default until the steps b
    until a quiet block sits near cvt's footprint.
 4. Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag, and test it against the
    reference's attach client. If it interoperates, close DEV-005 (in `deviations.md`, in that change).
-5. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
-   library on macOS. Amend constitution §5.1 if "one static binary" needs a footnote for macOS, where only
-   system libraries are linked dynamically, as today. Keep cvt building for one release as a fallback
-   (`-tags !ghostty`), then remove `third_party/cvt` and DEV-003.
-6. Later, the phase 1 client core can reuse the same library and bindings for its own terminal state and
+5. (Done) Builds with the tag carry both engines and choose with `terminal.engine` (CFG-SET-005,
+   DEV-054).
+6. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
+   library on macOS, once the steps above are done. Amend constitution §5.1 if "one static binary" needs a
+   footnote for macOS, where only system libraries are linked dynamically, as today. Whether cvt is later
+   removed, or stays as the engine of plain source builds, is decided after a release or two show how
+   often the fallback is needed.
+7. Later, the phase 1 client core can reuse the same library and bindings for its own terminal state and
    snapshot decoding (`architecture.md`, native apps).

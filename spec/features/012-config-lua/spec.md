@@ -250,7 +250,7 @@ Verification: unit
 `rex.set(key, value)` sets a dotted setting while the file loads. The keys nemo knows are
 `resume.defaults`, `resume.trust` and everything below `resume.trust.`, which feature 010 reads
 (RESUME-RULE-060), `terminal.program` and `terminal.program_version` (CFG-SET-003), and `limits.sessions`, `limits.windows`
-and `limits.panes` (CFG-SET-004). Any other key is a warning: `rex.set: this version of Rex does not know the setting
+and `limits.panes` (CFG-SET-004), and `terminal.engine` (CFG-SET-005). Any other key is a warning: `rex.set: this version of Rex does not know the setting
 "KEY", so this line has no effect`.
 
 ### CFG-SET-002: Setting shapes
@@ -279,6 +279,17 @@ by default: the sessions of the server, the windows of a session, the panes of a
 number from 1 to 100000; anything else is an error and records nothing. The last line setting a key wins.
 The limits in force are those of the configuration the server last read successfully, checked whenever
 something would be added; lowering one closes nothing, it only refuses more.
+
+### CFG-SET-005: Terminal engine
+Verification: unit
+Source: nemo-choice (DEV-054)
+`terminal.engine` names the terminal engine new panes use (TERM-VT-001): `"cvt"`, nemo's Go engine,
+which every build has, or `"libghostty-vt"`, which only builds with the `ghostty` tag have
+(spec/architecture/libghostty-vt.md). Without the setting a pane gets the build's default: libghostty-vt
+in a build that has it, cvt otherwise. Any other value is an error, and so is an engine the running build
+lacks; either records nothing, and panes get the default. The configuration the
+server last read successfully applies when a pane starts, and a pane keeps its engine for its life, so
+changing the setting affects only panes started afterwards.
 
 ## The server
 

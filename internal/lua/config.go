@@ -91,6 +91,10 @@ type LoadOptions struct {
 	// reason (CFG-SET-002). The resume rules supply it, as this package
 	// does not know their shapes.
 	CheckSetting func(prior []Setting, key string) string
+	// HasEngine, when set, reports whether the build has a terminal engine,
+	// so that rex.set can refuse one it lacks (CFG-SET-005); the server and
+	// the CLI pass internal/vt's Available.
+	HasEngine func(name string) bool
 }
 
 // Config is a loaded init.lua (spec/features/012-config-lua).

@@ -23,10 +23,14 @@ import (
 	"go.mitchellh.com/libghostty"
 )
 
-// Engine names the terminal engine compiled in.
+// Engine names the build's default terminal engine. A build with the
+// ghostty tag has cvt too, which Options.Engine can ask for
+// (CFG-SET-005).
 const Engine = "libghostty-vt"
 
-func newEngine(o Options) Terminal { return newGhostty(o) }
+var engines = map[string]func(Options) Terminal{"libghostty-vt": newGhostty, "cvt": newCVT}
+
+func (*ghosttyTerm) engine() string { return "libghostty-vt" }
 
 type ghosttyTerm struct {
 	mu      sync.Mutex

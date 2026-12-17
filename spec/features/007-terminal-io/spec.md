@@ -79,8 +79,8 @@ client's `env` option cannot set either variable, also when the setting leaves t
 
 ### TERM-VT-001: Terminal state
 Verification: unit
-Every byte the process writes MUST be fed, in order, to the block's VT emulator (`internal/vt`), which
-keeps the screen, the alternate screen and the scrollback (up to 64 MiB of text, at least 100,000
+Every byte the process writes MUST be fed, in order, to the block's VT emulator (`internal/vt`; the engine is
+chosen by CFG-SET-005), which keeps the screen, the alternate screen and the scrollback (up to 64 MiB of text, at least 100,000
 lines). Replies the emulator generates (DA, DSR, …) MUST be written back to the PTY. The scrollback keeps
 the newest 100,000 rows, and drops older rows sooner when the rows it keeps would take more than 64 MiB
 (67108864 bytes), counting their text, cell widths, style runs and a fixed header per row, and each style and hyperlink

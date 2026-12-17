@@ -5,7 +5,8 @@
 
 package vt
 
-// Engine names the terminal engine compiled in.
+// Engine names the build's default terminal engine. A build without the
+// ghostty tag has only cvt.
 const Engine = "cvt"
 
-func newEngine(o Options) Terminal { return newCVT(o) }
+var engines = map[string]func(Options) Terminal{"cvt": newCVT}

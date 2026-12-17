@@ -28,6 +28,21 @@ func outerTerminalVar(k string) bool {
 	return false
 }
 
+// engine is the terminal engine for a new pane: terminal.engine from the
+// configuration last read successfully, or the build's default
+// (CFG-SET-005). A pane keeps its engine for its life.
+func (s *Server) engine() string {
+	name := ""
+	if good, _, _ := s.configState().snapshot(); good != nil {
+		for _, st := range good.Settings {
+			if st.Key == "terminal.engine" {
+				name, _ = st.Value.(string)
+			}
+		}
+	}
+	return name
+}
+
 // termProgram returns the TERM_PROGRAM and TERM_PROGRAM_VERSION a new pane
 // gets (TERM-ENV-003): "nemo" and the server's version unless the
 // configuration's terminal.program says otherwise. An empty name means

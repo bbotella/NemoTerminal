@@ -137,6 +137,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	t.vt = vt.New(vt.Options{
 		Cols: 80, Rows: 24,
 		Replies: replyWriter{t},
+		Engine:  s.engine(),
 	})
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 	"io"
 	"os"
 	"strings"
@@ -57,7 +58,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 				p = abs
 			}
 			w := cmd.OutOrStdout()
-			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w, CheckSetting: checkResumeSetting})
+			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w, CheckSetting: checkResumeSetting, HasEngine: vt.Available})
 			defer cfg.Close()
 			// The resume rules the file makes (RESUME-RULE-065); their
 			// warnings join the file's diagnostics.

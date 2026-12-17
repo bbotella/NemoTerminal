@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 	"io/fs"
 	"os"
 	"path"
@@ -97,7 +98,7 @@ func (cs *configState) reloadLocked(s *Server) {
 		c = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
 		c.Exists = false
 	} else {
-		opts := nlua.LoadOptions{Stdout: os.Stdout}
+		opts := nlua.LoadOptions{Stdout: os.Stdout, HasEngine: vt.Available}
 		if ch, ok := s.cfg.ResumePolicy.(ResumeSettingChecker); ok {
 			opts.CheckSetting = ch.CheckSetting
 		}

@@ -658,3 +658,38 @@ rex.set("terminal.program", "a=b")
 		t.Errorf("%d errors, want 6: %v", errs, c.Diagnostics)
 	}
 }
+
+// covers: CFG-SET-005
+func TestEngineSetting(t *testing.T) {
+	src := `rex.set("terminal.engine", "cvt")
+rex.set("terminal.engine", "fast")
+rex.set("terminal.engine", 1)
+rex.set("terminal.engine", "libghostty-vt")
+`
+	for _, c := range []struct {
+		name string
+		has  func(string) bool
+		kept string
+		errs int
+	}{
+		{"cvt only", func(n string) bool { return n == "cvt" }, "cvt", 3},
+		{"both", func(string) bool { return true }, "cvt libghostty-vt", 2},
+		{"unknown build", nil, "cvt libghostty-vt", 2},
+	} {
+		cfg := LoadConfig(writeConfig(t, map[string]string{"init.lua": src}), LoadOptions{HasEngine: c.has})
+		var kept []string
+		for _, s := range cfg.Settings {
+			kept = append(kept, fmt.Sprint(s.Value))
+		}
+		n := 0
+		for _, d := range cfg.Diagnostics {
+			if d.Severity == "error" {
+				n++
+			}
+		}
+		if strings.Join(kept, " ") != c.kept || n != c.errs {
+			t.Errorf("%s: kept %v with %d errors, want %q with %d: %v", c.name, kept, n, c.kept, c.errs, cfg.Diagnostics)
+		}
+		cfg.Close()
+	}
+}

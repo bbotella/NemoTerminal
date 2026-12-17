@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -803,7 +804,25 @@ func argsSchema(v lua.LValue) (any, error) {
 func knownSetting(key string) bool {
 	return key == "resume.defaults" || key == "resume.trust" || strings.HasPrefix(key, "resume.trust.") ||
 		key == "terminal.program" || key == "terminal.program_version" ||
-		key == "limits.sessions" || key == "limits.windows" || key == "limits.panes"
+		key == "limits.sessions" || key == "limits.windows" || key == "limits.panes" ||
+		key == "terminal.engine"
+}
+
+// knownEngines are the terminal.engine values (CFG-SET-005); internal/vt
+// has the same list, which this package may not import (ARCH-BOUNDARY-001).
+var knownEngines = []string{"cvt", "libghostty-vt"}
+
+// engineValue checks a terminal.engine value (CFG-SET-005): one of
+// knownEngines that the build has, when has can tell.
+func engineValue(key string, v lua.LValue, has func(string) bool) string {
+	str, ok := v.(lua.LString)
+	if !ok || !slices.Contains(knownEngines, string(str)) {
+		return fmt.Sprintf("rex.set: %q takes %q or %q", key, knownEngines[0], knownEngines[1])
+	}
+	if has != nil && !has(string(str)) {
+		return fmt.Sprintf("rex.set: this nemo was built without the %s engine, so %q has no effect", str, key)
+	}
+	return ""
 }
 
 // maxLimit bounds the limits.* settings (CFG-SET-004).
@@ -845,7 +864,7 @@ func printable(s string) bool {
 
 // settingShape checks what rex.set itself can tell about a resume setting
 // (CFG-SET-002); feature 010 checks the rest.
-func settingShape(key string, v lua.LValue) string {
+func settingShape(key string, v lua.LValue, opts LoadOptions) string {
 	if v == lua.LNil {
 		return fmt.Sprintf("rex.set(%q): the value is nil; use false to remove the item", key)
 	}
@@ -855,6 +874,8 @@ func settingShape(key string, v lua.LValue) string {
 		return termProgramValue(key, v)
 	case strings.HasPrefix(key, "limits."):
 		return limitValue(key, v)
+	case key == "terminal.engine":
+		return engineValue(key, v, opts.HasEngine)
 	case key == "resume.defaults":
 		if v.Type() != lua.LTBool {
 			return fmt.Sprintf("rex.set: %q takes true or false, not %s", key, typeName(v))
@@ -887,7 +908,7 @@ func (r *runtime) set(L *lua.LState) int {
 		r.diag("warning", fmt.Sprintf("rex.set: this version of Rex does not know the setting %q, so this line has no effect", string(key)))
 		return 0
 	}
-	if msg := settingShape(string(key), L.Get(2)); msg != "" {
+	if msg := settingShape(string(key), L.Get(2), r.cfg.opts); msg != "" {
 		r.diag("error", msg)
 		return 0
 	}

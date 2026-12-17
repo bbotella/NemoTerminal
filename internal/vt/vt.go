@@ -82,6 +82,29 @@ type Options struct {
 	// OSC registers extra OSC handlers by number (for OSC 7501/7577). The
 	// handler gets the bytes after "NUMBER;".
 	OSC map[int]func(payload []byte)
+	// Engine names the engine to use, one of KnownEngines; "", or one
+	// this build lacks (see Available), means the default, Engine.
+	Engine string
+}
+
+// KnownEngines names every terminal engine nemo has, whether or not this
+// build has it. internal/lua keeps the same list (CFG-SET-005).
+var KnownEngines = []string{"cvt", "libghostty-vt"}
+
+// EngineOf names the engine behind t, or "" for another Terminal.
+func EngineOf(t Terminal) string {
+	if e, ok := t.(interface{ engine() string }); ok {
+		return e.engine()
+	}
+	return ""
+}
+
+func (*cvtTerm) engine() string { return "cvt" }
+
+// Available reports whether this build has the engine name.
+func Available(name string) bool {
+	_, ok := engines[name]
+	return ok
 }
 
 type cvtTerm struct {
@@ -95,7 +118,12 @@ type cvtTerm struct {
 
 // New returns a Terminal backed by the engine compiled in (Engine):
 // charm.land/cvt by default, libghostty-vt with the ghostty build tag.
-func New(o Options) Terminal { return newEngine(o) }
+func New(o Options) Terminal {
+	if f, ok := engines[o.Engine]; ok {
+		return f(o)
+	}
+	return engines[Engine](o)
+}
 
 // newCVT returns a Terminal backed by charm.land/cvt.
 func newCVT(o Options) Terminal {
