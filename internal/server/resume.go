@@ -133,6 +133,7 @@ func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resume
 	m := &resumeMeta{ownerName: p.Name, launch: procArgv(pid), programPath: p.Path}
 	if cwd == "" {
 		cwd = p.Cwd
+		m.cwd = cwd
 	}
 	root := 0
 	if t.cmd != nil && t.cmd.Process != nil {
@@ -219,9 +220,17 @@ func (t *termBlock) resumeRecords(full bool) []any {
 		metas[i] = st.meta[r.Pid]
 	}
 	st.mu.Unlock()
+	// One record per block is chosen: trusted before untrusted, then the
+	// owner closest to the block's first process.
+	better := func(a, b *resumeMeta) bool {
+		if a.decision.Trusted != b.decision.Trusted {
+			return a.decision.Trusted
+		}
+		return a.depth < b.depth
+	}
 	chosen := -1
 	for i, m := range metas {
-		if m != nil && m.decision.Trusted && (chosen < 0 || m.depth < metas[chosen].depth) {
+		if m != nil && (chosen < 0 || metas[chosen] == nil || better(m, metas[chosen])) {
 			chosen = i
 		}
 	}
@@ -231,7 +240,11 @@ func (t *termBlock) resumeRecords(full bool) []any {
 		if m == nil {
 			m = &resumeMeta{decision: ResumeDecision{Command: r.Argv, UntrustedReason: "no_rule"}}
 		}
-		out = append(out, recordJSON(r.Pid, m, r.Argv, r.Cwd, r.Time, "", i == chosen, full))
+		cwd := r.Cwd
+		if cwd == "" {
+			cwd = m.cwd // the process's directory when it reported
+		}
+		out = append(out, recordJSON(r.Pid, m, r.Argv, cwd, r.Time, "", i == chosen, full))
 	}
 	if len(recs) == 0 {
 		if d, m, ok := t.detected(); ok {
@@ -258,11 +271,14 @@ func recordJSON(pid int, m *resumeMeta, argv []string, cwd string, at int64, sou
 		r = append(r, kv{"cwd", cwd})
 	}
 	r = append(r, kv{"reported_at", time.Unix(at, 0).UTC().Format(time.RFC3339)})
-	if d.Trusted {
-		r = append(r, kv{"chosen", chosen}, kv{"trusted", true})
+	if source == "" || d.Trusted {
+		r = append(r, kv{"chosen", chosen}) // untrusted detected records have none (observed)
 	}
-	if d.Rule != "" {
-		r = append(r, kv{"rule", d.Rule})
+	if d.Trusted {
+		r = append(r, kv{"trusted", true})
+		if d.Rule != "" {
+			r = append(r, kv{"rule", d.Rule})
+		}
 	}
 	if source != "" {
 		r = append(r, kv{"source", source})

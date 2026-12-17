@@ -5,5 +5,5 @@
 - [x] T3 program_resume_records and program_resume_changed (RESUME-SRV-003)
 - [x] T4 records in snapshots; in-flight mark; restart through the shell (RESUME-SRV-004/006)
 - [x] T5 detected programs (RESUME-SRV-005)
-- [ ] T6 trust rules engine (rules.md) and its wiring as the server's policy
+- [x] T6 trust rules engine (rules.md) and its wiring as the server's policy; compared live with the reference
 - [ ] T7 `resume.*` settings from init.lua (needs 012)

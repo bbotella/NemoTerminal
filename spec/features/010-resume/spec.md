@@ -27,10 +27,11 @@ server is stopping, so they survive a restart (OSC7577-RECORD-007).
 Verification: unit
 `block.method program_resume_records` returns `{records: [...]}`. Each record has, in this order, `owner
 {pid, name}`, `program`, `program_path` (only for an absolute reported program), `cwd`, `reported_at`
-(RFC 3339 UTC, whole seconds), then for a trusted record `chosen` and `trusted: true`, then `rule` when one
-matched, `source: "detected"` for detected programs, `untrusted_reason` for an untrusted record, and
-`command` (plus `reported_command` when it differs). At most one record per block is chosen: the trusted
-record whose owner is closest to the block's first process.
+(RFC 3339 UTC, whole seconds), `chosen`, then for a trusted record `trusted: true` and `rule`,
+`source: "detected"` for detected programs, `untrusted_reason` for an untrusted record, and `command` (plus
+`reported_command` when it differs). `cwd` is the reported directory, else the reporting process's. Exactly
+one record per block is chosen: trusted before untrusted, then the owner closest to the block's first
+process. Untrusted records carry no `rule`, and untrusted detected records no `chosen` (observed).
 
 ### RESUME-SRV-004: Through the shell
 Verification: unit

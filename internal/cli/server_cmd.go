@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/persist"
+	"github.com/bbotella/NemoTerminal/internal/resume/rules"
 	"github.com/bbotella/NemoTerminal/internal/server"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
@@ -50,7 +51,8 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			_ = level.UnmarshalText([]byte(logLevel))
 			srv, err := server.New(server.Config{
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
-				Version: Version, Commit: Commit, BuiltAt: built,
+				ResumePolicy: rulesPolicy{rules.Builtin()},
+				Version:      Version, Commit: Commit, BuiltAt: built,
 				Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})),
 			})
 			if err != nil {
