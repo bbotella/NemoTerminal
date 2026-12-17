@@ -3,4 +3,4 @@ label: keep
 active-window: -
 windows: 0
 clients:
-  uid 501 over unix  0s ago  <client:1>
+  uid $UID over unix  0s ago  <client:1>

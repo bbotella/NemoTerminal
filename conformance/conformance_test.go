@@ -176,6 +176,13 @@ func TestScenarios(t *testing.T) {
 			if u := os.Getenv("USER"); u != "" {
 				st.norm.Replace[" acting as "+u] = " acting as $USER"
 			}
+			// The user's uid, and the name the platform gives a process
+			// started as sh (bash on macOS, sh or dash on Linux), differ
+			// between machines.
+			st.norm.Replace[fmt.Sprintf("uid %d over ", os.Getuid())] = "uid $UID over "
+			for _, sh := range []string{"sh", "bash", "dash"} {
+				st.norm.Replace[`"name":"`+sh+`"}`] = `"name":"$SH"}`
+			}
 			mu.Lock()
 			states[env.WorkDir] = st
 			mu.Unlock()

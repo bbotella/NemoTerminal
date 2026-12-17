@@ -1,1 +1,1 @@
-{"records":[{"id":"e","state":"error","msg":"boom","updated_at":"<time>","owner":{"pid":<pid>,"name":"bash"}}]}
+{"records":[{"id":"e","state":"error","msg":"boom","updated_at":"<time>","owner":{"pid":<pid>,"name":"$SH"}}]}

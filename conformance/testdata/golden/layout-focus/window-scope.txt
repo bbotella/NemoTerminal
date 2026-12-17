@@ -3,7 +3,7 @@ label: foc
 active-window: <window:1>
 windows: 2
 clients:
-  uid 501 over unix  0s ago  <client:6>
+  uid $UID over unix  0s ago  <client:6>
 
 WINDOW                                       LABEL  ACTIVE  FOCUSED BLOCK                               BLOCKS
 <window:1>  Grid   true    <block:2>  4

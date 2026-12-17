@@ -1,4 +1,4 @@
-you: uid 501 over unix, acting as $USER
+you: uid $UID over unix, acting as $USER
 endpoint: unix://$SOCKDIR/s.sock
 listener: unix://$SOCKDIR/s.sock (unix, peer_credentials, primary)
 pid: <pid>

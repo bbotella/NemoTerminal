@@ -5,6 +5,7 @@ package server
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 // covers: TERM-SHELL-001, TERM-SPAWN-001
 func TestSpawnArgs(t *testing.T) {
+	sh := pathSh(t)
 	no, yes := false, true
 	t.Setenv("SHELL", "/bin/sh")
 	cases := []struct {
@@ -32,12 +34,12 @@ func TestSpawnArgs(t *testing.T) {
 			[]string{"bash", "-l", "-i", "-c", `exec "$@"`, "nemo-run", "echo"}, ""},
 		{"no login", TerminalOptions{Command: []string{"echo"}, Login: &no}, "/bin/sh",
 			[]string{"sh", "-c", `exec "$@"`, "nemo-run", "echo"}, ""},
-		{"direct", TerminalOptions{Command: []string{"sh", "-c", "x"}, Shell: "none", Login: &no}, "/bin/sh",
-			[]string{"/bin/sh", "-c", "x"}, ""},
-		{"direct login", TerminalOptions{Command: []string{"sh"}, Shell: "none", Login: &yes}, "/bin/sh",
+		{"direct", TerminalOptions{Command: []string{"sh", "-c", "x"}, Shell: "none", Login: &no}, sh,
+			[]string{sh, "-c", "x"}, ""},
+		{"direct login", TerminalOptions{Command: []string{"sh"}, Shell: "none", Login: &yes}, sh,
 			[]string{"-sh"}, ""},
-		{"missing shell path", TerminalOptions{Command: []string{"sh"}, Shell: "/nonexistent/shell"}, "/bin/sh",
-			[]string{"/bin/sh"}, ""},
+		{"missing shell path", TerminalOptions{Command: []string{"sh"}, Shell: "/nonexistent/shell"}, sh,
+			[]string{sh}, ""},
 		{"unknown shell", TerminalOptions{Command: []string{"sh"}, Shell: "nemo-no-such-shell"}, "", nil,
 			`executable "nemo-no-such-shell" not found in PATH`},
 		{"unknown command", TerminalOptions{Command: []string{"nemo-no-such-cmd"}, Shell: "none"}, "", nil,
@@ -149,6 +151,7 @@ FAKE_FISH=1 exec "$@"
 //
 // covers: TERM-SHELL-001
 func TestSpawnArgsShellKinds(t *testing.T) {
+	sh := pathSh(t)
 	dir, _ := fakeShells(t)
 	csh, nu, fish := filepath.Join(dir, "csh"), filepath.Join(dir, "nu"), filepath.Join(dir, "fish")
 	// A link is judged by the file it points to.
@@ -163,10 +166,10 @@ func TestSpawnArgsShellKinds(t *testing.T) {
 		path  string
 		argv  []string
 	}{
-		{"csh", csh, TerminalOptions{Command: []string{"sh", "-c", "x"}}, "/bin/sh", []string{"/bin/sh", "-c", "x"}},
-		{"csh interactive", csh, TerminalOptions{Command: []string{"sh"}, Interactive: true}, "/bin/sh", []string{"/bin/sh"}},
-		{"nushell", nu, TerminalOptions{Command: []string{"sh"}}, "/bin/sh", []string{"/bin/sh"}},
-		{"tcsh", "/bin/tcsh", TerminalOptions{Command: []string{"sh"}}, "/bin/sh", []string{"/bin/sh"}},
+		{"csh", csh, TerminalOptions{Command: []string{"sh", "-c", "x"}}, sh, []string{sh, "-c", "x"}},
+		{"csh interactive", csh, TerminalOptions{Command: []string{"sh"}, Interactive: true}, sh, []string{sh}},
+		{"nushell", nu, TerminalOptions{Command: []string{"sh"}}, sh, []string{sh}},
+		{"tcsh", "/bin/tcsh", TerminalOptions{Command: []string{"sh"}}, sh, []string{sh}},
 		{"fish", fish, TerminalOptions{Command: []string{"echo", "a b"}}, fish,
 			[]string{"fish", "-l", "-c", "exec $argv", "echo", "a b"}},
 		{"fish interactive", fish, TerminalOptions{Command: []string{"echo"}, Interactive: true}, fish,
@@ -232,4 +235,15 @@ func TestCommandWithNonPOSIXShell(t *testing.T) {
 			}
 		})
 	}
+}
+
+// pathSh is where PATH finds sh, which a command started directly runs: /bin/sh
+// on macOS, often /usr/bin/sh on Linux, where /bin links to /usr/bin.
+func pathSh(t *testing.T) string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sh
 }
