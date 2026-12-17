@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"unicode/utf8"
 
@@ -188,6 +190,7 @@ func (e *Emulator) printASCIICells(chars []byte) {
 	for _, c := range chars {
 		x, y := scr.CursorPosition()
 		if e.atPhantom && awm {
+			scr.setWrap(y, SoftWrap)
 			e.index()
 			_, y = scr.CursorPosition()
 			x = 0
@@ -232,6 +235,7 @@ func (e *Emulator) handleGrapheme(content string, width int) {
 		// moves cursor down similar to [Terminal.linefeed] except it doesn't
 		// respects [ansi.LNM] mode.
 		// This will reset the phantom state i.e. pending wrap state.
+		e.scr.setWrap(y, SoftWrap)
 		e.index()
 		_, y = e.scr.CursorPosition()
 		x = 0
@@ -272,6 +276,7 @@ func (e *Emulator) handleGrapheme(content string, width int) {
 	cols := e.scr.Width()
 	if cell.Width > 1 && x > 0 && x < cols && x+cell.Width > cols {
 		if awm {
+			e.scr.setWrap(y, SoftWrapSpacer)
 			e.index()
 			_, y = e.scr.CursorPosition()
 			x = 0

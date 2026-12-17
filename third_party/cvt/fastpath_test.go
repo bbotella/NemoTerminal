@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"bytes"
 	"fmt"
@@ -242,6 +244,11 @@ func compareEmulators(a, b *Emulator) string {
 				}
 			}
 		}
+		for y := range sa.Height() {
+			if wa, wb := sa.LineWrap(y), sb.LineWrap(y); wa != wb {
+				return fmt.Sprintf("screen %d line %d wrap: %d != %d", i, y, wa, wb)
+			}
+		}
 		if sa.cur != sb.cur || sa.saved != sb.saved {
 			return fmt.Sprintf("screen %d cursor: %+v != %+v", i, sa.cur, sb.cur)
 		}
@@ -253,6 +260,9 @@ func compareEmulators(a, b *Emulator) string {
 		}
 		for y := range sa.scrollback.Len() {
 			la, lb := sa.scrollback.Line(y), sb.scrollback.Line(y)
+			if wa, wb := sa.scrollback.Wrap(y), sb.scrollback.Wrap(y); wa != wb {
+				return fmt.Sprintf("screen %d scrollback line %d wrap: %d != %d", i, y, wa, wb)
+			}
 			if len(la) != len(lb) {
 				return fmt.Sprintf("screen %d scrollback line %d length: %d != %d", i, y, len(la), len(lb))
 			}

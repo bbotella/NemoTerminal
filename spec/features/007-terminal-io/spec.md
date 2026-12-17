@@ -46,8 +46,8 @@ nothing in legacy mode. The response is `{"handled":false}` when no Lua function
 Verification: diff
 `format {"format":"text","trim":B,"unwrap":B,"max_bytes":N}` returns `{"content","total","eof"}`.
 `content` is the scrollback followed by the screen, one line per row, with trailing spaces removed from
-each line. With `trim`, trailing blank lines are removed. With `unwrap`, rows joined by soft wraps become
-one line. `total` is the byte length of the whole text; `eof` is false when `max_bytes` cut it short (the
+each line. With `trim`, trailing blank lines are removed. With `unwrap`, rows joined by soft wraps
+(TERM-FORMAT-003) become one line. `total` is the byte length of the whole text; `eof` is false when `max_bytes` cut it short (the
 CLI then requests the rest with `offset`).
 
 ### TERM-FORMAT-002: Bounded replies
@@ -57,6 +57,20 @@ when it is absent), so that the reply always fits in a control message even when
 escaping; `eof` is then false and the caller pages with `offset`. A large scrollback can never break the
 control connection. Every reply that is not at `eof` carries at least one whole character, even when `max_bytes` is smaller
 than that character, so paging always moves forward.
+
+### TERM-FORMAT-003: Soft wraps
+Verification: conformance
+The emulator records, for each row of the screen, the alternate screen and the scrollback, whether the row
+is soft-wrapped. A row becomes soft-wrapped only when the cursor sat past its last column, pending a wrap,
+and a printed character moved it on to the next row; a wide character that does not fit in the last column
+also wraps, and that empty column is not part of the text. A row that merely holds a character in its last
+column is not soft-wrapped, so a line exactly as wide as the screen followed by a newline stays its own line
+under `unwrap`. The flag stays with the row when it moves: scrolling into the scrollback, scroll regions,
+reverse index, inserted and deleted lines. It is cleared when the row is erased to its end or as a whole
+(EL 0 and 2, ED, ECH, DCH and erasing a whole screen, including entering the alternate screen), and on the
+row above the cursor when IL or DL runs there. Erasing to the left (EL 1), inserting characters (ICH) and
+overwriting characters keep it (observed). Under `unwrap`, a soft-wrapped row contributes all its columns,
+blank ones included, so spaces at the wrap point survive; trailing spaces are removed from the joined line.
 
 ### TERM-PROCESS-001: block.method process
 Verification: diff
@@ -125,3 +139,12 @@ cell_height_px, owner, desired}`.
 Verification: unit
 Source: nemo-choice. Any size from 1 to 65535 is accepted and given to the PTY, but the emulator's grid is
 clamped to 1000 columns × 500 rows, so no size can exhaust the server's memory (DEV-007).
+
+### TERM-RESIZE-003: Reflow
+Verification: conformance
+A change of width reflows the main screen and its scrollback (observed): rows joined by soft wraps are one
+line, which is wrapped again at the new width, so `capture` and `capture --unwrap` show the text laid out
+for the new size and no text is cut. The cursor stays on the same character. When reflowing adds rows, or
+the height shrinks, blank rows below the cursor are dropped first and then rows from the top move into the
+scrollback; when the height grows, rows come back from the scrollback. The alternate screen is not
+reflowed: it is cut or padded and its soft wraps are dropped when the width changes.

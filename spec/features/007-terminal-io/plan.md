@@ -4,8 +4,9 @@
 - `internal/server/terminal.go`: `termBlock`: PTY via creack/pty, child environment, read loop into
   the VT, one writer goroutine per block (TERM-WRITE-002), wait loop, foreground watcher, kill with
   SIGHUP then SIGKILL (TERM-CLOSE-001).
-- `internal/vt`: `Terminal` interface; implementation on charm.land/cvt (spike S3). Unwrap is a
-  heuristic (DEV-003) until the libghostty-vt implementation.
+- `internal/vt`: `Terminal` interface; implementation on charm.land/cvt (spike S3), vendored in
+  `third_party/cvt` with a patch that records soft wraps and reflows on resize (TERM-FORMAT-003,
+  TERM-RESIZE-003; closes DEV-003).
 - `internal/keyenc`: key events to legacy xterm input bytes (TERM-KEY-001).
 - `internal/server/procinfo*.go`: process details per OS (sysctl on macOS, /proc on Linux).
 

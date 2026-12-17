@@ -11,7 +11,6 @@ import (
 	"io"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"charm.land/cvt"
 )
@@ -202,43 +201,37 @@ func (t *cvtTerm) Close() error {
 	return err
 }
 
-// Text implements TERM-FORMAT-001. cvt does not record soft wraps, so Unwrap
-// joins a row with the next when the row is filled to the last column
-// (deviation DEV-003, until the libghostty-vt engine).
+// Text implements TERM-FORMAT-001. With Unwrap, rows are joined where the
+// emulator recorded a soft wrap: the cursor moved on from the row's last
+// column because a character was printed past it (TERM-FORMAT-003).
 func (t *cvtTerm) Text(o TextOptions) string {
 	t.mu.Lock()
 	width := t.e.Width()
 	var rows []string
-	var full []bool
-	add := func(line string, cellsUsed int) {
-		rows = append(rows, strings.TrimRight(line, " "))
-		full = append(full, cellsUsed >= width)
-	}
+	var wraps []cvt.Wrap
+	cells := make([]cell, 0, width)
 	if !t.e.IsAltScreen() {
 		sb := t.e.Scrollback()
 		for i := 0; i < sb.Len(); i++ {
-			l := sb.Line(i)
-			add(l.String(), usedCells(l.String()))
+			cells = cells[:0]
+			for _, c := range sb.Line(i) {
+				cells = append(cells, cell{c.Content, c.Width})
+			}
+			rows = append(rows, rowText(cells, width, sb.Wrap(i)))
+			wraps = append(wraps, sb.Wrap(i))
 		}
 	}
 	for y := 0; y < t.e.Height(); y++ {
-		var b strings.Builder
+		cells = cells[:0]
 		for x := 0; x < width; x++ {
-			c := t.e.CellAt(x, y)
-			if c == nil || c.Width == 0 {
-				if c == nil {
-					b.WriteByte(' ')
-				}
-				continue
-			}
-			if c.Content == "" {
-				b.WriteByte(' ')
+			if c := t.e.CellAt(x, y); c == nil {
+				cells = append(cells, cell{" ", 1})
 			} else {
-				b.WriteString(c.Content)
+				cells = append(cells, cell{c.Content, c.Width})
 			}
 		}
-		s := b.String()
-		add(s, usedCells(s))
+		rows = append(rows, rowText(cells, width, t.e.LineWrap(y)))
+		wraps = append(wraps, t.e.LineWrap(y))
 	}
 	t.mu.Unlock()
 
@@ -247,13 +240,17 @@ func (t *cvtTerm) Text(o TextOptions) string {
 		var cur strings.Builder
 		for i, r := range rows {
 			cur.WriteString(r)
-			if full[i] && i+1 < len(rows) {
+			if wraps[i] != cvt.NoWrap && i+1 < len(rows) {
 				continue
 			}
-			joined = append(joined, cur.String())
+			joined = append(joined, strings.TrimRight(cur.String(), " "))
 			cur.Reset()
 		}
 		rows = joined
+	} else {
+		for i, r := range rows {
+			rows[i] = strings.TrimRight(r, " ")
+		}
 	}
 	if o.Trim {
 		for len(rows) > 0 && rows[len(rows)-1] == "" {
@@ -263,10 +260,43 @@ func (t *cvtTerm) Text(o TextOptions) string {
 	return strings.Join(rows, "\n")
 }
 
-// usedCells counts the cells of a rendered row up to its last non-space rune.
-func usedCells(s string) int {
-	s = strings.TrimRight(s, " ")
-	return utf8.RuneCountInString(s)
+// cell is the part of an emulator cell that text needs.
+type cell struct {
+	content string
+	width   int
+}
+
+// rowText renders one row. A soft-wrapped row keeps every column up to the
+// margin, blank ones included, since the next row continues its text; a
+// column left empty by a wide character that did not fit is not part of it.
+func rowText(cells []cell, width int, wrap cvt.Wrap) string {
+	n := len(cells)
+	switch wrap {
+	case cvt.SoftWrap:
+		n = width
+	case cvt.SoftWrapSpacer:
+		n = width - 1
+	}
+	var b strings.Builder
+	col := 0
+	for _, c := range cells {
+		if col >= n {
+			break
+		}
+		switch {
+		case c.width == 0 && c.content == "":
+			// The second half of a wide character.
+		case c.content == "":
+			b.WriteByte(' ')
+		default:
+			b.WriteString(c.content)
+		}
+		col++
+	}
+	for ; col < n; col++ {
+		b.WriteByte(' ')
+	}
+	return b.String()
 }
 
 func itoa(n int) string {

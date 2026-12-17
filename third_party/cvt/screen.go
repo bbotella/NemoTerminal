@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/exp/ordered"
@@ -17,9 +19,10 @@ type Screen struct {
 	scroll uv.Rectangle
 	// scrollback is the scrollback buffer for lines scrolled off the top.
 	scrollback *Scrollback
-	// rotate and rotateUsed are scratch space for moving lines.
+	// rotate, rotateUsed and rotateWrap are scratch space for moving lines.
 	rotate     []uv.Line
 	rotateUsed []int
+	rotateWrap []Wrap
 	// reference makes the screen use the plain cell by cell implementations
 	// instead of the fast paths, for tests to compare them.
 	reference bool
@@ -30,6 +33,9 @@ type Screen struct {
 	// of the work. Every write marks the columns it may change, and anything
 	// unusual marks the whole line.
 	used []int
+	// wrap holds, for each line, how it continues onto the next one (nemo
+	// patch: soft-wrap tracking). Lines carry it when they move.
+	wrap []Wrap
 }
 
 // NewScreen creates a new screen.
@@ -40,6 +46,7 @@ func NewScreen(w, h int) *Screen {
 	}
 	s.scroll = s.buf.Bounds()
 	s.used = make([]int, h)
+	s.wrap = make([]Wrap, h)
 	return &s
 }
 
@@ -49,6 +56,7 @@ func NewScreen(w, h int) *Screen {
 func (s *Screen) Reset() {
 	s.buf.Clear()
 	clear(s.used)
+	clear(s.wrap)
 	s.cur = Cursor{}
 	s.saved = Cursor{}
 	s.scroll = s.buf.Bounds()
@@ -105,12 +113,21 @@ func (s *Screen) Height() int {
 
 // Resize resizes the screen.
 func (s *Screen) Resize(width int, height int) {
+	oldWidth := 0
 	if s.buf == nil {
 		s.buf = uv.NewRenderBuffer(width, height)
 	} else {
+		oldWidth = s.buf.Width()
 		s.buf.Resize(width, height)
 		s.buf.Touched = nil
 	}
+	// Without reflow, rows cut or padded to a new width no longer continue
+	// one another.
+	wrap := make([]Wrap, s.buf.Height())
+	if oldWidth == width {
+		copy(wrap, s.wrap)
+	}
+	s.wrap = wrap
 	s.used = make([]int, s.buf.Height())
 	s.markAllUsed()
 	s.scroll = s.buf.Bounds()
@@ -124,6 +141,7 @@ func (s *Screen) Width() int {
 // Clear clears the screen with blank cells.
 func (s *Screen) Clear() {
 	s.ClearArea(s.Bounds())
+	s.clearWrap(0, s.buf.Height())
 }
 
 // ClearWithScrollback saves all non-empty lines to scrollback before clearing.
@@ -135,7 +153,12 @@ func (s *Screen) ClearWithScrollback() {
 		for y := 0; y < s.buf.Height(); y++ {
 			line := s.buf.Line(y)
 			if line != nil && !s.isLineEmpty(line) {
-				s.scrollback.Push(line)
+				// A line continues only onto a line that is kept too.
+				wrap := s.wrap[y]
+				if next := s.buf.Line(y + 1); next == nil || s.isLineEmpty(next) {
+					wrap = NoWrap
+				}
+				s.scrollback.pushRow(line, len(line), wrap)
 			}
 		}
 	}
@@ -366,6 +389,8 @@ func (s *Screen) DeleteCell(n int) {
 	x, y := s.cur.X, s.cur.Y
 	s.buf.DeleteCellArea(x, y, n, s.blankCell(), s.scroll)
 	s.markUsed(y, s.buf.Width())
+	// The line no longer reaches the margin it wrapped at.
+	s.setWrap(y, NoWrap)
 }
 
 // ScrollUp scrolls the content up n lines within the given region. Lines
@@ -373,7 +398,7 @@ func (s *Screen) DeleteCell(n int) {
 // moves the cursor to the top margin and performs a [ansi.DL] operation.
 // Unlike them, it leaves the cursor where it is.
 func (s *Screen) ScrollUp(n int) {
-	s.deleteLines(s.scroll.Min.Y, n)
+	s.deleteLines(s.scroll.Min.Y, n, true)
 }
 
 // ScrollDown scrolls the content down n lines within the given region. Lines
@@ -394,21 +419,25 @@ func (s *Screen) InsertLine(n int) bool {
 	}
 
 	s.insertLines(s.cur.Y, n)
+	// The line above no longer continues onto the line that follows it.
+	s.setWrap(s.cur.Y-1, NoWrap)
 	return true
 }
 
 // DeleteLine deletes n lines at the cursor position Y coordinate.
 // Only operates if cursor is within scroll region. Lines below cursor Y
 // are moved up, with blank lines inserted at the bottom of scroll region.
-// If scrollback is enabled and cursor is at top of scroll region, lines
-// are saved to the scrollback buffer before deletion.
+// Deleted lines are lost, even at the top of the screen (nemo patch: they
+// used to go to the scrollback there).
 // It returns true if the operation was successful.
 func (s *Screen) DeleteLine(n int) bool {
 	if n <= 0 || !s.cur.In(s.scroll) {
 		return false
 	}
 
-	s.deleteLines(s.cur.Y, n)
+	s.deleteLines(s.cur.Y, n, false)
+	// The line above no longer continues onto the line that follows it.
+	s.setWrap(s.cur.Y-1, NoWrap)
 	return true
 }
 
@@ -428,6 +457,7 @@ func (s *Screen) insertLines(y, n int) {
 	if s.reference || !s.fullWidth() {
 		s.buf.InsertLineArea(y, n, s.blankCell(), scroll)
 		s.markAllUsed()
+		s.shiftWrap(y, scroll.Max.Y, n, s.fullWidth())
 		return
 	}
 
@@ -443,8 +473,8 @@ func (s *Screen) insertLines(y, n int) {
 // deleteLines deletes n lines at line y of the scroll region, moving the
 // lines below up and adding blank lines at the bottom margin. Lines deleted
 // from the top of a scroll region that spans the whole width go to the
-// scrollback buffer.
-func (s *Screen) deleteLines(y, n int) {
+// scrollback buffer when save is set.
+func (s *Screen) deleteLines(y, n int, save bool) {
 	scroll := s.scroll
 	if n <= 0 || y < scroll.Min.Y || y >= scroll.Max.Y {
 		return
@@ -454,15 +484,16 @@ func (s *Screen) deleteLines(y, n int) {
 
 	// Save lines that will be deleted, since they would otherwise be lost
 	// during scroll up operations.
-	if fullWidth && s.scrollback != nil && y == scroll.Min.Y {
+	if save && fullWidth && s.scrollback != nil && y == scroll.Min.Y {
 		for i := range n {
-			s.scrollback.pushRow(s.buf.Lines[y+i], s.used[y+i])
+			s.scrollback.pushRow(s.buf.Lines[y+i], s.used[y+i], s.wrap[y+i])
 		}
 	}
 
 	if s.reference || !fullWidth {
 		s.buf.DeleteLineArea(y, n, s.blankCell(), scroll)
 		s.markAllUsed()
+		s.shiftWrap(y, scroll.Max.Y, -n, fullWidth)
 		return
 	}
 
@@ -491,10 +522,16 @@ func (s *Screen) rotateLines(top, bottom, n int) {
 	s.rotateUsed = append(s.rotateUsed[:0], used[:n]...)
 	copy(used, used[n:])
 	copy(used[len(used)-n:], s.rotateUsed)
+
+	wrap := s.wrap[top:bottom]
+	s.rotateWrap = append(s.rotateWrap[:0], wrap[:n]...)
+	copy(wrap, wrap[n:])
+	copy(wrap[len(wrap)-n:], s.rotateWrap)
 }
 
 // blankLine fills line y with blank cells.
 func (s *Screen) blankLine(y int) {
+	s.wrap[y] = NoWrap
 	line := s.buf.Lines[y]
 	if c := s.blankCell(); c != nil {
 		// Cells that take the background color aren't empty.

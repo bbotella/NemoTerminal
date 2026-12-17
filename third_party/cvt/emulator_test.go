@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"strings"
 	"testing"
@@ -1479,7 +1481,7 @@ var cases = []struct {
 		},
 		want: []string{
 			"        ",
-			"        ",
+			"  F     ", // nemo patch: up to the cursor only
 			"GHI     ",
 		},
 		pos: uv.Pos(1, 1),

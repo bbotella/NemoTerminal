@@ -9,7 +9,9 @@ only to describe compatibility.
 
 ----------------------------------------------------------------------
 This product includes charm.land/cvt (https://github.com/charmbracelet/cvt),
-licensed under the Apache License, Version 2.0. Its NOTICE file reads:
+licensed under the Apache License, Version 2.0. A modified copy of v1.0.1 is
+in third_party/cvt; the changes are listed in third_party/cvt/wrap.go. Its
+NOTICE file reads:
 
   Copyright 2026 Charmbracelet, Inc.
 

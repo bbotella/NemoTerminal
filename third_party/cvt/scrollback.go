@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"slices"
 
@@ -16,7 +18,10 @@ const DefaultScrollbackSize = 10000
 type Scrollback struct {
 	// lines holds the lines, oldest at head once the buffer is full. Until
 	// then head is 0 and new lines are appended.
-	lines    []uv.Line
+	lines []uv.Line
+	// wraps holds, at the same index as lines, how each line continues
+	// onto the next one (nemo patch: soft-wrap tracking).
+	wraps    []Wrap
 	head     int
 	maxLines int
 	sink     func(uv.Line)
@@ -38,12 +43,15 @@ func NewScrollback(maxLines int) *Scrollback {
 //
 // The line is copied, so the caller may reuse it.
 func (s *Scrollback) Push(line uv.Line) {
-	s.pushRow(line, len(line))
+	s.pushRow(line, len(line), NoWrap)
 }
 
 // pushRow is Push for a line that is known to be blank from column used on,
 // which saves looking at the blank cells to trim them.
-func (s *Scrollback) pushRow(line uv.Line, used int) {
+//
+// wrap records how the line continues onto the next one. A soft-wrapped line
+// keeps its trailing blank cells, which are part of the text it continues.
+func (s *Scrollback) pushRow(line uv.Line, used int, wrap Wrap) {
 	if s == nil || s.maxLines <= 0 {
 		return
 	}
@@ -51,7 +59,10 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 	// Trim trailing empty cells. This helps with wrapping and window
 	// resizing.
 	n := min(used, len(line))
-	for n > 0 && isBlank(&line[n-1]) {
+	if wrap != NoWrap {
+		n = len(line)
+	}
+	for wrap == NoWrap && n > 0 && isBlank(&line[n-1]) {
 		n--
 	}
 
@@ -62,6 +73,7 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 
 	if len(s.lines) < s.maxLines {
 		s.lines = append(s.lines, slices.Clone(line[:n]))
+		s.wraps = append(s.wraps, wrap)
 		return
 	}
 
@@ -76,6 +88,7 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 		old = slices.Clone(line[:n])
 	}
 	s.lines[s.head] = old
+	s.wraps[s.head] = wrap
 	s.head++
 	if s.head == len(s.lines) {
 		s.head = 0
@@ -84,7 +97,8 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 
 // SetSink makes Push hand each line to fn instead of keeping a copy of it,
 // for a caller that stores scrolled-off lines its own way. fn gets the line
-// without its trailing blank cells, and may only read it during the call: the
+// without its trailing blank cells (a soft-wrapped line keeps them; its wrap
+// state is not passed on), and may only read it during the call: the
 // cells are the screen's. A nil fn keeps lines in the buffer again.
 //
 // fn runs while the emulator is writing, so it must not call back into the
@@ -153,16 +167,33 @@ func (s *Scrollback) SetMaxLines(maxLines int) {
 		return
 	}
 
-	lines := s.Lines()
-	if len(lines) > maxLines {
+	s.maxLines = maxLines
+	s.setLines(s.Lines(), s.orderedWraps())
+}
+
+// orderedWraps returns the wrap state of every line, oldest first.
+func (s *Scrollback) orderedWraps() []Wrap {
+	if s.head == 0 {
+		return s.wraps
+	}
+	wraps := make([]Wrap, 0, len(s.wraps))
+	wraps = append(wraps, s.wraps[s.head:]...)
+	return append(wraps, s.wraps[:s.head]...)
+}
+
+// setLines replaces the contents with lines, oldest first, and their wrap
+// states, keeping only the newest maxLines. The buffer takes the lines over.
+func (s *Scrollback) setLines(lines []uv.Line, wraps []Wrap) {
+	if len(lines) > s.maxLines {
 		// Remove oldest lines
-		lines = lines[len(lines)-maxLines:]
+		drop := len(lines) - s.maxLines
+		lines, wraps = lines[drop:], wraps[drop:]
 	}
 	// Copy the lines in order into a new buffer, which also lets go of the
 	// lines that were removed.
-	s.lines = append(make([]uv.Line, 0, max(len(lines), min(maxLines, 1000))), lines...)
+	s.lines = append(make([]uv.Line, 0, max(len(lines), min(s.maxLines, 1000))), lines...)
+	s.wraps = append(make([]Wrap, 0, cap(s.lines)), wraps...)
 	s.head = 0
-	s.maxLines = maxLines
 }
 
 // Line returns the line at the given index.
@@ -180,6 +211,19 @@ func (s *Scrollback) Line(index int) uv.Line {
 		index -= len(s.lines)
 	}
 	return s.lines[index]
+}
+
+// Wrap returns how the line at the given index continues onto the next one:
+// [NoWrap] for an out-of-bounds index. Index 0 is the oldest line.
+func (s *Scrollback) Wrap(index int) Wrap {
+	if s == nil || index < 0 || index >= len(s.lines) {
+		return NoWrap
+	}
+	index += s.head
+	if index >= len(s.lines) {
+		index -= len(s.lines)
+	}
+	return s.wraps[index]
 }
 
 // Lines returns all lines in the scrollback buffer.
@@ -206,6 +250,7 @@ func (s *Scrollback) Clear() {
 	}
 	clear(s.lines)
 	s.lines = s.lines[:0]
+	s.wraps = s.wraps[:0]
 	s.head = 0
 }
 

@@ -1,0 +1,33 @@
+# covers: TERM-FORMAT-001 TERM-FORMAT-003 TERM-RESIZE-003
+# capture --unwrap joins rows only where the terminal soft-wrapped: a line
+# exactly as wide as the screen and ended by a newline stays its own line.
+# The soft wrap survives scrolling into the scrollback, an erased row loses
+# it, and a change of width reflows the text.
+
+cli new work
+
+# A line of exactly 80 columns, then one of 85, on an 80-column screen.
+cli run -s work --label exact --keep-open --wait -- sh -c 'printf "%080d\n" 0 | tr 0 x; printf "%085d\n" 1 | tr 0 y; echo end'
+cli capture -s work -b exact --trim
+golden exact-plain
+cli capture -s work -b exact --trim --unwrap
+golden exact-unwrap
+
+# Wrapped lines scrolled into the scrollback stay joined.
+cli run -s work --label scrolled --keep-open --wait -- sh -c 'i=1; while [ $i -le 30 ]; do printf "L%02d%082d\n" $i 0 | tr 0 x; i=$((i+1)); done'
+cli capture -s work -b scrolled --trim --unwrap
+golden scrolled-unwrap
+
+# Erasing a wrapped row to its end (EL) or erasing characters in it (ECH)
+# breaks the wrap; erasing to its left (EL 1) keeps it.
+cli run -s work --label erased --keep-open --wait -- sh -c 'printf "%085d\n" 0 | tr 0 x; printf "\033[2A\033[5G\033[K\n\n"; printf "%085d\n" 0 | tr 0 y; printf "\033[2A\033[10G\033[2X\n\n"; printf "%085d\n" 0 | tr 0 z; printf "\033[2A\033[5G\033[1K\n\n"'
+cli capture -s work -b erased --trim --unwrap
+golden erased-unwrap
+
+# Narrowing the screen reflows the text; unwrapping gives the lines back.
+cli run -s work --label reflow --keep-open --wait -- sh -c 'printf "%085d\n" 0 | tr 0 x; printf "%080d\n" 2 | tr 0 y; echo end'
+cli block call -s work -b reflow resize '{"columns":40,"rows":24}'
+cli capture -s work -b reflow --trim
+golden reflow-plain
+cli capture -s work -b reflow --trim --unwrap
+golden reflow-unwrap

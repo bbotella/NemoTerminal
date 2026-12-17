@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"io"
 
@@ -549,9 +551,14 @@ func (e *Emulator) registerDefaultCsiHandlers() {
 			rect2 := uv.Rect(0, y+1, width, height-y-1) // next line onwards
 			e.scr.FillArea(e.scr.blankCell(), rect1)
 			e.scr.FillArea(e.scr.blankCell(), rect2)
+			e.scr.clearWrap(y, height)
 		case 1: // Erase screen above (including cursor)
-			rect := uv.Rect(0, 0, width, y+1)
-			e.scr.FillArea(e.scr.blankCell(), rect)
+			// The lines above, then the cursor line up to the cursor, as
+			// with EL 1 (nemo patch: the whole cursor line was erased).
+			e.scr.FillArea(e.scr.blankCell(), uv.Rect(0, 0, width, y))
+			e.scr.FillArea(e.scr.blankCell(), uv.Rect(0, y, x+1, 1))
+			// The cursor line keeps its wrap, as with EL 1.
+			e.scr.clearWrap(0, y)
 		case 2: // erase screen
 			// Save screen content to scrollback before clearing
 			e.scr.ClearWithScrollback()
@@ -588,6 +595,7 @@ func (e *Emulator) registerDefaultCsiHandlers() {
 		case 2: // Erase entire line
 			rect := uv.Rect(0, y, w, 1)
 			e.scr.FillArea(e.scr.blankCell(), rect)
+			e.scr.setWrap(y, NoWrap)
 		default:
 			return false
 		}

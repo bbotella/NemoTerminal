@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"image/color"
 	"io"
@@ -242,7 +244,22 @@ func (e *Emulator) CursorStyle() (style CursorStyle, blink bool) {
 }
 
 // Resize resizes the terminal.
+//
+// The main screen is reflowed: lines joined by soft wraps are laid out again
+// at the new width, its scrollback included (nemo patch). The alternate
+// screen is cut or padded.
 func (e *Emulator) Resize(width int, height int) {
+	main := &e.scrs[0]
+	if e.scr == main {
+		e.atPhantom = main.reflow(width, height, e.atPhantom)
+		e.tabstops = uv.DefaultTabStops(width)
+		if e.isModeSet(ansi.ModeInBandResize) {
+			_, _ = io.WriteString(e.pw, ansi.InBandResize(e.Height(), e.Width(), 0, 0))
+		}
+		return
+	}
+	main.reflow(width, height, false)
+
 	x, y := e.scr.CursorPosition()
 	if e.atPhantom {
 		if x < width-1 {
@@ -264,10 +281,7 @@ func (e *Emulator) Resize(width int, height int) {
 		x = width - 1
 	}
 
-	e.scrs[0].Resize(width, height)
-	if e.IsAltScreen() { // otherwise sized as it is switched to
-		e.scrs[1].Resize(width, height)
-	}
+	e.scrs[1].Resize(width, height)
 	e.tabstops = uv.DefaultTabStops(width)
 
 	e.setCursor(x, y)

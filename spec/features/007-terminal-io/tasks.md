@@ -10,3 +10,4 @@
 - [x] T8 unit tests for T7 and env precedence
 - [x] T9 the data stream `/api/data` (spike S2), needed by 013-attach
 - [x] T10 resize from attached clients (TERM-RESIZE-001)
+- [x] T11 soft-wrap flags and reflow in the vendored cvt (TERM-FORMAT-003, TERM-RESIZE-003, DEV-003)
