@@ -129,6 +129,7 @@ func newRoot(g *globals) *cobra.Command {
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
 		newGhosttyCmd(g), newSkillCmd(g), newInternalCmd(g),
+		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g),
 	)
 	return root
 }
@@ -136,7 +137,7 @@ func newRoot(g *globals) *cobra.Command {
 // ---- locations ------------------------------------------------------------
 
 func defaultRuntimeDir() string {
-	if d := os.Getenv("NEMO_RUNTIME_DIR"); d != "" {
+	if d := env("RUNTIME_DIR"); d != "" {
 		return d
 	}
 	home, _ := os.UserHomeDir()
@@ -155,7 +156,7 @@ func defaultEndpoint() clientcore.Endpoint {
 }
 
 func defaultStateDir() string {
-	if d := os.Getenv("NEMO_STATE_DIR"); d != "" {
+	if d := env("STATE_DIR"); d != "" {
 		return d
 	}
 	home, _ := os.UserHomeDir()
@@ -242,7 +243,12 @@ func startDetachedServer() error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// The server must not inherit pane variables of the shell that started it.
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "NEMO_BLOCK") && !strings.HasPrefix(kv, "NEMO_SESSION") {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "NEMO_BLOCK", "NEMO_SESSION", "NEMO_SERVER", "NEMO_CLIENT":
+			continue // pane identity never leaks into the server
+		}
+		if !strings.HasPrefix(k, "REX_") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
