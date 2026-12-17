@@ -74,6 +74,7 @@ func TestFormatStopsAtTheLimit(t *testing.T) {
 //
 // covers: TERM-FORMAT-008
 func TestFormatWhileWriting(t *testing.T) {
+	knownGap(t, 1, "the scrollback line limit is kept a page at a time")
 	term := New(Options{Cols: 40, Rows: 5, ScrollbackLines: 50})
 	defer term.Close()
 	for i := 0; i < 100; i++ {

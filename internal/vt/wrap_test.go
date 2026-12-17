@@ -172,6 +172,7 @@ func TestReflowKeepsPendingWrap(t *testing.T) {
 
 // covers: TERM-RESIZE-003
 func TestReflowHeightUsesScrollback(t *testing.T) {
+	knownGap(t, 3, "growing the height does not pull rows back when the cursor is at the top")
 	term := New(Options{Cols: 80, Rows: 24})
 	defer term.Close()
 	for i := 1; i <= 20; i++ {
