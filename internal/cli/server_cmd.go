@@ -27,7 +27,7 @@ func newServerCmd(g *globals) *cobra.Command {
 }
 
 func newServerRunCmd(g *globals) *cobra.Command {
-	var listen, stateDir, config, logLevel string
+	var listen, stateDir, config, logLevel, cpuProfile, memProfile string
 	var exitEmpty, restore bool
 	c := &cobra.Command{
 		Use:   "run",
@@ -75,6 +75,11 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			done, err := startProfiles(cpuProfile, memProfile)
+			if err != nil {
+				return err
+			}
+			defer done()
 			return srv.Serve(ctx)
 		},
 	}
@@ -85,6 +90,11 @@ func newServerRunCmd(g *globals) *cobra.Command {
 	f.BoolVar(&exitEmpty, "exit-empty", false, "shut down once the last session and the last client are gone")
 	f.BoolVar(&restore, "restore", true, "bring back sessions saved by the last run; =false starts empty and keeps no saves")
 	f.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
+	// Development aids (tools/bench), left out of the help.
+	f.StringVar(&cpuProfile, "cpuprofile", "", "write a CPU profile to FILE")
+	f.StringVar(&memProfile, "memprofile", "", "write a heap profile to FILE at exit")
+	_ = f.MarkHidden("cpuprofile")
+	_ = f.MarkHidden("memprofile")
 	return c
 }
 

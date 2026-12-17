@@ -94,6 +94,13 @@ func (d *DataConn) Read(ctx context.Context) (Frame, error) {
 	return f, err
 }
 
+// ReadRaw returns the next message as it arrived, for subprotocols whose
+// messages are not nemo.data.terminal.v1 frames (rex.data.terminal.v1).
+func (d *DataConn) ReadRaw(ctx context.Context) ([]byte, error) {
+	_, b, err := d.ws.Read(ctx)
+	return b, err
+}
+
 // Input sends bytes to the program.
 func (d *DataConn) Input(ctx context.Context, p []byte) error {
 	return d.ws.Write(ctx, websocket.MessageBinary, append([]byte{proto.FrameInput}, p...))
