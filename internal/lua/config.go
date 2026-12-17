@@ -40,7 +40,8 @@ func (b *Binding) ActionName() string {
 	return b.Action
 }
 
-// Removal is an rex.unbind call that also applies to client defaults.
+// Removal is an rex.unbind call that also applies to client defaults. A
+// removal with a mode and no keys comes from rex.unbind{ mode = NAME }.
 type Removal struct {
 	Key    ParsedKey
 	Action string
@@ -499,6 +500,17 @@ func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) Keymap
 	// The config's removals apply to the client's defaults; its own
 	// bindings were already removed while it loaded.
 	for _, r := range c.Removals {
+		if r.Key.Keys == nil {
+			// rex.unbind{ mode = NAME } hides the whole mode below it.
+			kept := stack[:0]
+			for _, e := range stack {
+				if e.layer != 0 || e.b.Mode != r.Key.Mode {
+					kept = append(kept, e)
+				}
+			}
+			stack = kept
+			continue
+		}
 		// A mode key unbound without an action is blocked, not a removal
 		// that must match something.
 		if removeFrom(1, r.Key.Mode, r.Key.Keys, r.Action) == 0 && !(r.Key.Mode != "" && r.Action == "") {

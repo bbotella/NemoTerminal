@@ -1,0 +1,6 @@
+KEY    ACTION     ARGS             SOURCE
+cmd+c  pane.zoom  {"caught":true}  init.lua:2
+
+config: $WORK/init.lua (exists: yes, generation: 5)
+instance: <uuid:1>
+hash: <sha256>

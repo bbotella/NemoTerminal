@@ -1,0 +1,11 @@
+KEY    ACTION     ARGS  SOURCE
+cmd+n  pane.zoom  -     init.lua:1
+
+config: $WORK/init.lua (exists: yes, generation: 2)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:2: unknown key "hyper"
+error init.lua:3: rex.bind: expected an action name or function, got number
+error init.lua:4: rex.bind: expected a table, got number
+error init.lua:5: rex.mode: expected a table, got number
+error init.lua:6: unknown key "hyper"

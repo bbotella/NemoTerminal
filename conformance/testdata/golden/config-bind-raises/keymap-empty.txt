@@ -1,0 +1,7 @@
+KEY    ACTION     ARGS  SOURCE
+cmd+n  pane.zoom  -     init.lua:1
+
+config: $WORK/init.lua (exists: yes, generation: 4)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:2: action name is required

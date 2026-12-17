@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 
@@ -237,6 +238,46 @@ func (r *runtime) install() {
 
 // ---- key bindings (config) ---------------------------------------------
 
+// checkBindArgs finds the first value in a binding's argument table that
+// has no JSON form, naming it the way KEY-BIND-003 describes: functions,
+// threads and userdata, infinite and NaN numbers, a table that contains
+// itself, and table keys that are neither strings nor numbers.
+func checkBindArgs(t *lua.LTable, seen map[*lua.LTable]bool) error {
+	if seen[t] {
+		return fmt.Errorf("cannot encode a table that contains itself")
+	}
+	seen[t] = true
+	defer delete(seen, t)
+	var err error
+	t.ForEach(func(k, v lua.LValue) {
+		if err != nil {
+			return
+		}
+		switch k.(type) {
+		case lua.LString, lua.LNumber:
+		default:
+			err = fmt.Errorf("cannot encode Lua table key %s as JSON object key", k.Type())
+			return
+		}
+		err = checkBindValue(v, seen)
+	})
+	return err
+}
+
+func checkBindValue(v lua.LValue, seen map[*lua.LTable]bool) error {
+	switch x := v.(type) {
+	case lua.LNumber:
+		if f := float64(x); math.IsInf(f, 0) || math.IsNaN(f) {
+			return fmt.Errorf("cannot encode infinity or NaN as JSON")
+		}
+	case *lua.LTable:
+		return checkBindArgs(x, seen)
+	case *lua.LFunction, *lua.LState, *lua.LUserData:
+		return fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
+	}
+	return nil
+}
+
 func (r *runtime) bind(L *lua.LState) int {
 	if r.kind == kindScript {
 		return 0 // no effect in scripts
@@ -246,50 +287,60 @@ func (r *runtime) bind(L *lua.LState) int {
 	}
 	c := r.cfg
 	keyV := L.Get(1)
-	key, ok := keyV.(lua.LString)
+	key, ok := keyString(keyV)
 	if !ok {
 		r.diag("error", fmt.Sprintf("rex.bind: expected a string, got %s", typeName(keyV)))
 		return 0
 	}
-	pk, err := ParseKey(string(key))
-	if err != nil {
-		r.diag("error", err.Error())
-		return 0
-	}
-	b := &Binding{Key: pk, Source: r.where()}
+	// The checks run in the reference's order (KEY-BIND-001, KEY-BIND-003):
+	// the argument types are noted and the call dropped, but an empty
+	// action name or arguments that cannot become JSON raise an error that
+	// stops the file, before the key itself is parsed.
+	var action string
+	fn, isFn := L.Get(2).(*lua.LFunction)
 	switch a := L.Get(2).(type) {
 	case lua.LString:
-		if a == "" {
-			r.diag("error", "action name is required")
-			return 0
-		}
-		b.Action = string(a)
+		action = string(a)
 	case *lua.LFunction:
-		if pk.Mode != "" {
-			r.diag("error", fmt.Sprintf("rex.bind: %q binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that", string(key)),
-				func(d *Diagnostic) { d.Mode = pk.Mode })
-			return 0
-		}
-		b.Fn = a
 	default:
 		r.diag("error", fmt.Sprintf("rex.bind: expected an action name or function, got %s", typeName(L.Get(2))))
 		return 0
 	}
+	if !isFn && action == "" {
+		L.RaiseError("action name is required")
+	}
+	var args any
 	if L.GetTop() >= 3 && L.Get(3) != lua.LNil {
 		t, ok := L.Get(3).(*lua.LTable)
 		if !ok {
 			r.diag("error", fmt.Sprintf("rex.bind: expected a table, got %s", typeName(L.Get(3))))
 			return 0
 		}
+		if err := checkBindArgs(t, map[*lua.LTable]bool{}); err != nil {
+			L.RaiseError("binding arguments: %s", err.Error())
+		}
 		g, err := ToGo(t)
 		if err != nil {
-			r.diag("error", "rex.bind: "+err.Error())
-			return 0
+			L.RaiseError("binding arguments: %s", err.Error())
 		}
 		if _, isArr := g.([]any); isArr {
 			g = map[string]any{}
 		}
-		b.Args = g
+		args = g
+	}
+	pk, err := ParseKey(string(key))
+	if err != nil {
+		r.diag("error", err.Error())
+		return 0
+	}
+	if isFn && pk.Mode != "" {
+		r.diag("error", fmt.Sprintf("rex.bind: %q binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that", string(key)),
+			func(d *Diagnostic) { d.Mode = pk.Mode })
+		return 0
+	}
+	b := &Binding{Key: pk, Source: r.where(), Action: action, Args: args}
+	if isFn {
+		b.Fn = fn
 	}
 	c.nextID++
 	b.id = c.nextID
@@ -326,117 +377,206 @@ func (r *runtime) unbind(L *lua.LState) int {
 		L.RaiseError("rex.unbind: can only be called while the file loads")
 	}
 	c := r.cfg
-	switch a := L.Get(1).(type) {
-	case *lua.LTable:
-		if mode, ok := a.RawGetString("mode").(lua.LString); ok && a.RawGetString("key") == lua.LNil {
-			// rex.unbind{ mode = NAME }: drop the mode together with everything in it.
+	if a, ok := L.Get(1).(*lua.LTable); ok {
+		if id, known := r.bindingIDs[a]; known {
+			// rex.unbind(binding) removes exactly one binding.
 			n := 0
 			kept := c.Bindings[:0]
 			for _, b := range c.Bindings {
-				if b.Key.Mode == string(mode) {
+				if n == 0 && id == b.id {
 					n++
 					continue
 				}
 				kept = append(kept, b)
 			}
 			c.Bindings = kept
-			ms := c.Modes[:0]
-			for _, m := range c.Modes {
-				if m.Name != string(mode) {
-					ms = append(ms, m)
-				}
-			}
-			c.Modes = ms
-			rs := c.Removals[:0]
-			for _, rm := range c.Removals {
-				if rm.Key.Mode != string(mode) {
-					rs = append(rs, rm)
-				}
-			}
-			c.Removals = rs
 			L.Push(lua.LNumber(n))
 			return 1
 		}
-		// rex.unbind(binding) removes exactly one binding.
-		id := r.bindingIDs[a]
-		n := 0
-		kept := c.Bindings[:0]
-		for _, b := range c.Bindings {
-			if n == 0 && int(id) == b.id {
-				n++
-				continue
-			}
-			kept = append(kept, b)
-		}
-		c.Bindings = kept
-		L.Push(lua.LNumber(n))
-		return 1
-	case lua.LString:
-		pk, err := ParseKey(string(a))
-		if err != nil {
-			r.diag("error", err.Error())
+		mode, msg := unbindModeField(a)
+		if msg != "" {
+			r.diag("error", "rex.unbind: "+msg)
 			L.Push(lua.LNumber(0))
 			return 1
 		}
-		var action string
-		var fn *lua.LFunction
-		switch t := L.Get(2).(type) {
-		case lua.LString:
-			action = string(t)
-		case *lua.LFunction:
-			fn = t
-		}
+		// rex.unbind{ mode = NAME }: drop the mode together with everything
+		// in it, and record a removal that hides the client's own bindings
+		// in that mode (KEY-UNBIND-001).
 		n := 0
 		kept := c.Bindings[:0]
 		for _, b := range c.Bindings {
-			if b.Key.Mode == pk.Mode && equalKeys(b.Key.Keys, pk.Keys) &&
-				(action == "" && fn == nil || action != "" && b.Action == action || fn != nil && b.Fn == fn) {
+			if b.Key.Mode == mode {
 				n++
 				continue
 			}
 			kept = append(kept, b)
 		}
 		c.Bindings = kept
-		if fn == nil {
-			c.Removals = append(c.Removals, &Removal{Key: pk, Action: action, Source: r.where()})
+		ms := c.Modes[:0]
+		for _, m := range c.Modes {
+			if m.Name != mode {
+				ms = append(ms, m)
+			}
 		}
-		if pk.Mode != "" && action == "" && fn == nil {
-			m := c.touchMode(pk.Mode, r.where())
-			m.Blocked = append(m.Blocked, pk.Keys)
+		c.Modes = ms
+		rs := c.Removals[:0]
+		for _, rm := range c.Removals {
+			if rm.Key.Mode != mode {
+				rs = append(rs, rm)
+			}
 		}
+		c.Removals = append(rs, &Removal{Key: ParsedKey{Mode: mode}, Source: r.where()})
 		L.Push(lua.LNumber(n))
 		return 1
 	}
-	r.diag("error", fmt.Sprintf("rex.unbind: expected a string or table, got %s", typeName(L.Get(1))))
-	L.Push(lua.LNumber(0))
+	keyV := L.Get(1)
+	key, ok := keyString(keyV)
+	if !ok {
+		r.diag("error", fmt.Sprintf("rex.unbind: expected a string, got %s", typeName(keyV)))
+		L.Push(lua.LNumber(0))
+		return 1
+	}
+	pk, err := ParseKey(key)
+	if err != nil {
+		r.diag("error", err.Error())
+		L.Push(lua.LNumber(0))
+		return 1
+	}
+	var action string
+	var fn *lua.LFunction
+	switch t := L.Get(2).(type) {
+	case *lua.LNilType:
+	case lua.LString:
+		if t == "" {
+			L.RaiseError("action name is required")
+		}
+		action = string(t)
+	case *lua.LFunction:
+		fn = t
+	default:
+		r.diag("error", fmt.Sprintf("rex.unbind: expected an action name or function, got %s", typeName(t)))
+		L.Push(lua.LNumber(0))
+		return 1
+	}
+	n := 0
+	kept := c.Bindings[:0]
+	for _, b := range c.Bindings {
+		if b.Key.Mode == pk.Mode && equalKeys(b.Key.Keys, pk.Keys) &&
+			(action == "" && fn == nil || action != "" && b.Action == action || fn != nil && b.Fn == fn) {
+			n++
+			continue
+		}
+		kept = append(kept, b)
+	}
+	c.Bindings = kept
+	if fn == nil {
+		c.Removals = append(c.Removals, &Removal{Key: pk, Action: action, Source: r.where()})
+	}
+	if pk.Mode != "" && action == "" && fn == nil {
+		m := c.touchMode(pk.Mode, r.where())
+		m.Blocked = append(m.Blocked, pk.Keys)
+	}
+	L.Push(lua.LNumber(n))
 	return 1
+}
+
+// keyString accepts a key given as a string, or as a number Lua turns
+// into one, the way Lua's own string arguments do.
+func keyString(v lua.LValue) (string, bool) {
+	switch x := v.(type) {
+	case lua.LString:
+		return string(x), true
+	case lua.LNumber:
+		return x.String(), true
+	}
+	return "", false
+}
+
+// unbindModeField reads the table form rex.unbind{ mode = NAME } and
+// returns the mode, or the problem with the table (KEY-UNBIND-002).
+func unbindModeField(t *lua.LTable) (string, string) {
+	const want = "expected { mode = name } or a binding from rex.bindings"
+	if t.RawGetString("key") != lua.LNil {
+		return "", want + `, but the table has the field "key"`
+	}
+	switch m := t.RawGetString("mode").(type) {
+	case *lua.LNilType:
+		return "", want
+	case lua.LString:
+		if m == "" {
+			return "", want
+		}
+		if !ValidModeName(string(m)) {
+			return "", modeNameError(string(m)).Error()
+		}
+		return string(m), ""
+	default:
+		return "", fmt.Sprintf(`field "mode" must be a string, got %s`, typeName(m))
+	}
 }
 
 func (r *runtime) mode(L *lua.LState) int {
 	if r.kind == kindScript || !r.loadOnly("rex.mode") {
 		return 0
 	}
-	name := L.CheckString(1)
-	if !ValidModeName(name) {
-		r.diag("error", modeNameError(name).Error())
+	// A malformed call is noted and declares nothing (KEY-MODE-002).
+	nameV := L.Get(1)
+	name, ok := nameV.(lua.LString)
+	switch {
+	case !ok:
+		r.diag("error", fmt.Sprintf("rex.mode: expected a string, got %s", typeName(nameV)))
+		return 0
+	case name == "":
+		r.diag("error", "rex.mode: a mode needs a name")
+		return 0
+	case !ValidModeName(string(name)):
+		r.diag("error", "rex.mode: "+modeNameError(string(name)).Error())
 		return 0
 	}
-	m := r.cfg.touchMode(name, r.where())
-	m.Declared = true
-	m.Source = r.where()
-	if opts, ok := L.Get(2).(*lua.LTable); ok {
-		var bad string
+	exclusive := false
+	var unknown []string
+	switch opts := L.Get(2).(type) {
+	case *lua.LNilType:
+	case *lua.LTable:
+		var msg string
 		opts.ForEach(func(k, v lua.LValue) {
-			if k.String() == "exclusive" {
-				m.Exclusive = lua.LVAsBool(v)
-			} else if bad == "" {
-				bad = k.String()
+			if msg != "" {
+				return
+			}
+			ks, ok := k.(lua.LString)
+			switch {
+			case !ok:
+				msg = fmt.Sprintf("rex.mode: option names must be strings, got %s", typeName(k))
+			case ks == "exclusive":
+				b, isBool := v.(lua.LBool)
+				if !isBool {
+					msg = fmt.Sprintf("rex.mode: option \"exclusive\" must be a boolean, got %s", typeName(v))
+				}
+				exclusive = bool(b)
+			default:
+				unknown = append(unknown, string(ks))
 			}
 		})
-		if bad != "" {
-			r.diag("warning", fmt.Sprintf("rex.mode: unknown option %q", bad))
+		if msg != "" {
+			r.diag("error", msg)
+			return 0
 		}
+	default:
+		r.diag("error", fmt.Sprintf("rex.mode: expected a table, got %s", typeName(opts)))
+		return 0
 	}
+	sort.Strings(unknown)
+	for _, k := range unknown {
+		r.diag("warning", fmt.Sprintf("rex.mode: option %q is not supported by this version of Rex and was ignored", k))
+	}
+	m := r.cfg.touchMode(string(name), r.where())
+	if m.Declared {
+		r.diag("warning", fmt.Sprintf("mode %q is already declared at %s, so this declaration replaces its options", string(name), m.Source),
+			func(d *Diagnostic) { d.Mode = string(name) })
+	}
+	m.Declared = true
+	m.Source = r.where()
+	m.Exclusive = exclusive
 	return 0
 }
 

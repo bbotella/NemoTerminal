@@ -1,0 +1,85 @@
+# covers: KEY-BIND-003, KEY-MODE-002, KEY-UNBIND-002, CFG-RELOAD-001, CFG-CLI-001, CFG-CLI-002, CFG-CLI-003
+# Most rex.bind mistakes drop only that call, so a reload still applies the
+# file's other bindings. An empty action name or an argument table with no
+# JSON form raises a Lua error instead: the file stops there, the reload
+# fails, and the server keeps the keymap of the last good read. The same
+# holds for rex.unbind with an empty action name. Malformed rex.mode calls
+# declare nothing; rex.unbind{ mode = NAME } also hides the client's own
+# bindings in that mode.
+
+cp mistakes.lua init.lua
+! cli config reload
+golden reload-mistakes
+! cli keymap
+golden keymap-mistakes
+
+cp args.lua init.lua
+! cli config reload
+golden reload-args
+! cli keymap
+golden keymap-args
+
+cp empty.lua init.lua
+! cli config reload
+golden reload-empty
+! cli keymap
+golden keymap-empty
+
+cp caught.lua init.lua
+cli config reload
+golden reload-caught
+cli keymap
+golden keymap-caught
+
+cp modes.lua init.lua
+! cli config reload
+golden reload-modes
+! cli keymap --request request.json
+golden keymap-modes
+
+cp unbind.lua init.lua
+! cli config reload
+golden reload-unbind
+
+-- init.lua --
+rex.bind("cmd+k", "pane.zoom")
+-- mistakes.lua --
+rex.bind("cmd+n", "pane.zoom")
+rex.bind("cmd+hyper", "pane.zoom")
+rex.bind("cmd+j", 42)
+rex.bind("cmd+j", "pane.split", 5)
+rex.mode("resize", 5)
+rex.unbind("cmd+hyper")
+-- args.lua --
+rex.set("resume.defaults", false)
+rex.bind("cmd+m", "pane.zoom")
+rex.bind("cmd+hyper", "pane.split", { f = function() end })
+rex.bind("cmd+j", 42)
+-- empty.lua --
+rex.bind("cmd+e", "pane.zoom")
+rex.bind("cmd+j", "", 5)
+rex.bind("cmd+j", 42)
+-- caught.lua --
+local ok = pcall(rex.bind, "cmd+j", "pane.split", { n = 0/0 })
+rex.bind("cmd+c", "pane.zoom", { caught = not ok })
+-- modes.lua --
+rex.mode("vi", { exclusive = true })
+rex.mode("vi", { exclusive = "yes" })
+rex.mode("vi", { zz = 1, exclusive = false, yy = 2 })
+rex.mode("a", 5)
+rex.mode("b", { [1] = true })
+rex.mode(5)
+rex.mode("")
+rex.unbind({ mode = "vi" })
+rex.unbind({ key = "cmd+k" })
+rex.unbind({ mode = 5 })
+rex.unbind({})
+rex.unbind(true)
+rex.unbind("cmd+k", 5)
+rex.bind(7, "pane.zoom")
+-- unbind.lua --
+rex.bind("cmd+u", "pane.zoom")
+rex.unbind("cmd+u", "")
+rex.bind("cmd+j", 42)
+-- request.json --
+{"defaults":[{"name":"app","bindings":[{"keys":["x"],"action":"pane.zoom","mode":"vi"},{"keys":["y"],"action":"pane.zoom","mode":"other"}],"removals":[]}]}

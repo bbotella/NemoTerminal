@@ -1,0 +1,23 @@
+KEY      ACTION     ARGS  SOURCE
+7        pane.zoom  -     init.lua:14
+other/y  pane.zoom  -     app
+
+MODE   EXCLUSIVE  BLOCKED
+other  no         -
+
+config: $WORK/init.lua (exists: yes, generation: 6)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:2: rex.mode: option "exclusive" must be a boolean, got string
+warning init.lua:3: rex.mode: option "yy" is not supported by this version of Rex and was ignored
+warning init.lua:3: rex.mode: option "zz" is not supported by this version of Rex and was ignored
+warning init.lua:3: mode "vi" is already declared at $WORK/init.lua:1, so this declaration replaces its options
+error init.lua:4: rex.mode: expected a table, got number
+error init.lua:5: rex.mode: option names must be strings, got number
+error init.lua:6: rex.mode: expected a string, got number
+error init.lua:7: rex.mode: a mode needs a name
+error init.lua:9: rex.unbind: expected { mode = name } or a binding from rex.bindings, but the table has the field "key"
+error init.lua:10: rex.unbind: field "mode" must be a string, got number
+error init.lua:11: rex.unbind: expected { mode = name } or a binding from rex.bindings
+error init.lua:12: rex.unbind: expected a string, got boolean
+error init.lua:13: rex.unbind: expected an action name or function, got number

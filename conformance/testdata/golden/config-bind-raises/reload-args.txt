@@ -1,0 +1,2 @@
+generation: 3
+error init.lua:3: binding arguments: cannot encode Lua function as JSON

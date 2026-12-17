@@ -31,7 +31,7 @@ same table is also reachable as `nemo` (nemo-extension). `print` writes to the s
 ### CFG-LOAD-002: Errors and diagnostics
 Verification: unit
 When a call into `rex` is malformed, only that call is dropped, a diagnostic notes it, and loading
-carries on. A Lua error (a syntax error, or an error the file raises) stops the load; it is recorded as an
+carries on. The exceptions are the mistakes of KEY-BIND-003, which raise a Lua error. A Lua error (a syntax error, or an error the file raises) stops the load; it is recorded as an
 error diagnostic and the load counts as failed. A diagnostic has a `severity` (`error` or `warning`),
 a `message`, and usually a `source` `FILE:LINE`, where FILE is relative to the config directory
 (`keys.lua:2` for a required file). Some also carry `mode`, `action` or `key`. In text output each one is
@@ -97,14 +97,28 @@ function there is an error.
 ### KEY-BIND-001: rex.bind
 Verification: unit
 `rex.bind(key, action[, args])` adds a binding; `action` names an action or is a Lua function, `args` an
-optional table. Errors: `rex.bind: expected a string, got TYPE` (key), `rex.bind: expected an action
-name or function, got TYPE`, `action name is required` (empty name), `rex.bind: expected a table, got
-TYPE` (args). Binding a key again stacks the new binding on top; the newest wins.
+optional table. A number given as the key is read as its string form. Errors, each dropping the call:
+`rex.bind: expected a string, got TYPE` (key), `rex.bind: expected an action name or function, got
+TYPE`, `rex.bind: expected a table, got TYPE` (args), then the key's own parse errors and the mode
+function error of KEY-MODE-001. The checks run in that order, with those of KEY-BIND-003 between the
+argument type and the key. Binding a key again stacks the new binding on top; the newest wins.
 
 ### KEY-BIND-002: Function bindings
 Verification: unit
 Clients see a key whose binding is a Lua function as the action `client.key.forward`; performing it
 hands the key back to the server (`client.key`). Function bindings are never listed as actions.
+
+### KEY-BIND-003: Mistakes that stop the file
+Verification: unit, conformance
+Two `rex.bind` mistakes raise a Lua error instead of being noted: an empty action name (`action name is
+required`, checked before the argument table's type) and an argument table with no JSON form
+(`binding arguments: PROBLEM`). PROBLEM is `cannot encode Lua TYPE as JSON` for a function, thread or
+userdata value, `cannot encode infinity or NaN as JSON`, `cannot encode a table that contains itself`,
+or `cannot encode Lua table key TYPE as JSON object key` for a key that is neither a string nor a
+number, at any depth. Unless the file catches it with `pcall`, the error stops the file, so the load
+fails (CFG-LOAD-002) and a reload keeps the previous keymap (CFG-RELOAD-001). `rex.unbind(key, "")`
+raises `action name is required` the same way. These are the only per-call mistakes that keep the
+previous keymap; every other one drops just its call and the rest of the file applies.
 
 ### KEY-UNBIND-001: rex.unbind
 Verification: unit
@@ -113,8 +127,30 @@ hides the client's own default bindings for KEY. `rex.unbind(key, action)` remov
 KEY to ACTION. `rex.unbind(binding)`, with a table from `rex.bindings`, removes exactly that binding.
 Given `"mode/key"`, `rex.unbind` additionally blocks KEY inside that mode. The table form
 `rex.unbind{ mode = NAME }` deletes the mode outright, together with every binding, blocked key and
-option it had. Unbinding a key never touches sequences that start with it, and a global unbind never
+option it had, and records a removal that hides the client's own default bindings in that mode; it
+never warns when nothing matched. Unbinding a key never touches sequences that start with it, and a global unbind never
 touches modes. The result is the number of the file's bindings removed.
+
+### KEY-UNBIND-002: rex.unbind errors
+Verification: unit, conformance
+A key may be a string, or a number read as its string form; anything else is `rex.unbind: expected a
+string, got TYPE`. A table that is not one from `rex.bindings` must hold a non-empty string `mode` and no
+`key`: otherwise the call is dropped with `rex.unbind: expected { mode = name } or a binding from
+rex.bindings` (no or empty `mode`), the same message followed by `, but the table has the field "key"`,
+`rex.unbind: field "mode" must be a string, got TYPE`, or `rex.unbind: ` and the mode name error of
+KEY-MODE-001. A second argument other than nil, a string or a function is `rex.unbind: expected an action
+name or function, got TYPE`, checked after the key parses. All of these drop only the call.
+
+### KEY-MODE-002: rex.mode errors
+Verification: unit, conformance
+`rex.mode(name[, options])` drops the call, declaring nothing, with `rex.mode: expected a string, got
+TYPE` (name), `rex.mode: a mode needs a name` (empty), `rex.mode: ` and the mode name error,
+`rex.mode: expected a table, got TYPE` (options), `rex.mode: option names must be strings, got TYPE`, or
+`rex.mode: option "exclusive" must be a boolean, got TYPE`. When the options are valid, every other
+option gets its own warning, by name, `rex.mode: option "NAME" is not supported by this version of Rex and
+was ignored`. Declaring a mode again replaces its options (an absent `exclusive` is false) and warns
+`mode "NAME" is already declared at SOURCE, so this declaration replaces its options`, where SOURCE is the
+absolute `FILE:LINE` of the earlier declaration and the diagnostic carries `mode`.
 
 ### KEY-INTRO-001: rex.bindings and rex.modes
 Verification: unit
@@ -310,9 +346,6 @@ sorted, or the schema's type when it has no properties. `-C` (client actions) fa
 clients.
 
 ## Open questions
-- Q1: the reference sometimes keeps the previous keymap after a reload whose diagnostics are only
-  per-call errors (observed with some invalid `rex.bind` argument tables). nemo applies every load that
-  runs to the end. Resolve once the trigger is understood.
 - Q2: `blocked` output for sequences in modes (`[["g","g"]]`) is inferred.
 
 ## Changelog
@@ -320,3 +353,6 @@ clients.
 - 2026-12-17: setting shapes (CFG-SET-002) and the resume rule report in `config check`.
 - 2026-12-17: function bindings run from `client.key` (KEY-FN-001..004); client-side matching of
   sequences and modes (KEY-MATCH-001..003), closing DEV-020.
+- 2026-12-17: Q1 settled: the per-call mistakes that stop the file (KEY-BIND-003) are what keep the
+  previous keymap, closing DEV-016; `rex.unbind` and `rex.mode` argument errors (KEY-UNBIND-002,
+  KEY-MODE-002).

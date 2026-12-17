@@ -142,7 +142,7 @@ func TestBindErrors(t *testing.T) {
 	c := load(t, `rex.bind("cmd+a", "a41", "notatable")
 rex.bind("cmd+b", 5)
 rex.bind("cmd+c")
-rex.bind("cmd+d", "")
+rex.bind("cmd+hyper", "x", 7)
 rex.bind("resize/q", function() end)
 rex.bind("x>y", function() return true end)
 rex.mode("Bad")
@@ -151,15 +151,155 @@ rex.mode("Bad")
 		`error init.lua:1: rex.bind: expected a table, got string`,
 		`error init.lua:2: rex.bind: expected an action name or function, got number`,
 		`error init.lua:3: rex.bind: expected an action name or function, got nil`,
-		`error init.lua:4: action name is required`,
+		`error init.lua:4: rex.bind: expected a table, got number`,
 		`error init.lua:5: rex.bind: "resize/q" binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that`,
-		`error init.lua:7: mode name "Bad" has a character outside a-z, 0-9, "_" and "-"`,
+		`error init.lua:7: rex.mode: mode name "Bad" has a character outside a-z, 0-9, "_" and "-"`,
 	)
 	if c.Diagnostics[4].Mode != "resize" {
 		t.Errorf("mode field = %q", c.Diagnostics[4].Mode)
 	}
 	if len(c.Bindings) != 1 || c.Bindings[0].ActionName() != "client.key.forward" {
 		t.Errorf("function binding: %+v", c.Bindings)
+	}
+}
+
+// covers: KEY-MODE-002
+func TestModeArgumentErrors(t *testing.T) {
+	c := load(t, `rex.mode("vi", { exclusive = true })
+rex.mode("vi", { exclusive = "yes" })
+rex.mode("vi", { zz = 1, exclusive = false, yy = 2 })
+rex.mode("a", 5)
+rex.mode("b", { [1] = true })
+rex.mode("c", { zz = 1, exclusive = 1 })
+rex.mode(5)
+rex.mode()
+rex.mode("")
+rex.mode("Bad")
+rex.mode("d")
+`)
+	if c.Failed {
+		t.Fatal("a malformed rex.mode stopped the file")
+	}
+	wantDiags(t, c.Diagnostics,
+		`error init.lua:2: rex.mode: option "exclusive" must be a boolean, got string`,
+		`warning init.lua:3: rex.mode: option "yy" is not supported by this version of Rex and was ignored`,
+		`warning init.lua:3: rex.mode: option "zz" is not supported by this version of Rex and was ignored`,
+		`warning init.lua:3: mode "vi" is already declared at `+filepath.Join(filepath.Dir(c.Path), "init.lua")+`:1, so this declaration replaces its options`,
+		`error init.lua:4: rex.mode: expected a table, got number`,
+		`error init.lua:5: rex.mode: option names must be strings, got number`,
+		`error init.lua:6: rex.mode: option "exclusive" must be a boolean, got number`,
+		`error init.lua:7: rex.mode: expected a string, got number`,
+		`error init.lua:8: rex.mode: expected a string, got nil`,
+		`error init.lua:9: rex.mode: a mode needs a name`,
+		`error init.lua:10: rex.mode: mode name "Bad" has a character outside a-z, 0-9, "_" and "-"`,
+	)
+	if c.Diagnostics[3].Mode != "vi" {
+		t.Errorf("redeclare warning mode = %q", c.Diagnostics[3].Mode)
+	}
+	var names []string
+	for _, m := range c.Modes {
+		names = append(names, m.Name)
+		if m.Name == "vi" && m.Exclusive {
+			t.Error("the later declaration did not replace exclusive")
+		}
+	}
+	if !reflect.DeepEqual(names, []string{"vi", "d"}) {
+		t.Errorf("modes = %v, want [vi d]", names)
+	}
+}
+
+// covers: KEY-UNBIND-002, KEY-UNBIND-001, CFG-KEYMAP-002
+func TestUnbindArgumentErrors(t *testing.T) {
+	c := load(t, `rex.bind("vi/x", "pane.zoom")
+rex.bind("5", "pane.zoom")
+rex.unbind({ key = "cmd+k" })
+rex.unbind({ mode = "vi", key = "x" })
+rex.unbind({ mode = 5 })
+rex.unbind({ mode = "" })
+rex.unbind({})
+rex.unbind({ mode = "Bad" })
+rex.unbind(true)
+rex.unbind()
+rex.unbind("cmd+k", 5)
+rex.unbind("cmd+k", {})
+rex.unbind(5)
+rex.unbind({ mode = "vi" })
+`)
+	if c.Failed {
+		t.Fatal("a malformed rex.unbind stopped the file")
+	}
+	const want = "expected { mode = name } or a binding from rex.bindings"
+	wantDiags(t, c.Diagnostics,
+		`error init.lua:3: rex.unbind: `+want+`, but the table has the field "key"`,
+		`error init.lua:4: rex.unbind: `+want+`, but the table has the field "key"`,
+		`error init.lua:5: rex.unbind: field "mode" must be a string, got number`,
+		`error init.lua:6: rex.unbind: `+want,
+		`error init.lua:7: rex.unbind: `+want,
+		`error init.lua:8: rex.unbind: mode name "Bad" has a character outside a-z, 0-9, "_" and "-"`,
+		`error init.lua:9: rex.unbind: expected a string, got boolean`,
+		`error init.lua:10: rex.unbind: expected a string, got nil`,
+		`error init.lua:11: rex.unbind: expected an action name or function, got number`,
+		`error init.lua:12: rex.unbind: expected an action name or function, got table`,
+	)
+	// rex.unbind(5) removed the binding of "5"; the mode table form
+	// removed vi/x and counts as a removal.
+	if len(c.Bindings) != 0 || len(c.Removals) != 2 {
+		t.Errorf("bindings=%d removals=%d, want 0 and 2", len(c.Bindings), len(c.Removals))
+	}
+	km := c.Keymap(KeymapRequest{Defaults: []KeymapLayer{{Name: "app", Bindings: []KeymapBinding{
+		{Keys: []string{"x"}, Action: "pane.zoom", Mode: "vi"},
+		{Keys: []string{"y"}, Action: "pane.zoom", Mode: "other"},
+	}}}}, nil)
+	if len(km.Bindings) != 1 || km.Bindings[0].Mode != "other" {
+		t.Errorf("keymap bindings = %+v, want only other/y", km.Bindings)
+	}
+	for _, d := range km.Diagnostics {
+		if strings.Contains(d.Message, "vi") {
+			t.Errorf("unexpected keymap warning %q", d.Message)
+		}
+	}
+
+	c = load(t, "rex.unbind(\"cmd+k\", \"\")\nrex.bind(\"cmd+j\", 5)\n")
+	if !c.Failed {
+		t.Error("an empty action name did not stop the file")
+	}
+	wantDiags(t, c.Diagnostics, `error init.lua:1: action name is required`)
+}
+
+// covers: KEY-BIND-003, CFG-LOAD-002
+func TestBindRaises(t *testing.T) {
+	for _, tc := range []struct{ call, msg string }{
+		{`rex.bind("cmd+j", "")`, "action name is required"},
+		{`rex.bind("cmd+hyper", "", 7)`, "action name is required"},
+		{`rex.bind("cmd+j", "x", { f = print })`, "binding arguments: cannot encode Lua function as JSON"},
+		{`rex.bind("cmd+hyper", "x", { t = coroutine.create(print) })`, "binding arguments: cannot encode Lua thread as JSON"},
+		{`rex.bind("r/j", function() end, { x = 0/0 })`, "binding arguments: cannot encode infinity or NaN as JSON"},
+		{`rex.bind("cmd+j", "x", { { x = 1/0 } })`, "binding arguments: cannot encode infinity or NaN as JSON"},
+		{`local t = {}; t.t = t; rex.bind("cmd+j", "x", t)`, "binding arguments: cannot encode a table that contains itself"},
+		{`rex.bind("cmd+j", "x", { a = { [true] = 1 } })`, "binding arguments: cannot encode Lua table key boolean as JSON object key"},
+		{`rex.bind("cmd+j", "x", { [{}] = 1 })`, "binding arguments: cannot encode Lua table key table as JSON object key"},
+	} {
+		c := load(t, tc.call+"\nrex.bind(\"cmd+hyper\", \"x\")\n")
+		if !c.Failed || len(c.Bindings) != 0 {
+			t.Errorf("%s: failed=%v bindings=%d, want a failed load without bindings", tc.call, c.Failed, len(c.Bindings))
+		}
+		wantDiags(t, c.Diagnostics, "error init.lua:1: "+tc.msg)
+	}
+
+	// Caught by pcall, the error leaves the rest of the file running and
+	// notes nothing; tables that do have a JSON form still bind.
+	c := load(t, `local ok, err = pcall(rex.bind, "cmd+j", "x", { f = print })
+rex.bind("cmd+k", "x", { ok = ok, err = err, [1.5] = 1, m = rex.match.uuid })
+`)
+	if c.Failed || len(c.Diagnostics) != 0 || len(c.Bindings) != 1 {
+		t.Fatalf("pcall: failed=%v diags=%q bindings=%d", c.Failed, diagStrings(c.Diagnostics), len(c.Bindings))
+	}
+	args := c.Bindings[0].Args.(map[string]any)
+	if args["ok"] != false || !strings.HasSuffix(args["err"].(string), "init.lua:1: binding arguments: cannot encode Lua function as JSON") {
+		t.Errorf("pcall args: %v", args)
+	}
+	if _, ok := args["1.5"]; !ok {
+		t.Errorf("number key: %v", args)
 	}
 }
 

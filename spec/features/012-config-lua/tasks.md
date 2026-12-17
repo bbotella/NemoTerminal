@@ -16,3 +16,6 @@
   mode stack (KEY-MATCH-001..003) used by `nemo attach` (013 ATTACH-KEYS-*); closes DEV-020; conformance
   scenario `config-key-functions`
 - [x] T14 fuzz target for the key parser and config loading (constitution §7)
+- [x] T15 the `rex.bind`/`rex.unbind` mistakes that stop the file, and `rex.unbind`/`rex.mode` argument
+  errors (KEY-BIND-003, KEY-UNBIND-002, KEY-MODE-002); closes DEV-016; conformance scenario
+  `config-bind-raises`

@@ -1,0 +1,7 @@
+KEY    ACTION     ARGS  SOURCE
+cmd+n  pane.zoom  -     init.lua:1
+
+config: $WORK/init.lua (exists: yes, generation: 3)
+instance: <uuid:1>
+hash: <sha256>
+error init.lua:3: binding arguments: cannot encode Lua function as JSON
