@@ -205,7 +205,7 @@ func newConfig(path string, opts LoadOptions) *Config {
 }
 
 func (c *Config) run(chunk, src string) {
-	L := newState(c.dir, c.opts.Stdout)
+	L := newState(c.dir, c.opts.Stdout, true)
 	c.L = L
 	r := &runtime{L: L, kind: kindConfig, loading: true, cfg: c, dir: c.dir, stdout: c.opts.Stdout}
 	c.rt = r

@@ -104,7 +104,7 @@ func NewScript(opts ScriptOptions) *Script {
 		opts.Stderr = io.Discard
 	}
 	s := &Script{opts: opts, caller: opts.Caller, wake: make(chan struct{}, 1)}
-	s.L = newState(opts.Dir, opts.Stdout)
+	s.L = newState(opts.Dir, opts.Stdout, false)
 	s.rt = &runtime{L: s.L, kind: kindScript, dir: opts.Dir, stdout: opts.Stdout, script: s,
 		cfg: &Config{opts: LoadOptions{Stdout: opts.Stdout}}}
 	s.rt.install()

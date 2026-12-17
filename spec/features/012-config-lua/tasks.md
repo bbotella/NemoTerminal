@@ -14,4 +14,4 @@
 - [ ] T12 resume rule report in `config check` (with 010; closes DEV-006)
 - [ ] T13 key matching for `client.key` (sequences, mode stack, function bindings) when an app or attach
   routes keys through the server
-- [ ] T14 fuzz target for the key parser and config loading (constitution §7)
+- [x] T14 fuzz target for the key parser and config loading (constitution §7)

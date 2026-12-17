@@ -6,6 +6,7 @@ package lua
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Binding keys are written "mods+key", joined into sequences with ">" and
@@ -139,7 +140,7 @@ func splitSequence(s string) []string {
 		if s[i] != '>' {
 			continue
 		}
-		prev := strings.TrimRight(s[start:i], " ")
+		prev := strings.TrimRightFunc(s[start:i], unicode.IsSpace) // as normalizeKey trims
 		if prev == "" || strings.HasSuffix(prev, "+") {
 			continue // ">" is the key
 		}

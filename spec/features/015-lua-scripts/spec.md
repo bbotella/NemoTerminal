@@ -197,5 +197,12 @@ cannot spawn a shell through the standard library (`io.popen` and `os.execute` r
 through `rex.exec`, with an argv and no shell. nemo's Lua opens no network connections of its own; all API
 traffic goes over the control connection.
 
+### LUA-SEC-002: Guards in the server's Lua state
+Source: nemo-choice
+Verification: unit
+In the config state, which lives in the server, `os.exit` and `os.setenv` raise an error instead of ending the
+server or changing the environment later panes inherit. In every state, `string.rep` refuses a result larger
+than 64 MiB. Scripts run by `nemo do` keep `os.exit`.
+
 ## Changelog
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.

@@ -99,10 +99,17 @@ func (d Diagnostic) String() string {
 	return d.Severity + " " + d.Source + ": " + d.Message
 }
 
+// maxRepBytes bounds one string.rep result, so a stray count cannot make
+// the process allocate without limit.
+const maxRepBytes = 64 << 20
+
 // newState creates a Lua 5.1 state with the standard library, minus
 // io.popen and os.execute (LUA-SEC-001). dir, when set, is where require
-// looks for modules.
-func newState(dir string, stdout io.Writer) *lua.LState {
+// looks for modules. In a server state (config) os.exit and os.setenv are
+// refused too: the first would end the server and every pane with it, the
+// second would change the environment of every pane started later
+// (LUA-SEC-002). string.rep results are capped at maxRepBytes everywhere.
+func newState(dir string, stdout io.Writer, server bool) *lua.LState {
 	L := lua.NewState()
 	disabled := func(name string) lua.LGFunction {
 		return func(L *lua.LState) int {
@@ -115,6 +122,29 @@ func newState(dir string, stdout io.Writer) *lua.LState {
 	}
 	if os, ok := L.GetGlobal("os").(*lua.LTable); ok {
 		os.RawSetString("execute", L.NewFunction(disabled("os.execute")))
+		if server {
+			for _, name := range []string{"exit", "setenv"} {
+				msg := "os." + name + " is not available in the server's config: it would affect every pane"
+				os.RawSetString(name, L.NewFunction(func(L *lua.LState) int {
+					L.RaiseError("%s", msg)
+					return 0
+				}))
+			}
+		}
+	}
+	if str, ok := L.GetGlobal("string").(*lua.LTable); ok {
+		rep := str.RawGetString("rep")
+		str.RawSetString("rep", L.NewFunction(func(L *lua.LState) int {
+			s, n := L.CheckString(1), L.CheckInt64(2)
+			if n > 0 && int64(len(s))*n > maxRepBytes {
+				L.RaiseError("string.rep: result over %d bytes", maxRepBytes)
+			}
+			L.Push(rep)
+			L.Push(lua.LString(s))
+			L.Push(lua.LNumber(n))
+			L.Call(2, 1)
+			return 1
+		}))
 	}
 	if dir != "" {
 		if pkg, ok := L.GetGlobal("package").(*lua.LTable); ok {

@@ -419,3 +419,26 @@ rex.action{name="aa", title="A", args={n="number"}, run=function() end}
 		`warning mac: "ctrl+b" (mac) cannot fire, because key sequence "ctrl+b c" is bound above it (init.lua:4)`,
 	)
 }
+
+// covers: LUA-SEC-002
+func TestServerStateGuards(t *testing.T) {
+	c := load(t, `rex.action{ name = "quit", title = "Q", run = function() os.exit(0) end }
+rex.action{ name = "env", title = "E", run = function() os.setenv("PATH", "") end }
+rex.action{ name = "big", title = "B", run = function() return string.rep("x", 1e10) end }
+rex.action{ name = "small", title = "S", run = function() assert(#string.rep("ab", 3) == 6) end }
+`)
+	wantDiags(t, c.Diagnostics)
+	for name, want := range map[string]string{
+		"quit": "os.exit is not available",
+		"env":  "os.setenv is not available",
+		"big":  "string.rep: result over",
+	} {
+		_, err := c.RunAction(context.Background(), RunRequest{Name: name})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", name, err, want)
+		}
+	}
+	if _, err := c.RunAction(context.Background(), RunRequest{Name: "small"}); err != nil {
+		t.Errorf("small string.rep: %v", err)
+	}
+}
