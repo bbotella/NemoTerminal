@@ -50,6 +50,10 @@ type ResumePolicy interface {
 	Recheck(ResumeInput) ResumeDecision
 }
 
+// ResumeReadiness is implemented by policies whose rules come from a
+// configuration; Ready is false until one loaded.
+type ResumeReadiness interface{ Ready() bool }
+
 // ConfiguredResumePolicy is a ResumePolicy whose rules come from init.lua
 // (RESUME-RULE-068). The server calls ApplySettings after each load of the
 // config file that ran to its end, and never after one that failed, so the
@@ -93,6 +97,9 @@ type resumeState struct {
 	mu    sync.Mutex
 	store *resume.Store
 	meta  map[int]*resumeMeta
+	// held are restored records kept unjudged because the rules were not
+	// ready (RESUME-SRV-007); saved again until the block reports anew.
+	held []persist.ResumeRecord
 }
 
 func (t *termBlock) rs() *resumeState {
@@ -364,6 +371,9 @@ func (t *termBlock) persistResume() []persist.ResumeRecord {
 		}
 		out = append(out, pr)
 	}
+	if len(out) == 0 && len(st.held) > 0 {
+		return append(out, st.held...)
+	}
 	if len(out) == 0 {
 		if _, m, ok := t.detected(); ok && m.decision.Trusted {
 			out = append(out, persist.ResumeRecord{Pid: m.pid, Time: time.Now().Unix(), UID: os.Getuid(),
@@ -386,6 +396,20 @@ type pendingResume struct {
 // Records saved in flight are dropped (OSC7577-RESTORE-007).
 func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell string) *pendingResume {
 	if len(saved) == 0 || os.Getuid() == 0 {
+		return nil
+	}
+	if r, ok := s.policy().(ResumeReadiness); ok && !r.Ready() {
+		// init.lua failed to load: judge nothing now, but keep the records
+		// for a later restart with working rules (RESUME-SRV-007).
+		st := t.rs()
+		st.mu.Lock()
+		for _, r := range saved {
+			if !r.InFlight {
+				st.held = append(st.held, r)
+			}
+		}
+		st.mu.Unlock()
+		s.log.Info("not resuming: the resume rules are not loaded; saved programs kept for the next start")
 		return nil
 	}
 	home, _ := os.UserHomeDir()

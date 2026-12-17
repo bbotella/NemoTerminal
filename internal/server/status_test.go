@@ -229,8 +229,9 @@ func TestChunkAlwaysAdvances(t *testing.T) {
 func TestTitleChanged(t *testing.T) {
 	ts := startServer(t, nil)
 	c := dial(t, ts)
-	script := `printf '\033]0;A\007'; printf '\033]0;A\007'; printf '\033]1;icon\007'; printf '\033]2;B\033\\'; ` +
-		`printf '\033]2;\007'; printf '\033]0;C\007\033c'; printf '\033]0;done\007'; exec sleep 600`
+	// Spaced out beyond the coalescing gap (TERM-RATE-001).
+	script := `for s in '0;A' '0;A' '1;icon' '2;B' '2;' '0;C'; do printf '\033]%s\007' "$s"; sleep 0.1; done; ` +
+		`printf '\033c\033]0;done\007'; exec sleep 600`
 	c.call("session.attach_all", map[string]any{"event_scope": "all"}, nil) // from the very first byte
 	c.createSession("title", cmdBlock("/bin/sh", "-c", script))
 	var titles []string
@@ -249,5 +250,25 @@ func TestTitleChanged(t *testing.T) {
 	})
 	if got := strings.Join(titles, "|"); got != "A|A|B||C|done" {
 		t.Errorf("titles = %q, want A|A|B||C|done (OSC 1 is not a title)", got)
+	}
+}
+
+// covers: TERM-RATE-001
+func TestTitleFloodCoalesced(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	c.call("session.attach_all", map[string]any{"event_scope": "all"}, nil)
+	script := `i=0; while [ $i -lt 3000 ]; do printf '\033]0;t%d\007' $i; i=$((i+1)); done; printf '\033]0;last\007'; exec sleep 600`
+	c.createSession("flood", cmdBlock("/bin/sh", "-c", script))
+	n := 0
+	c.until(10*time.Second, func(e event) bool {
+		if e.Name != "title_changed" {
+			return false
+		}
+		n++
+		return strings.Contains(string(e.Payload), `"title":"last"`)
+	})
+	if n > 300 {
+		t.Errorf("%d title events for 3001 titles; want them coalesced", n)
 	}
 }

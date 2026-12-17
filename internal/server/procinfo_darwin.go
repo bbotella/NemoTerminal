@@ -50,3 +50,12 @@ func darwinCwd(pid int) string {
 	}
 	return ""
 }
+
+// procName is a process's name alone, without the cwd lookup fillProc
+// pays for with lsof; status and title events need only this.
+func procName(pid int) string {
+	if kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
+		return unix.ByteSliceToString(kp.Proc.P_comm[:])
+	}
+	return ""
+}

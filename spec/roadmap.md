@@ -46,6 +46,14 @@ The validation infrastructure is built first, so every later feature starts by w
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
 
+## Phase 0 status
+Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
+and nemo. Known open items, none blocking:
+- 014 T4: the live check on Ghostty needs the macOS Automation prompt approved by hand; until then 014 is
+  implemented but not verified (validation.md §8).
+- Deviations still open are listed in `deviations.md` (notably DEV-009, DEV-013, DEV-014, DEV-020).
+- 015 T8 and T10 wait for a reference release that has `rex.exec.session` and block handles.
+
 ## Later (not phase 0)
 SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp`, Windows, the
 compositor TUI (Option A), and phase 1 onwards (client core and native apps).

@@ -63,6 +63,7 @@ type termBlock struct {
 
 	// Program status (status.go); scanner is used only by readLoop.
 	scanner    oscScanner
+	coalesce   coalescer // program-driven events (TERM-RATE-001)
 	statusMu   sync.Mutex
 	status     *statusState
 	statusDone bool

@@ -262,3 +262,22 @@ func TestFocusMirrored(t *testing.T) {
 		t.Errorf("switching back issued %q, want select T1,focus %s", got, tb)
 	}
 }
+
+// A focused block without a Ghostty surface (closed there by the user)
+// does not make every later Sync list Ghostty again.
+func TestFocusWithoutSurfaceIsQuiet(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	view := func(focused string) string {
+		return fmt.Sprintf(`{"session_id":"session:1","active_window_id":"w1","windows":[`+
+			`{"window_id":"w1","focused_block_id":%q,"layers":[{"kind":"tiled","layout":%s}]}]}`,
+			focused, split("horizontal", leaf("a"), leaf("b")))
+	}
+	doSync(t, f, b, view("a"))
+	delete(b.terms, "b") // as if its surface was closed in Ghostty
+	for i := 0; i < 3; i++ {
+		if got := doSync(t, f, b, view("b")); got != "" {
+			t.Fatalf("sync %d issued %q, want nothing", i, got)
+		}
+	}
+}

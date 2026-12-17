@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/osc/status"
@@ -18,6 +19,7 @@ import (
 type statusMeta struct {
 	updated time.Time
 	owner   any // {pid, name} or nil
+	pid     int // the owner's pid, to drop the owner once it has exited
 }
 
 type statusState struct {
@@ -47,10 +49,10 @@ func (t *termBlock) scanStatus(p []byte) {
 			if owner := t.ownerInfo(); owner != nil {
 				p = append(p, kv{"owner", owner})
 			}
-			t.srv.blockEvent(t.block, "title_changed", p)
+			t.emitCoalesced("title_changed", p)
 		case bytes.HasPrefix(ev.body, []byte("9;")), bytes.HasPrefix(ev.body, []byte("777;")):
 			if name, p, ok := notifyEvent(strings.ToValidUTF8(string(ev.body), "\uFFFD")); ok {
-				t.srv.blockEvent(t.block, name, p)
+				t.emitCoalesced(name, p)
 			}
 		case bytes.HasPrefix(ev.body, []byte("133;A")):
 			t.statusDrop(func(s *status.Store) []string { return s.PromptStart() }, "prompt")
@@ -110,7 +112,7 @@ func (t *termBlock) handleStatus(payload []byte, term status.Terminator) {
 	var rec any
 	id := ch.Record.ID
 	if ch.Updated {
-		s.meta[id] = statusMeta{updated: time.Now(), owner: owner}
+		s.meta[id] = statusMeta{updated: time.Now(), owner: owner, pid: t.foregroundOf(owner)}
 		rec = t.recordJSON(ch.Record)
 	}
 	t.forget(ch.Removed)
@@ -133,8 +135,7 @@ func (t *termBlock) ownerInfo() any {
 	if fg <= 0 {
 		return nil
 	}
-	p := procInfo(fg, "")
-	return o("pid", p.PID, "name", p.Name)
+	return o("pid", fg, "name", procName(fg)) // no cwd lookup: this runs per report
 }
 
 // recordJSON renders a record in the reference's field order
@@ -166,7 +167,9 @@ func (t *termBlock) recordJSON(r status.Record) obj {
 	}
 	m := s.meta[r.ID]
 	out = append(out, kv{"updated_at", m.updated.Format(timeFormat)})
-	if m.owner != nil {
+	// A record outlives the process that reported it (a final state); the
+	// owner is only shown while that process exists, as observed.
+	if m.owner != nil && processAlive(m.pid) {
 		out = append(out, kv{"owner", m.owner})
 	}
 	return out
@@ -199,4 +202,26 @@ func (t *termBlock) statusRecords() obj {
 		recs = append(recs, t.recordJSON(r))
 	}
 	return o("records", recs)
+}
+
+// foregroundOf is the pid in an ownerInfo value, or 0.
+func (t *termBlock) foregroundOf(owner any) int {
+	if o, ok := owner.(obj); ok {
+		for _, f := range o {
+			if f.k == "pid" {
+				pid, _ := f.v.(int)
+				return pid
+			}
+		}
+	}
+	return 0
+}
+
+// processAlive reports whether pid names a running process.
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || err == syscall.EPERM
 }

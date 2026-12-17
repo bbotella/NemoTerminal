@@ -30,3 +30,12 @@ func fillProc(p *ProcInfo) {
 	}
 	p.Cwd, _ = os.Readlink(dir + "/cwd")
 }
+
+// procName is a process's name alone (see the darwin version).
+func procName(pid int) string {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}

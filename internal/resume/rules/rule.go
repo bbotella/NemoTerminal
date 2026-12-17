@@ -125,6 +125,10 @@ func New(rs ...Rule) *Rules {
 // (RESUME-RULE-031).
 func Incomplete() *Rules { return &Rules{} }
 
+// Ready reports whether the rules come from a configuration that loaded
+// (false for Incomplete).
+func (r *Rules) Ready() bool { return !r.incomplete() }
+
 // List returns a copy of the rules, in order.
 func (r *Rules) List() []Rule {
 	if r == nil {

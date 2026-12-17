@@ -53,3 +53,12 @@ still exists, and its program file resolves to an executable (an absolute path, 
 when the names agree, else a `PATH` lookup); otherwise the block only starts its shell in its saved
 directory. The in-flight mark is saved before the attempt (OSC7577-RESTORE-007), and the attempt consumes
 the record: a resumed program that wants to come back again reports again.
+
+### RESUME-SRV-007: Restoring before the rules are loaded
+Source: nemo-choice
+Verification: unit
+When init.lua failed to load at start, so that no rules are in force (RESUME-RULE-031), a restored block's
+saved records are neither judged nor run, and they are not lost either: they are saved again unchanged
+(records in flight excepted) until the block reports new ones, so a later start with working rules can
+still resume them.
+

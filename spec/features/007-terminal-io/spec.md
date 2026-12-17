@@ -105,6 +105,14 @@ carry it. Any other state, or none, makes the sequence an ordinary OSC 9 notific
 `9;`. Progress is not translated into program status records, and continues after OSC 7501 reports
 (observed). The reference may delay a progress report that closely follows another; nemo emits each at once.
 
+### TERM-RATE-001: Program-driven events are coalesced
+Source: nemo-choice
+Verification: unit
+`title_changed`, `desktop_notification` and `progress_report` are raised by whatever the program prints, so
+each block sends at most one of each name per 50 ms: the first at once, and later ones within that time
+collapse into the latest, sent when it ends. A program printing titles in a loop cannot fill the clients'
+queues; rapid notifications keep only the last. Looking up the owner reads only the process name.
+
 ### TERM-RESIZE-001: Size
 Verification: unit
 The PTY size follows the size set by the block's owning client (`block.event` resize, or attach). A change

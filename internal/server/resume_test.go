@@ -292,3 +292,52 @@ func TestResumeRecheckedAtRestart(t *testing.T) {
 		t.Fatalf("a command today's rules refuse was resumed: %s", b)
 	}
 }
+
+// notReady is a policy whose configuration never loaded.
+type notReady struct{ fakePolicy }
+
+func (notReady) Ready() bool { return false }
+
+// covers: RESUME-SRV-007
+func TestResumeRecordsHeldWhileRulesNotReady(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := shortDir(t)
+	prog, marker := resumeFixture(t, dir)
+	ep := "unix://" + filepath.Join(dir, "s.sock")
+	rec := persist.ResumeRecord{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(),
+		Command: []string{prog, "x"}}
+	snapDir := persist.Dir(filepath.Join(dir, "state"), ep)
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "held",
+		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
+			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
+			Resume: []persist.ResumeRecord{rec},
+		}}}}}}}
+	if err := persist.Save(snapDir, snap); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{Listen: filepath.Join(dir, "s.sock"), StateDir: filepath.Join(dir, "state"),
+		Version: "test", Restore: true, ResumePolicy: notReady{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx) }()
+	time.Sleep(1500 * time.Millisecond)
+	cancel()
+	<-done
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("resumed without loaded rules: %s", b)
+	}
+	got, err := persist.Load(snapDir)
+	if err != nil || got == nil || len(got.Sessions) != 1 {
+		t.Fatalf("snapshot after stop: %+v, %v", got, err)
+	}
+	blk := got.Sessions[0].Windows[0].Root.Block
+	if blk == nil || len(blk.Resume) != 1 || blk.Resume[0].Pid != 4242 {
+		t.Fatalf("saved resume records %+v, want the held record", blk)
+	}
+}

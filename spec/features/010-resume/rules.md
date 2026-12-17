@@ -245,7 +245,7 @@ Verification: conformance
 Source: rex-observed. The rules in force are the built-in rules changed by the file's `rex.set` calls
 under `resume.`, replayed in file order (`Apply`). The keys are `resume.defaults`,
 `resume.trust.NAME` (a whole rule, or `false`), `resume.trust.NAME.MEMBER` (one member) and
-`resume.trust.NAME.flags.FLAG` (one flag; the flag's name is everything after `flags.`). A table set at
+`resume.trust.NAME.flags.FLAG` (one flag, named by the rest of the key past `flags.`, dots included). A table set at
 `resume.trust` sets each rule it holds, as if each were its own line. The name is everything between
 `resume.trust.` and the next dot. Rules in force are kept in name order (nemo-choice; the reference
 lists them that way). A file with no such setting gives exactly the built-in rules.
@@ -254,7 +254,7 @@ lists them that way). A file with no such setting gives exactly the built-in rul
 Verification: unit
 Source: rex-docs, rex-observed. A rule's members are `command`, `flags`, `dir`, `except`, `detect`, `run`
 and `env`. A whole rule replaces whatever had that name, built-in parts included; a part replaces one
-member and keeps the rest. Later lines win, so a whole rule set after a part replaces that part too.
+member and keeps the rest. Later lines win: a whole rule written below a part wipes that part out as well.
 `command` is a list: the first element a word or a list of words, each later one a word, a list of
 words, or a `rex.match` matcher (`uuid`, `id` and `name` with an optional `prefix`, `under` with a
 directory, `any`). `dir` and `except` take a word, a list of words, or `false` for none; an empty table
@@ -267,7 +267,7 @@ Verification: unit
 Source: rex-docs, rex-observed. In a flags table a flag is `"keep"`, `"drop"`, `"refuse"`, `false`
 (the same as `"refuse"`), a one-element list holding one of those words, or a table with the word first
 or as `action` and an optional `values` of `1`, `"optional"`, `"many"` or `"none"`.
-`resume.trust.NAME.flags.FLAG = false` takes the flag out of the rule; `"refuse"` keeps it listed as
+`resume.trust.NAME.flags.FLAG = false` removes the flag from the rule's table; `"refuse"` keeps it listed as
 refused; `"keep"` or `"drop"` change only the action of a listed flag, which keeps its value count; a
 table sets action and values. `resume.trust.NAME.flags` replaces the whole table and forgets earlier
 single-flag changes.
@@ -281,9 +281,9 @@ Each partial change to a built-in left out this way gets a warning at its line.
 ### RESUME-RULE-064: Rules not in force
 Verification: conformance
 Source: rex-observed. A rule is not in force for one of three reasons: `removed` (a built-in set to
-`false`), `defaults_off` (RESUME-RULE-063) or `mistake`. A mistake leaves out only its rule, with a
-warning at the line that caused it: the line that set the faulty flag or member, else the line that
-set the whole rule. A mistake in a change to a built-in leaves out the whole built-in. A rule the file
+`false`), `defaults_off` (RESUME-RULE-063) or `mistake`. A mistake drops only its own rule and warns
+at the responsible line: the one that set the faulty flag or member, otherwise the one that set the
+whole rule. When the faulty line only adjusted a built-in, that entire built-in is dropped. A rule the file
 made and then set to `false`, or a `false` for a name that names nothing, is not reported. Partial lines
 for a rule that has no command (a new name, or a built-in removed earlier) are a mistake with a hint.
 A rule name with a dot cannot be written: `resume.trust.my.tool = {...}` sets member `tool` of rule

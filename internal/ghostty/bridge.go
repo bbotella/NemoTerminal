@@ -178,7 +178,9 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	}
 	for _, w := range v.Windows {
 		if w.WindowID == v.ActiveWindowID && w.Focused != "" && w.Focused != b.focused {
-			work = true // focus to mirror
+			if _, shown := b.terms[w.Focused]; shown {
+				work = true // focus to mirror
+			}
 		}
 	}
 	if !work {

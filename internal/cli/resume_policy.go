@@ -42,6 +42,10 @@ func settingWarnings(ws []rules.Warning) []nlua.Diagnostic {
 	return out
 }
 
+// Ready reports whether a config load has set the rules
+// (server.ResumeReadiness).
+func (p *rulesPolicy) Ready() bool { return p.cur.Load().Ready() }
+
 // ApplySettings swaps in the rules built from settings
 // (server.ConfiguredResumePolicy).
 func (p *rulesPolicy) ApplySettings(ss []nlua.Setting) []nlua.Diagnostic {
