@@ -794,11 +794,11 @@ func parseRule(name string, doc map[string]any) (Rule, *mistake) {
 				r.Env = append(r.Env, k)
 			}
 		default:
-			l, bad := wordList(v)
-			if bad {
+			// A list of names is a mistake, as in the reference; an empty
+			// table reads as an empty list and keeps nothing.
+			if l, ok := v.([]any); !ok || len(l) > 0 {
 				return r, mistakef("env", "env: must be a table of variable names")
 			}
-			r.Env = l
 		}
 	}
 	return r, nil

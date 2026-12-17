@@ -261,7 +261,7 @@ member and keeps the rest. Later lines win: a whole rule written below a part wi
 words, or a `rex.match` matcher (`uuid`, `id` and `name` with an optional `prefix`, `under` with a
 directory, `any`). `dir` and `except` take a word, a list of words, or `false` for none; an empty table
 counts as an empty list. `flags` must be a table: `false` there is a mistake. `detect` is a boolean, `run` a list of words, `env` a table of variable names
-set to `"keep"` (nemo also takes a list of names). After the last line each rule is read and then
+set to `"keep"`; a list of names is a mistake (observed). After the last line each rule is read and then
 checked as in RESUME-RULE-020.
 
 ### RESUME-RULE-062: Flags in settings

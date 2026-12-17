@@ -608,12 +608,17 @@ func TestEnvEntriesAndFalseFlags(t *testing.T) {
 		set(3, "resume.trust.a.env.X", false),
 		set(4, "resume.trust.a.env.Y", "keep"),
 		set(5, "resume.trust.f", tbl("command", list("f"), "flags", false)),
+		set(6, "resume.trust.l", tbl("command", list("l"), "env", list("HOME_DIR"))),
 	})
 	if r := info(t, a, "a").Rule; !reflect.DeepEqual(r.Env, []string{"Y"}) {
 		t.Errorf("env %v", r.Env)
 	}
 	// flags must be a table; false is a mistake, unlike for dir and except.
 	if got := omitted(a); !slices.Contains(got, "f mistake init.lua:5") {
+		t.Errorf("omitted %v", got)
+	}
+	// env as a list of names is a mistake too, as in the reference.
+	if got := omitted(a); !slices.Contains(got, "l mistake init.lua:6") {
 		t.Errorf("omitted %v", got)
 	}
 }
