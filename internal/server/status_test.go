@@ -196,3 +196,31 @@ func TestFormatReplyBounded(t *testing.T) {
 		t.Errorf("paged %d bytes of %d", got, out.Total)
 	}
 }
+
+// covers: TERM-FORMAT-002
+func TestChunkAlwaysAdvances(t *testing.T) {
+	text := "aé€😀"
+	off := 0
+	for i := 0; ; i++ {
+		if i > len(text) {
+			t.Fatal("paging with max_bytes 1 does not finish")
+		}
+		var r struct {
+			Content string `json:"content"`
+			EOF     bool   `json:"eof"`
+		}
+		b, _ := json.Marshal(chunk(text, off, 1))
+		_ = json.Unmarshal(b, &r)
+		c := r.Content
+		if c == "" && !r.EOF {
+			t.Fatalf("empty chunk at offset %d", off)
+		}
+		off += len(c)
+		if r.EOF {
+			break
+		}
+	}
+	if off != len(text) {
+		t.Errorf("read %d bytes of %d", off, len(text))
+	}
+}

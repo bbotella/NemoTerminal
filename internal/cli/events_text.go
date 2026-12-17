@@ -85,7 +85,7 @@ func eventText(raw []byte, now time.Time) string {
 		}
 		detail = b.String()
 	}
-	line := fmt.Sprintf("%s  %-30s%-26s%s", now.Format("15:04:05"), typ, subject, detail)
+	line := fmt.Sprintf("%s  %-30s%-26s%s", now.Format("15:04:05"), safe(typ), safe(subject), safe(detail))
 	return strings.TrimRight(line, " ")
 }
 

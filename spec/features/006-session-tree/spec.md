@@ -129,3 +129,11 @@ indented line per attached client (`DISPLAY over TRANSPORT  AGE ago  CLIENT_ID`)
 `WINDOW LABEL ACTIVE FOCUSED BLOCK BLOCKS` with full IDs, columns two spaces apart. With `--json` it prints the
 `session.view` result with the `session.list_clients` list added as `clients`. Ages above a minute are nemo's own
 whole-unit form (`5m`, `3h`, `2d`); only `Ns` has been observed.
+
+### CLI-OUT-001: Text output is safe to print
+Source: nemo-choice
+Verification: unit
+Text-mode output (tables, `events` lines, `session inspect`) escapes C0 and C1 control characters and DEL in
+server-supplied strings as `\xNN`, so labels set by any same-user client cannot drive the terminal that
+prints them. `--json` output is escaped by JSON itself.
+

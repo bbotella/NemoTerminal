@@ -120,9 +120,9 @@ func newRoot(g *globals) *cobra.Command {
 	}
 	pf := root.PersistentFlags()
 	pf.StringVarP(&g.server, "server", "S", "", "connect to SERVER, a server address")
-	pf.StringVarP(&g.client, "client", "C", "", "act on client CLIENT, given as a label or ID")
+	pf.StringVarP(&g.client, "client", "C", "", "target the client named CLIENT (its label or its ID)")
 	pf.BoolVar(&g.autostart, "autostart", true, "start a missing local server")
-	pf.DurationVar(&g.timeout, "timeout", 10*time.Second, "limit each connection and nonstreaming request to DURATION")
+	pf.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or on any one-shot request, after DURATION")
 	root.AddCommand(
 		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g),
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),

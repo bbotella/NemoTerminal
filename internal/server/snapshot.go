@@ -120,7 +120,10 @@ func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Se
 		if s.restoreDup("block", pb.ID) {
 			return nil
 		}
-		b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: time.Now()}
+		b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: pb.Created}
+		if b.created.IsZero() {
+			b.created = time.Now()
+		}
 		opts := TerminalOptions{}
 		if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
 			opts.Cwd = pb.Cwd
@@ -204,7 +207,7 @@ func (s *Server) saveSnapshot() {
 			return nil
 		}
 		if b := n.Block; b != nil {
-			pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor}
+			pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
 			if b.term != nil {
 				pb.Cols, pb.Rows = b.term.vt.Size()
 				cwds = append(cwds, pending{pb, b.term})

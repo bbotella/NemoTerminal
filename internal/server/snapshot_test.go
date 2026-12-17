@@ -69,12 +69,26 @@ func TestRestoreTree(t *testing.T) {
 	}
 	cr := c.createSession("work", &layout{Split: &splitSpec{Direction: "horizontal", Ratio: &ratio,
 		Before: sh("left"), After: sh("right")}})
+	// A block placed before an older one: list order (creation) differs
+	// from layout order, and must survive the restart.
+	c.call("session.new_split", map[string]any{"session_id": cr.SessionID, "anchor_id": cr.InitialWindows[0].BlockIDs[0],
+		"direction": "vertical", "side": "before", "layout": sh("third")}, nil)
+	listed := func(c *evConn) string {
+		var r json.RawMessage
+		c.call("session.list_blocks", map[string]any{"session_id": cr.SessionID}, &r)
+		return string(r)
+	}
+	blocksBefore := listed(c)
+	time.Sleep(2 * saveDelay)
 	before := inspect(c, cr.SessionID)
 	stop()
 
 	ts2, _ := runServer(t, dir, true)
 	c2 := dial(t, ts2)
 	after := inspect(c2, cr.SessionID)
+	if got := listed(c2); got != blocksBefore {
+		t.Errorf("list_blocks after restart\n got  %s\n want %s", got, blocksBefore)
+	}
 	b1, _ := json.Marshal(before)
 	b2, _ := json.Marshal(after)
 	if string(b1) != string(b2) {

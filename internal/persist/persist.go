@@ -67,6 +67,9 @@ type Block struct {
 	Cwd     string `json:"cwd,omitempty"` // the process's directory when saved
 	Cols    int    `json:"cols,omitempty"`
 	Rows    int    `json:"rows,omitempty"`
+	// Created keeps list order across restarts (TREE-M-BLOCKS-001); zero in
+	// files written before it was saved.
+	Created time.Time `json:"created,omitzero"`
 	// Resume holds the block's program resume records (feature 010). They
 	// may hold secrets, hence the file mode (OSC7577-SEC-004).
 	Resume []ResumeRecord `json:"resume,omitempty"`

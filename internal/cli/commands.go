@@ -39,7 +39,11 @@ func table(w io.Writer, header string, rows [][]string) {
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, header)
 	for _, r := range rows {
-		fmt.Fprintln(tw, strings.Join(r, "\t"))
+		cells := make([]string, len(r))
+		for i, c := range r {
+			cells[i] = safe(c)
+		}
+		fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
 	tw.Flush()
 	// Rows carry no trailing blanks.
@@ -635,7 +639,7 @@ func newRunCmd(g *globals) *cobra.Command {
 	var sess string
 	var asJSON, wait, split bool
 	var tl terminalLaunch
-	c := &cobra.Command{Use: "run [flags] -- COMMAND...", Short: "Run a command in a new window",
+	c := &cobra.Command{Use: "run [flags] -- COMMAND...", Short: "Start a program in a fresh window",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if split {
@@ -887,7 +891,7 @@ func newZoomCmd(g *globals) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
 				if blk != "" {
-					return exitErr(exitUsage, errors.New("give the block as an argument or with --block, not both"))
+					return exitErr(exitUsage, errors.New("name the block once: either as the argument or with --block"))
 				}
 				blk = args[0]
 			}

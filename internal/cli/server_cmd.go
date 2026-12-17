@@ -70,11 +70,11 @@ func newServerRunCmd(g *globals) *cobra.Command {
 		},
 	}
 	f := c.Flags()
-	f.StringVar(&listen, "listen", "", "listen on ENDPOINT (default: the local nemo Unix socket)")
-	f.StringVar(&stateDir, "state-dir", "", "store persistent server state below DIR")
-	f.StringVar(&config, "config", "", "read the config file at PATH")
-	f.BoolVar(&exitEmpty, "exit-empty", false, "stop when no sessions or control connections remain")
-	f.BoolVar(&restore, "restore", true, "restore the saved sessions (false starts without them and saves nothing)")
+	f.StringVar(&listen, "listen", "", "accept connections at ENDPOINT instead of the usual local socket")
+	f.StringVar(&stateDir, "state-dir", "", "keep saved sessions and other server files under DIR")
+	f.StringVar(&config, "config", "", "load init.lua from PATH instead of the usual location")
+	f.BoolVar(&exitEmpty, "exit-empty", false, "shut down once the last session and the last client are gone")
+	f.BoolVar(&restore, "restore", true, "bring back sessions saved by the last run; =false starts empty and keeps no saves")
 	f.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
 	return c
 }
@@ -144,7 +144,7 @@ func newServerStopCmd(g *globals) *cobra.Command {
 			return discardSaved()
 		},
 	}
-	c.Flags().BoolVar(&discard, "discard", false, "delete the saved sessions once the server has stopped")
-	c.Flags().StringVar(&stateDir, "state-dir", "", "find the saved sessions for --discard below DIR")
+	c.Flags().BoolVar(&discard, "discard", false, "also erase what the stopped server saved, so the next start is empty")
+	c.Flags().StringVar(&stateDir, "state-dir", "", "where --discard looks for saved sessions")
 	return c
 }

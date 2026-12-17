@@ -115,6 +115,12 @@ func chunk(text string, offset, max int) obj {
 		for end > offset && !utf8.RuneStart(text[end]) {
 			end--
 		}
+		if end == offset {
+			// The room is smaller than the next character: send that one
+			// character anyway, so paging always moves forward.
+			_, n := utf8.DecodeRuneInString(text[offset:])
+			end = offset + n // n is at least 1 when offset < total
+		}
 	}
 	return o("content", text[offset:end], "total", total, "eof", end == total)
 }

@@ -55,7 +55,8 @@ Verification: unit
 Source: nemo-choice. One `format` reply carries at most 128 KiB of content, whatever `max_bytes` says (or
 when it is absent), so that the reply always fits in a control message even when every byte needs JSON
 escaping; `eof` is then false and the caller pages with `offset`. A large scrollback can never break the
-control connection.
+control connection. Every reply that is not at `eof` carries at least one whole character, even when `max_bytes` is smaller
+than that character, so paging always moves forward.
 
 ### TERM-PROCESS-001: block.method process
 Verification: diff

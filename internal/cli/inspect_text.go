@@ -73,13 +73,13 @@ func printInspect(w io.Writer, view, clients json.RawMessage, asJSON bool, now t
 		return s
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "session: %s\nlabel: %s\nactive-window: %s\nwindows: %d\n", v.SessionID, v.Label, dash(v.ActiveWindow), len(v.Windows))
+	fmt.Fprintf(&b, "session: %s\nlabel: %s\nactive-window: %s\nwindows: %d\n", safe(v.SessionID), safe(v.Label), safe(dash(v.ActiveWindow)), len(v.Windows))
 	if len(list) == 0 {
 		b.WriteString("clients: -\n")
 	} else {
 		b.WriteString("clients:\n")
 		for _, c := range list {
-			fmt.Fprintf(&b, "  %s over %s  %s ago  %s\n", c.Principal.Display, c.Principal.Transport, age(now.Sub(c.ConnectedAt)), c.ID)
+			fmt.Fprintf(&b, "  %s over %s  %s ago  %s\n", safe(c.Principal.Display), safe(c.Principal.Transport), age(now.Sub(c.ConnectedAt)), safe(c.ID))
 		}
 	}
 	b.WriteString("\n")
@@ -90,7 +90,7 @@ func printInspect(w io.Writer, view, clients json.RawMessage, asJSON bool, now t
 		for _, l := range win.Layers {
 			n += len(l.Blocks)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%t\t%s\t%d\n", win.ID, win.Label, win.ID == v.ActiveWindow, dash(win.Focused), n)
+		fmt.Fprintf(tw, "%s\t%s\t%t\t%s\t%d\n", safe(win.ID), safe(win.Label), win.ID == v.ActiveWindow, safe(dash(win.Focused)), n)
 	}
 	tw.Flush()
 	_, err := io.WriteString(w, trimLines(b.String()))
