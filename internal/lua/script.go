@@ -329,25 +329,27 @@ func (s *Script) reportHandlerError(err error) {
 
 // ---- events ---------------------------------------------------------------
 
-// ensureAttached subscribes to the events the script listens to: its own
-// session (already attached by the CLI) or, with --all or without a session,
-// every session (LUA-EVT-003).
+// ensureAttached subscribes to the events the script listens to, as the
+// reference does: session.attach_all with scope "all", then session.attach
+// to every session (or, with a session and without --all, to that one
+// again). Which events handlers hear is decided by inScope (LUA-EVT-003).
 func (s *Script) ensureAttached() {
 	if s.attached || s.caller == nil {
 		return
 	}
 	s.attached = true
-	if s.opts.SessionID != "" && !s.opts.All {
-		return
-	}
 	ctx := s.ctx
-	if _, err := s.caller.Call(ctx, "session.attach_all", map[string]any{"event_scope": "all"}); err == nil {
+	scoped := s.opts.SessionID != "" && !s.opts.All
+	raw, err := s.caller.Call(ctx, "session.attach_all", map[string]any{"event_scope": "all"})
+	if scoped {
+		_, _ = s.caller.Call(ctx, "session.attach", map[string]any{"session_id": s.opts.SessionID})
 		return
 	}
-	// Servers without session.attach_all: attach to each session.
-	raw, err := s.caller.Call(ctx, "session.list", nil)
 	if err != nil {
-		return
+		// Servers without session.attach_all: attach to each listed session.
+		if raw, err = s.caller.Call(ctx, "session.list", nil); err != nil {
+			return
+		}
 	}
 	var out struct {
 		Sessions []struct {
@@ -356,8 +358,17 @@ func (s *Script) ensureAttached() {
 	}
 	_ = json.Unmarshal(raw, &out)
 	for _, sess := range out.Sessions {
-		_, _ = s.caller.Call(ctx, "session.attach", map[string]any{"session_id": sess.SessionID})
+		s.attachNew(sess.SessionID)
 	}
+}
+
+// attachNew attaches to a session the script hears about, when it listens
+// to every session (LUA-EVT-003).
+func (s *Script) attachNew(sessionID string) {
+	if s.caller == nil || sessionID == "" || s.opts.SessionID != "" && !s.opts.All {
+		return
+	}
+	_, _ = s.caller.Call(s.ctx, "session.attach", map[string]any{"session_id": sessionID})
 }
 
 // scriptEvent is an event as handlers see it.
@@ -749,6 +760,10 @@ func (s *Script) loop(ctx context.Context) (ScriptResult, bool) {
 				// The session the script listens to is gone.
 				s.dispatch(fr.Payload)
 				return ScriptResult{}, true
+			} else if ok && e.typ == "session_created" && s.attached {
+				sess, _ := e.ev["session"].(map[string]any)
+				id, _ := sess["session_id"].(string)
+				s.attachNew(id)
 			}
 			s.dispatch(fr.Payload)
 		case <-timerC:

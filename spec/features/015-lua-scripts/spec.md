@@ -158,9 +158,11 @@ for session events, `session_id`. Block events add `block_id`, `creator_name` an
 ### LUA-EVT-003: Scope
 Verification: unit
 With a session (and without `--all`) a script hears that session's events only. With `--all`, or
-without a session, it hears every session and server events: it subscribes with `session.attach_all
-{"event_scope":"all"}` when it first registers a handler or waits, and, when the server lacks that
-method, attaches to each listed session (nemo-choice fallback).
+without a session, it hears every session and server events. Either way, when it first registers a
+handler or waits, it subscribes with `session.attach_all {"event_scope":"all"}` and then, as observed,
+attaches with `session.attach`: to every session the reply lists, and to each session created while it
+listens, or, with a session and without `--all`, to that session again. When the server lacks
+`session.attach_all`, it attaches to each session `session.list` names (nemo-choice fallback).
 
 ### LUA-WAIT-001: rex.wait
 Verification: unit

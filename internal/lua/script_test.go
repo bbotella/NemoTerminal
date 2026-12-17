@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"go/build"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,8 +199,9 @@ rex.on("session_destroyed", function() rex.stop(7) end)`, ScriptOptions{},
 	if r.stderr != "listening: 4 handlers, every session; Ctrl-C to stop\n" {
 		t.Errorf("stderr %q", r.stderr)
 	}
-	if len(r.calls) == 0 || r.calls[0] != `session.attach_all {"event_scope":"all"}` {
-		t.Errorf("calls %q", r.calls)
+	if len(r.calls) < 2 || r.calls[0] != `session.attach_all {"event_scope":"all"}` ||
+		r.calls[1] != `session.attach {"session_id":"s:2"}` {
+		t.Errorf("calls %q, want attach_all, then attach to the new session", r.calls)
 	}
 	// Handler errors are reported; --fail-fast stops at the first.
 	r = runScriptT(t, `rex.on("block_created", function() error("hboom") end)
@@ -211,6 +213,9 @@ rex.after(0.2, function() rex.stop() end)`, ScriptOptions{SessionID: "s:1", Fail
 	// The script ends when its session is destroyed.
 	r = runScriptT(t, `rex.on("block_created", function() end)`, ScriptOptions{SessionID: "s:1"},
 		`{"type":"session_destroyed","payload":{"session_id":"s:1"}}`)
+	if want := []string{`session.attach_all {"event_scope":"all"}`, `session.attach {"session_id":"s:1"}`}; !slices.Equal(r.calls, want) {
+		t.Errorf("scoped calls %q, want %q", r.calls, want)
+	}
 	if r.res.Code != 0 || r.res.Err != nil {
 		t.Errorf("destroyed: %+v", r.res)
 	}
