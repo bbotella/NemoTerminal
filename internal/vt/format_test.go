@@ -18,6 +18,16 @@ func newTerm(t *testing.T, cols, rows int, out string) Terminal {
 	return term
 }
 
+// format renders term, failing the test on an error.
+func format(t *testing.T, term Terminal, o FormatOptions) string {
+	t.Helper()
+	s, err := term.Format(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 // covers: TERM-FORMAT-001, TERM-FORMAT-004
 func TestTextKeepsWrittenSpaces(t *testing.T) {
 	for _, tc := range []struct {
@@ -33,10 +43,10 @@ func TestTextKeepsWrittenSpaces(t *testing.T) {
 		{"prompt", "$ ", "$ ", "$"},
 	} {
 		term := newTerm(t, 20, 6, tc.out)
-		if got := term.Format(FormatOptions{}); got != tc.plain {
+		if got := format(t, term, FormatOptions{}); got != tc.plain {
 			t.Errorf("%s: text = %q, want %q", tc.name, got, tc.plain)
 		}
-		if got := term.Format(FormatOptions{Trim: true}); got != tc.trimmed {
+		if got := format(t, term, FormatOptions{Trim: true}); got != tc.trimmed {
 			t.Errorf("%s: trimmed = %q, want %q", tc.name, got, tc.trimmed)
 		}
 	}
@@ -45,12 +55,12 @@ func TestTextKeepsWrittenSpaces(t *testing.T) {
 // covers: TERM-FORMAT-004
 func TestWrittenSpacesSurviveScrollback(t *testing.T) {
 	term := newTerm(t, 10, 2, "a  \r\nb\r\nc\r\nd")
-	if got := term.Format(FormatOptions{}); got != "a  \nb\nc\nd" {
+	if got := format(t, term, FormatOptions{}); got != "a  \nb\nc\nd" {
 		t.Fatalf("text = %q", got)
 	}
 	// Erasing makes the cells blank again: they are not text.
 	term = newTerm(t, 10, 3, "xy   \x1b[1;3H\x1b[K")
-	if got := term.Format(FormatOptions{}); got != "xy" {
+	if got := format(t, term, FormatOptions{}); got != "xy" {
 		t.Fatalf("erased text = %q", got)
 	}
 }
@@ -62,7 +72,7 @@ func TestHTMLFormat(t *testing.T) {
 		`<div style="display: inline;color: var(--vt-palette-1);font-weight: bold;">red</div> ` +
 		`<div style="display: inline;color: var(--vt-palette-33);text-decoration-line: underline;text-decoration-style: solid;">ul</div> ` +
 		`<div style="display: inline;background-color: rgb(1, 2, 3);">bg</div></div>`
-	if got := term.Format(FormatOptions{Format: FormatHTML}); got != want {
+	if got := format(t, term, FormatOptions{Format: FormatHTML}); got != want {
 		t.Fatalf("html =\n%q\nwant\n%q", got, want)
 	}
 	// Every attribute at once, in the reference's order; other characters
@@ -72,7 +82,7 @@ func TestHTMLFormat(t *testing.T) {
 		`background-color: var(--vt-palette-2);text-decoration-color: var(--vt-palette-3);` +
 		`text-decoration-line: underline line-through blink;text-decoration-style: solid;font-weight: bold;` +
 		`font-style: italic;opacity: 0.5;visibility: hidden;filter: invert(100%);">X</div>&#39;&#233;  </div>`
-	if got := term.Format(FormatOptions{Format: FormatHTML, Trim: true}); got != want {
+	if got := format(t, term, FormatOptions{Format: FormatHTML, Trim: true}); got != want {
 		t.Fatalf("html =\n%q\nwant\n%q", got, want)
 	}
 }
@@ -82,17 +92,17 @@ func TestVTFormat(t *testing.T) {
 	term := newTerm(t, 80, 4, "\x1b[1;2;3;4;5;7;8;9;31;42;58;5;3mX\x1b[0m'\xc3\xa9\r\n\x1b[31mrow1\r\nrow2\x1b[0m\r\n\x1b[44m\x1b[K\x1b[0m")
 	want := "\x1b[0m\x1b[1m\x1b[2m\x1b[3m\x1b[5m\x1b[7m\x1b[8m\x1b[9m\x1b[4m\x1b[38;5;1m\x1b[48;5;2m\x1b[58;5;3mX\x1b[0m'é\r\n" +
 		"\x1b[0m\x1b[38;5;1mrow1\x1b[0m\r\n\x1b[0m\x1b[38;5;1mrow2\x1b[0m\r\n\x1b[0m\x1b[48;5;4m\x1b[80X\x1b[80C\x1b[0m"
-	if got := term.Format(FormatOptions{Format: FormatVT}); got != want {
+	if got := format(t, term, FormatOptions{Format: FormatVT}); got != want {
 		t.Fatalf("vt =\n%q\nwant\n%q", got, want)
 	}
 	// Blank cells inside a line are cursor moves; every row is kept.
 	term = newTerm(t, 10, 3, "a\x1b[5Cb  ")
-	if got := term.Format(FormatOptions{Format: FormatVT, Trim: true}); got != "a\x1b[5Cb  \r\n\r\n" {
+	if got := format(t, term, FormatOptions{Format: FormatVT, Trim: true}); got != "a\x1b[5Cb  \r\n\r\n" {
 		t.Fatalf("vt gaps = %q", got)
 	}
 	// Hyperlinks open and close around their text.
 	term = newTerm(t, 10, 1, "\x1b]8;;http://e.x\x1b\\L\x1b[1;32mS")
-	if got := term.Format(FormatOptions{Format: FormatVT}); got != "\x1b]8;;http://e.x\x1b\\L\x1b[0m\x1b[1m\x1b[38;5;2mS\x1b[0m\x1b]8;;\x1b\\" {
+	if got := format(t, term, FormatOptions{Format: FormatVT}); got != "\x1b]8;;http://e.x\x1b\\L\x1b[0m\x1b[1m\x1b[38;5;2mS\x1b[0m\x1b]8;;\x1b\\" {
 		t.Fatalf("vt link = %q", got)
 	}
 }
@@ -100,7 +110,7 @@ func TestVTFormat(t *testing.T) {
 // covers: TERM-FORMAT-007
 func TestVTExtras(t *testing.T) {
 	term := newTerm(t, 20, 3, "\x1b[?2004h\x1b[?1h\x1b[4h\x1b[2;3r\x1b(0\x1b[1;32mS\x1b[2;5H")
-	got := term.Format(FormatOptions{Format: FormatVT, Pwd: "file://h/x",
+	got := format(t, term, FormatOptions{Format: FormatVT, Pwd: "file://h/x",
 		Extras: ExtraModes | ExtraScrollingRegion | ExtraPwd | ExtraCursor | ExtraStyle | ExtraCharsets | ExtraTabstops})
 	want := "\x1b[4h\x1b[?1h\x1b[?2004h" + "\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[H" +
 		"\x1b[0m\x1b[1m\x1b[38;5;2mS\x1b[0m\r\n\r\n" +
@@ -108,7 +118,7 @@ func TestVTExtras(t *testing.T) {
 	if got != want {
 		t.Fatalf("extras =\n%q\nwant\n%q", got, want)
 	}
-	pal := term.Format(FormatOptions{Format: FormatVT, Extras: ExtraPalette})
+	pal := format(t, term, FormatOptions{Format: FormatVT, Extras: ExtraPalette})
 	if !strings.HasPrefix(pal, "\x1b]4;0;rgb:1d/1f/21\x1b\\\x1b]4;1;rgb:cc/66/66\x1b\\") ||
 		!strings.Contains(pal, "\x1b]4;255;rgb:ee/ee/ee\x1b\\") {
 		t.Fatalf("palette = %q", pal[:80])
@@ -197,15 +207,15 @@ func FuzzFormat(f *testing.F) {
 		term := New(Options{Cols: 12, Rows: 4, ScrollbackLines: 50})
 		defer term.Close()
 		term.Write(out)
-		txt := term.Format(FormatOptions{})
+		txt := format(t, term, FormatOptions{})
 		if strings.HasSuffix(txt, "\n") {
 			t.Fatalf("text ends with a blank line: %q", txt)
 		}
-		h := term.Format(FormatOptions{Format: FormatHTML, Unwrap: true})
+		h := format(t, term, FormatOptions{Format: FormatHTML, Unwrap: true})
 		if !strings.HasPrefix(h, "<div") || !strings.HasSuffix(h, "</div>") {
 			t.Fatalf("html = %q", h)
 		}
-		_ = term.Format(FormatOptions{Format: FormatVT, Extras: Extra(extras), Pwd: "p"})
+		_ = format(t, term, FormatOptions{Format: FormatVT, Extras: Extra(extras), Pwd: "p"})
 		_ = term.ClearSequence()
 	})
 }

@@ -134,7 +134,35 @@ func TestResultStore(t *testing.T) {
 	}
 }
 
-// covers: TERM-FORMAT-002
+// The store also drops its oldest results while they take more than
+// keptBytes, the newest always kept.
+//
+// covers: TERM-BLOB-002
+func TestResultStoreBytes(t *testing.T) {
+	var s resultStore
+	now := time.Now()
+	big := strings.Repeat("x", 30<<20) // shared: the store only counts it
+	for i := 0; i < 3; i++ {
+		s.add(big, now)
+	}
+	if len(s.items) != 2 || s.items[0].id != 2 || s.bytes != 2*len(big) {
+		t.Fatalf("kept %d results from id %d, %d bytes", len(s.items), s.items[0].id, s.bytes)
+	}
+	huge := big + big + big
+	s.add(huge, now)
+	if len(s.items) != 1 || s.items[0].id != 4 || s.bytes != len(huge) {
+		t.Fatalf("kept %d results, %d bytes; want only the newest", len(s.items), s.bytes)
+	}
+	s.add("r", now)
+	if len(s.items) != 1 || s.items[0].id != 5 {
+		t.Fatalf("kept %d results", len(s.items))
+	}
+	if _, ok := s.get(0, now.Add(resultLifetime), resultLifetime); ok || s.bytes != 0 {
+		t.Fatalf("expired results still count %d bytes", s.bytes)
+	}
+}
+
+// covers: TERM-FORMAT-002, TERM-FORMAT-008
 func TestFormatLargeOutput(t *testing.T) {
 	ts := startServer(t, nil)
 	c := dial(t, ts)
@@ -169,6 +197,14 @@ func TestFormatLargeOutput(t *testing.T) {
 	}
 	if code, msg := c.bmErr(sid, bid, "format", map[string]any{}); code != "too_large" || msg != "control response exceeds 1048576 bytes" {
 		t.Fatalf("unbounded format: %s %q", code, msg)
+	}
+	// Past the render limit, a paged format fails too.
+	defer func(n int) { formatLimit = n }(formatLimit)
+	formatLimit = 1 << 20
+	for _, f := range []string{"text", "html", "vt"} {
+		if code, msg := c.bmErr(sid, bid, "format", map[string]any{"format": f, "max_bytes": 1000}); code != "too_large" || msg != "format output exceeds 1048576 bytes" {
+			t.Fatalf("%s format past the limit: %s %q", f, code, msg)
+		}
 	}
 }
 

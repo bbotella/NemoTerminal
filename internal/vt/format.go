@@ -4,6 +4,7 @@
 package vt
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -57,6 +58,13 @@ var ExtraNames = map[string]Extra{
 	"extra_tabstops":         ExtraTabstops,
 }
 
+// MaxFormatBytes is the most Format renders when FormatOptions.Limit is 0
+// (TERM-FORMAT-008).
+const MaxFormatBytes = 64 << 20
+
+// ErrTooLarge is returned by Format when the output would pass its limit.
+var ErrTooLarge = errors.New("the rendered terminal is larger than the limit")
+
 // FormatOptions select how Format renders the terminal.
 type FormatOptions struct {
 	Format string // text (the default), html or vt
@@ -64,41 +72,62 @@ type FormatOptions struct {
 	Unwrap bool   // join rows the terminal soft-wrapped
 	Extras Extra  // vt only
 	Pwd    string // the reported directory, for ExtraPwd
+	// Limit is the most bytes the output may take; past it Format stops and
+	// fails with ErrTooLarge. 0 means MaxFormatBytes.
+	Limit int
 }
 
-// row is one row of the scrollback or the screen, copied out of the
-// emulator.
+// row is one row of the scrollback or the screen. A scrollback row shares
+// the emulator's memory, which no longer changes once snapshotted
+// (cvt.Scrollback.Snapshot); a screen row is a copy.
 type row struct {
 	cells []uv.Cell
 	wrap  cvt.Wrap
 }
 
-// rows copies the scrollback (main screen only) and the screen. Called with
-// t.mu held.
-func (t *cvtTerm) rows() []row {
-	width := t.e.Width()
-	var out []row
+// capture is what Format reads from the emulator while holding its lock;
+// the rendering happens after the lock is let go (TERM-FORMAT-008).
+type capture struct {
+	width int
+	rows  []row
+	// head and tail are the vt extras before and after the rows.
+	head, tail string
+}
+
+// capture snapshots the scrollback (main screen only), copies the screen
+// and renders the vt extras. Called with t.mu held.
+func (t *cvtTerm) capture(o FormatOptions) capture {
+	c := capture{width: t.e.Width()}
+	var sbLines []uv.Line
+	var sbWraps []cvt.Wrap
 	if !t.e.IsAltScreen() {
-		sb := t.e.Scrollback()
-		for i := 0; i < sb.Len(); i++ {
-			line := sb.Line(i)
-			cells := make([]uv.Cell, len(line))
-			copy(cells, line)
-			out = append(out, row{cells, sb.Wrap(i)})
-		}
+		sbLines, sbWraps = t.e.Scrollback().Snapshot()
+	}
+	c.rows = make([]row, 0, len(sbLines)+t.e.Height())
+	for i, line := range sbLines {
+		c.rows = append(c.rows, row{line, sbWraps[i]})
 	}
 	for y := 0; y < t.e.Height(); y++ {
-		cells := make([]uv.Cell, width)
-		for x := 0; x < width; x++ {
-			if c := t.e.CellAt(x, y); c != nil {
-				cells[x] = *c
-			} else {
-				cells[x] = uv.EmptyCell
-			}
-		}
-		out = append(out, row{cells, t.e.LineWrap(y)})
+		c.rows = append(c.rows, row{t.screenRow(y), t.e.LineWrap(y)})
 	}
-	return out
+	if o.Format == FormatVT {
+		c.head, c.tail = t.vtExtras(o)
+	}
+	return c
+}
+
+// screenRow copies row y of the screen. Called with t.mu held.
+func (t *cvtTerm) screenRow(y int) []uv.Cell {
+	width := t.e.Width()
+	cells := make([]uv.Cell, width)
+	for x := 0; x < width; x++ {
+		if c := t.e.CellAt(x, y); c != nil {
+			cells[x] = *c
+		} else {
+			cells[x] = uv.EmptyCell
+		}
+	}
+	return cells
 }
 
 // textEnd is the column after the last cell a program wrote in r: blank
@@ -129,116 +158,193 @@ func styledEnd(r row) int {
 	return max(n, textEnd(r))
 }
 
-// span is the part of one row that a line of output shows.
-type span struct {
-	cells []uv.Cell
-}
-
-// lines groups rows into the lines of output. Under unwrap, rows joined by
+// layout says how rows become lines of output. Under unwrap, rows joined by
 // soft wraps form one line, and every row but the last contributes all its
 // columns (TERM-FORMAT-003). end gives the cells a row shows otherwise.
-func lines(rows []row, width int, unwrap bool, end func(row) int) [][]span {
-	var out [][]span
-	var cur []span
-	for i, r := range rows {
-		joined := unwrap && r.wrap != cvt.NoWrap && i+1 < len(rows)
-		n := end(r)
-		if joined {
-			// A scrollback row may already be stored without the spacer.
-			n = width
-			if r.wrap == cvt.SoftWrapSpacer {
-				n--
-			}
-			n = max(0, min(n, len(r.cells)))
-		}
-		cur = append(cur, span{r.cells[:min(n, len(r.cells))]})
-		if joined {
-			continue
-		}
-		out = append(out, cur)
-		cur = nil
-	}
-	return out
+type layout struct {
+	rows   []row
+	width  int
+	unwrap bool
+	end    func(row) int
 }
 
-// blankLine reports whether a line holds no text.
-func blankLine(l []span) bool {
-	for _, s := range l {
-		for i := range s.cells {
-			if cvt.IsText(&s.cells[i]) {
+// joined reports whether row i continues on the next row of the same line.
+func (l layout) joined(i int) bool {
+	return l.unwrap && l.rows[i].wrap != cvt.NoWrap && i+1 < len(l.rows)
+}
+
+// cells returns the cells row i shows.
+func (l layout) cells(i int) []uv.Cell {
+	r := l.rows[i]
+	n := l.end(r)
+	if l.joined(i) {
+		// A scrollback row may already be stored without the spacer.
+		n = l.width
+		if r.wrap == cvt.SoftWrapSpacer {
+			n--
+		}
+		n = max(0, min(n, len(r.cells)))
+	}
+	return r.cells[:min(n, len(r.cells))]
+}
+
+// each calls f with the cells of each row of every line in turn, until f
+// returns false. The slice f gets is reused for the next line.
+func (l layout) each(f func(line [][]uv.Cell) bool) {
+	var cur [][]uv.Cell
+	for i := range l.rows {
+		cur = append(cur, l.cells(i))
+		if l.joined(i) {
+			continue
+		}
+		if !f(cur) {
+			return
+		}
+		clear(cur)
+		cur = cur[:0]
+	}
+}
+
+// dropBlankTail leaves out the lines without text at the end.
+func (l layout) dropBlankTail() layout {
+	for i := len(l.rows) - 1; i >= 0; {
+		start := i
+		for start > 0 && l.joined(start-1) {
+			start--
+		}
+		for k := start; k <= i; k++ {
+			cells := l.cells(k)
+			for j := range cells {
+				if cvt.IsText(&cells[j]) {
+					l.rows = l.rows[:i+1]
+					return l
+				}
+			}
+		}
+		i = start - 1
+	}
+	l.rows = nil
+	return l
+}
+
+// Format implements TERM-FORMAT-001, TERM-FORMAT-005, TERM-FORMAT-006 and
+// TERM-FORMAT-008: the emulator is read under its lock, and the lines are
+// rendered one at a time after it is let go, straight into the output,
+// which stops at the limit.
+func (t *cvtTerm) Format(o FormatOptions) (string, error) {
+	limit := o.Limit
+	if limit <= 0 {
+		limit = MaxFormatBytes
+	}
+	t.mu.Lock()
+	c := t.capture(o)
+	t.mu.Unlock()
+	var b strings.Builder
+	var ok bool
+	switch o.Format {
+	case FormatHTML:
+		l := layout{c.rows, c.width, o.Unwrap, textEnd}.dropBlankTail()
+		ok = renderHTML(&b, l, limit)
+	case FormatVT:
+		b.WriteString(c.head)
+		ok = renderVT(&b, layout{c.rows, c.width, o.Unwrap, styledEnd}, limit)
+		b.WriteString(c.tail)
+	default:
+		l := layout{c.rows, c.width, o.Unwrap, textEnd}.dropBlankTail()
+		ok = renderText(&b, l, o.Trim, limit)
+	}
+	if !ok || b.Len() > limit {
+		return "", ErrTooLarge
+	}
+	return b.String(), nil
+}
+
+// renderText writes the text format: each line's written cells as they
+// are and its blank cells as spaces; with trim, the spaces that end a line
+// are left out. It returns false once the output passes limit.
+func renderText(b *strings.Builder, l layout, trim bool, limit int) bool {
+	first, ok := true, true
+	l.each(func(line [][]uv.Cell) bool {
+		if !first {
+			b.WriteByte('\n')
+		}
+		first = false
+		// spaces holds back the spaces that may end the line.
+		spaces := 0
+		for _, cells := range line {
+			for j := range cells {
+				c := &cells[j]
+				s := " "
+				switch {
+				case c.Content == "" && c.Width == 0:
+					// The second half of a wide character.
+					continue
+				case cvt.IsText(c):
+					s = c.Content
+				}
+				if !trim {
+					b.WriteString(s)
+					continue
+				}
+				kept := strings.TrimRight(s, " ")
+				if kept == "" {
+					spaces += len(s)
+					continue
+				}
+				writeSpaces(b, spaces)
+				b.WriteString(kept)
+				spaces = len(s) - len(kept)
+			}
+			if !fits(b, limit) {
+				ok = false
 				return false
 			}
 		}
+		return true
+	})
+	return ok
+}
+
+// growSlack is the room the output keeps ahead of what is written.
+const growSlack = 64 << 10
+
+// fits reports whether the output is still within limit. It also grows the
+// builder before it fills: Grow doubles it, where appending to a large
+// buffer grows it by a quarter at a time and allocates several times the
+// output in all.
+func fits(b *strings.Builder, limit int) bool {
+	if b.Len() > limit {
+		return false
+	}
+	if b.Cap()-b.Len() < growSlack {
+		b.Grow(growSlack)
 	}
 	return true
 }
 
-// Format implements TERM-FORMAT-001, TERM-FORMAT-005 and TERM-FORMAT-006.
-func (t *cvtTerm) Format(o FormatOptions) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	width := t.e.Width()
-	rows := t.rows()
-	switch o.Format {
-	case FormatHTML:
-		ls := lines(rows, width, o.Unwrap, textEnd)
-		ls = dropBlankTail(ls)
-		return t.html(ls)
-	case FormatVT:
-		ls := lines(rows, width, o.Unwrap, styledEnd)
-		return t.vtFormat(ls, o)
+func writeSpaces(b *strings.Builder, n int) {
+	for ; n > 0; n-- {
+		b.WriteByte(' ')
 	}
-	ls := dropBlankTail(lines(rows, width, o.Unwrap, textEnd))
-	var b strings.Builder
-	for i, l := range ls {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		var lb strings.Builder
-		for _, s := range l {
-			for j := range s.cells {
-				c := &s.cells[j]
-				switch {
-				case c.Content == "" && c.Width == 0:
-					// The second half of a wide character.
-				case cvt.IsText(c):
-					lb.WriteString(c.Content)
-				default:
-					lb.WriteByte(' ')
-				}
-			}
-		}
-		line := lb.String()
-		if o.Trim {
-			line = strings.TrimRight(line, " ")
-		}
-		b.WriteString(line)
-	}
-	return b.String()
-}
-
-// dropBlankTail removes the lines without text at the end.
-func dropBlankTail(ls [][]span) [][]span {
-	for len(ls) > 0 && blankLine(ls[len(ls)-1]) {
-		ls = ls[:len(ls)-1]
-	}
-	return ls
 }
 
 // ---- html (TERM-FORMAT-005) ----------------------------------------------
 
-func (t *cvtTerm) html(ls [][]span) string {
-	var b strings.Builder
+// renderHTML writes the html format. It returns false once the output
+// passes limit.
+func renderHTML(b *strings.Builder, l layout, limit int) bool {
 	b.WriteString(`<div style="font-family: monospace; white-space: pre;">`)
-	for i, l := range ls {
-		if i > 0 {
+	first, ok := true, true
+	l.each(func(line [][]uv.Cell) bool {
+		if !first {
 			b.WriteByte('\n')
 		}
+		first = false
 		open := false
 		var cur uv.Style
-		for _, s := range l {
-			for j := range s.cells {
-				c := &s.cells[j]
+		for _, cells := range line {
+			for j := range cells {
+				c := &cells[j]
 				if c.Content == "" && c.Width == 0 {
 					continue
 				}
@@ -250,25 +356,30 @@ func (t *cvtTerm) html(ls [][]span) string {
 					}
 					if !st.IsZero() {
 						b.WriteString(`<div style="display: inline;`)
-						b.WriteString(htmlStyle(st))
+						writeHTMLStyle(b, st)
 						b.WriteString(`">`)
 						open = true
 					}
 					cur = st
 				}
 				if cvt.IsText(c) {
-					htmlEscape(&b, c.Content)
+					htmlEscape(b, c.Content)
 				} else {
 					b.WriteByte(' ')
 				}
+			}
+			if !fits(b, limit) {
+				ok = false
+				return false
 			}
 		}
 		if open {
 			b.WriteString("</div>")
 		}
-	}
+		return true
+	})
 	b.WriteString("</div>")
-	return b.String()
+	return ok
 }
 
 func htmlEscape(b *strings.Builder, s string) {
@@ -287,43 +398,70 @@ func htmlEscape(b *strings.Builder, s string) {
 		case r < 0x80:
 			b.WriteRune(r)
 		default:
-			fmt.Fprintf(b, "&#%d;", r)
+			b.WriteString("&#")
+			writeInt(b, int(r))
+			b.WriteByte(';')
 		}
 	}
 }
 
-func htmlColor(c color.Color) string {
-	if i, ok := paletteIndex(c); ok {
-		return fmt.Sprintf("var(--vt-palette-%d)", i)
-	}
-	r, g, bl := rgb8(c)
-	return fmt.Sprintf("rgb(%d, %d, %d)", r, g, bl)
+// writeInt writes n in decimal without allocating.
+func writeInt(b *strings.Builder, n int) {
+	var buf [20]byte
+	b.Write(strconv.AppendInt(buf[:0], int64(n), 10))
 }
 
-// htmlStyle renders a style as CSS declarations, in a fixed order.
-func htmlStyle(s uv.Style) string {
-	var b strings.Builder
-	if s.Fg != nil {
-		b.WriteString("color: " + htmlColor(s.Fg) + ";")
+func writeHTMLColor(b *strings.Builder, c color.Color) {
+	if i, ok := paletteIndex(c); ok {
+		b.WriteString("var(--vt-palette-")
+		writeInt(b, i)
+		b.WriteByte(')')
+		return
 	}
-	if s.Bg != nil {
-		b.WriteString("background-color: " + htmlColor(s.Bg) + ";")
+	r, g, bl := rgb8(c)
+	b.WriteString("rgb(")
+	writeInt(b, int(r))
+	b.WriteString(", ")
+	writeInt(b, int(g))
+	b.WriteString(", ")
+	writeInt(b, int(bl))
+	b.WriteByte(')')
+}
+
+// writeHTMLStyle writes a style as CSS declarations, in a fixed order.
+func writeHTMLStyle(b *strings.Builder, s uv.Style) {
+	for _, c := range []struct {
+		name string
+		c    color.Color
+	}{{"color: ", s.Fg}, {"background-color: ", s.Bg}, {"text-decoration-color: ", s.UnderlineColor}} {
+		if c.c != nil {
+			b.WriteString(c.name)
+			writeHTMLColor(b, c.c)
+			b.WriteByte(';')
+		}
 	}
-	if s.UnderlineColor != nil {
-		b.WriteString("text-decoration-color: " + htmlColor(s.UnderlineColor) + ";")
+	deco := false
+	for _, d := range []struct {
+		on   bool
+		name string
+	}{
+		{s.Underline != uv.UnderlineNone, "underline"},
+		{s.Attrs&uv.AttrStrikethrough != 0, "line-through"},
+		{s.Attrs&(uv.AttrBlink|uv.AttrRapidBlink) != 0, "blink"},
+	} {
+		if !d.on {
+			continue
+		}
+		if deco {
+			b.WriteByte(' ')
+		} else {
+			b.WriteString("text-decoration-line: ")
+			deco = true
+		}
+		b.WriteString(d.name)
 	}
-	var deco []string
-	if s.Underline != uv.UnderlineNone {
-		deco = append(deco, "underline")
-	}
-	if s.Attrs&uv.AttrStrikethrough != 0 {
-		deco = append(deco, "line-through")
-	}
-	if s.Attrs&(uv.AttrBlink|uv.AttrRapidBlink) != 0 {
-		deco = append(deco, "blink")
-	}
-	if len(deco) > 0 {
-		b.WriteString("text-decoration-line: " + strings.Join(deco, " ") + ";")
+	if deco {
+		b.WriteByte(';')
 	}
 	if s.Underline != uv.UnderlineNone {
 		style := "solid"
@@ -354,7 +492,6 @@ func htmlStyle(s uv.Style) string {
 	if s.Attrs&uv.AttrReverse != 0 {
 		b.WriteString("filter: invert(100%);")
 	}
-	return b.String()
 }
 
 // paletteIndex returns the palette entry a color names, if it names one.
@@ -375,23 +512,26 @@ func rgb8(c color.Color) (uint8, uint8, uint8) {
 
 // ---- vt (TERM-FORMAT-006, TERM-FORMAT-007) -------------------------------
 
-// sgr renders a style as SGR sequences: a reset, then one sequence per
+// sgrAttrs are the SGR codes of the attributes, in the order they are
+// written.
+var sgrAttrs = []struct {
+	bit  uint8
+	code string
+}{
+	{uv.AttrBold, "\x1b[1m"}, {uv.AttrFaint, "\x1b[2m"}, {uv.AttrItalic, "\x1b[3m"}, {uv.AttrBlink, "\x1b[5m"},
+	{uv.AttrRapidBlink, "\x1b[6m"}, {uv.AttrReverse, "\x1b[7m"}, {uv.AttrConceal, "\x1b[8m"}, {uv.AttrStrikethrough, "\x1b[9m"},
+}
+
+// writeSGR writes a style as SGR sequences: a reset, then one sequence per
 // attribute and color.
-func sgr(s uv.Style) string {
-	var b strings.Builder
+func writeSGR(b *strings.Builder, s uv.Style) {
 	b.WriteString("\x1b[0m")
 	if s.IsZero() {
-		return b.String()
+		return
 	}
-	for _, a := range []struct {
-		bit  uint8
-		code string
-	}{
-		{uv.AttrBold, "1"}, {uv.AttrFaint, "2"}, {uv.AttrItalic, "3"}, {uv.AttrBlink, "5"},
-		{uv.AttrRapidBlink, "6"}, {uv.AttrReverse, "7"}, {uv.AttrConceal, "8"}, {uv.AttrStrikethrough, "9"},
-	} {
+	for _, a := range sgrAttrs {
 		if s.Attrs&a.bit != 0 {
-			b.WriteString("\x1b[" + a.code + "m")
+			b.WriteString(a.code)
 		}
 	}
 	switch s.Underline {
@@ -399,67 +539,118 @@ func sgr(s uv.Style) string {
 	case uv.UnderlineSingle:
 		b.WriteString("\x1b[4m")
 	default:
-		fmt.Fprintf(&b, "\x1b[4:%dm", int(s.Underline))
+		b.WriteString("\x1b[4:")
+		writeInt(b, int(s.Underline))
+		b.WriteByte('m')
 	}
 	for _, c := range []struct {
 		c    color.Color
-		base int
-	}{{s.Fg, 38}, {s.Bg, 48}, {s.UnderlineColor, 58}} {
+		base string
+	}{{s.Fg, "\x1b[38;"}, {s.Bg, "\x1b[48;"}, {s.UnderlineColor, "\x1b[58;"}} {
 		if c.c == nil {
 			continue
 		}
+		b.WriteString(c.base)
 		if i, ok := paletteIndex(c.c); ok {
-			fmt.Fprintf(&b, "\x1b[%d;5;%dm", c.base, i)
+			b.WriteString("5;")
+			writeInt(b, i)
 		} else {
 			r, g, bl := rgb8(c.c)
-			fmt.Fprintf(&b, "\x1b[%d;2;%d;%d;%dm", c.base, r, g, bl)
+			b.WriteString("2;")
+			writeInt(b, int(r))
+			b.WriteByte(';')
+			writeInt(b, int(g))
+			b.WriteByte(';')
+			writeInt(b, int(bl))
 		}
+		b.WriteByte('m')
 	}
-	return b.String()
 }
 
 func osc8(l uv.Link) string {
 	return "\x1b]8;" + l.Params + ";" + l.URL + "\x1b\\"
 }
 
+func writeOSC8(b *strings.Builder, l uv.Link) {
+	b.WriteString("\x1b]8;")
+	b.WriteString(l.Params)
+	b.WriteByte(';')
+	b.WriteString(l.URL)
+	b.WriteString("\x1b\\")
+}
+
+// cellRun reads the cells of a line's rows as one sequence. Indexes must not
+// go down between calls.
+type cellRun struct {
+	rows      [][]uv.Cell
+	r, base   int
+	remaining int
+}
+
+func newCellRun(rows [][]uv.Cell) *cellRun {
+	n := 0
+	for _, r := range rows {
+		n += len(r)
+	}
+	return &cellRun{rows: rows, remaining: n}
+}
+
+// len is the number of cells.
+func (c *cellRun) len() int { return c.remaining }
+
+// at returns cell i.
+func (c *cellRun) at(i int) *uv.Cell {
+	for i-c.base >= len(c.rows[c.r]) {
+		c.base += len(c.rows[c.r])
+		c.r++
+	}
+	return &c.rows[c.r][i-c.base]
+}
+
 // vtLine renders the cells of one line: text as it is, runs of blank cells
 // as cursor moves, erased with their background when they have one.
-func vtLine(b *strings.Builder, l []span) {
+func vtLine(b *strings.Builder, line [][]uv.Cell) {
 	var cur uv.Style
 	var link uv.Link
-	var cells []uv.Cell
-	for _, s := range l {
-		cells = append(cells, s.cells...)
-	}
-	for i := 0; i < len(cells); {
-		c := &cells[i]
+	cells := newCellRun(line)
+	n := cells.len()
+	for i := 0; i < n; {
+		c := cells.at(i)
 		if c.Content == "" && c.Width == 0 {
 			i++
 			continue
 		}
 		if !cvt.IsText(c) {
 			j := i
-			for j < len(cells) && !cvt.IsText(&cells[j]) && cells[j].Content != "" && cells[j].Style.Equal(&c.Style) {
+			for j < n {
+				d := cells.at(j)
+				if cvt.IsText(d) || d.Content == "" || !d.Style.Equal(&c.Style) {
+					break
+				}
 				j++
 			}
-			n := j - i
+			run := j - i
 			if !c.Style.IsZero() {
 				if !c.Style.Equal(&cur) {
-					b.WriteString(sgr(c.Style))
+					writeSGR(b, c.Style)
 					cur = c.Style
 				}
-				fmt.Fprintf(b, "\x1b[%dX", n)
+				b.WriteString("\x1b[")
+				writeInt(b, run)
+				b.WriteByte('X')
 			}
-			fmt.Fprintf(b, "\x1b[%dC", n)
+			b.WriteString("\x1b[")
+			writeInt(b, run)
+			b.WriteByte('C')
 			i = j
 			continue
 		}
 		if l := cvt.CellLink(c); l != link {
-			b.WriteString(osc8(l))
+			writeOSC8(b, l)
 			link = l
 		}
 		if !c.Style.Equal(&cur) {
-			b.WriteString(sgr(c.Style))
+			writeSGR(b, c.Style)
 			cur = c.Style
 		}
 		b.WriteString(c.Content)
@@ -473,7 +664,28 @@ func vtLine(b *strings.Builder, l []span) {
 	}
 }
 
-func (t *cvtTerm) vtFormat(ls [][]span, o FormatOptions) string {
+// renderVT writes the rows of the vt format. It returns false once the
+// output passes limit.
+func renderVT(b *strings.Builder, l layout, limit int) bool {
+	first, ok := true, true
+	l.each(func(line [][]uv.Cell) bool {
+		if !first {
+			b.WriteString("\r\n")
+		}
+		first = false
+		vtLine(b, line)
+		if !fits(b, limit) {
+			ok = false
+			return false
+		}
+		return true
+	})
+	return ok
+}
+
+// vtExtras renders the extras the vt format writes before and after the
+// rows (TERM-FORMAT-007). Called with t.mu held.
+func (t *cvtTerm) vtExtras(o FormatOptions) (head, tail string) {
 	var b strings.Builder
 	x := o.Extras
 	if x&ExtraPalette != 0 {
@@ -509,12 +721,8 @@ func (t *cvtTerm) vtFormat(ls [][]span, o FormatOptions) string {
 		}
 		b.WriteString("\x1b[H")
 	}
-	for i, l := range ls {
-		if i > 0 {
-			b.WriteString("\r\n")
-		}
-		vtLine(&b, l)
-	}
+	head = b.String()
+	b.Reset()
 	if x&ExtraScrollingRegion != 0 {
 		if top, bottom := t.e.ScrollRegion(); top != 0 || bottom != t.e.Height()-1 {
 			fmt.Fprintf(&b, "\x1b[%d;%dr", top+1, bottom+1)
@@ -528,7 +736,7 @@ func (t *cvtTerm) vtFormat(ls [][]span, o FormatOptions) string {
 		fmt.Fprintf(&b, "\x1b[%d;%dH", p.Y+1, p.X+1)
 	}
 	if x&ExtraStyle != 0 {
-		b.WriteString(sgr(t.e.CursorPen()))
+		writeSGR(&b, t.e.CursorPen())
 	}
 	if x&ExtraHyperlink != 0 {
 		if l := t.e.CursorLink(); l.URL != "" {
@@ -550,30 +758,22 @@ func (t *cvtTerm) vtFormat(ls [][]span, o FormatOptions) string {
 			}
 		}
 	}
-	return b.String()
+	return head, b.String()
 }
 
 // snapshotRows renders the screen for a client that attaches
 // (DATA-TERM-002): each row placed absolutely, so a full-width row cannot
 // wrap into the next one. Called with t.mu held.
 func (t *cvtTerm) snapshotRows(b *strings.Builder) {
-	width := t.e.Width()
 	for y := 0; y < t.e.Height(); y++ {
-		cells := make([]uv.Cell, width)
-		for x := 0; x < width; x++ {
-			if c := t.e.CellAt(x, y); c != nil {
-				cells[x] = *c
-			} else {
-				cells[x] = uv.EmptyCell
-			}
-		}
+		cells := t.screenRow(y)
 		r := row{cells: cells}
 		n := styledEnd(r)
 		if n == 0 {
 			continue
 		}
 		b.WriteString("\x1b[" + strconv.Itoa(y+1) + ";1H")
-		vtLine(b, []span{{cells[:n]}})
+		vtLine(b, [][]uv.Cell{cells[:n]})
 	}
 }
 

@@ -99,3 +99,31 @@ func TestScrollbackTrimsBlanks(t *testing.T) {
 		t.Fatalf("expected the scrollback to keep its copy, got %q", got)
 	}
 }
+
+// A snapshot's lines stay as they were while new lines replace them, and
+// lines are reused in place again once each has been replaced.
+//
+// covers: TERM-FORMAT-008
+func TestScrollbackSnapshot(t *testing.T) {
+	sb := NewScrollback(3)
+	for i := range 5 {
+		sb.Push(testLine(strings.Repeat(fmt.Sprint(i), 4), 10))
+	}
+	lines, wraps := sb.Snapshot()
+	if len(lines) != 3 || len(wraps) != 3 {
+		t.Fatalf("snapshot has %d lines and %d wraps", len(lines), len(wraps))
+	}
+	for i := range 7 {
+		if i == 2 {
+			sb.SetMaxLines(3) // setLines moves the lines around
+		}
+		sb.Push(testLine(strings.Repeat(string(rune('a'+i)), 2), 10))
+	}
+	got := []string{lineText(lines[0]), lineText(lines[1]), lineText(lines[2])}
+	if fmt.Sprint(got) != "[2222 3333 4444]" {
+		t.Fatalf("snapshot changed to %q", got)
+	}
+	if sb.fresh != 0 {
+		t.Fatalf("%d replacements still copy", sb.fresh)
+	}
+}

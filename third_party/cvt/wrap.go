@@ -22,6 +22,11 @@ package cvt
 //   - Entering the alternate screen leaves the cursor where it was.
 //   - A printed space is told apart from an empty cell (nemo.go), which
 //     also exposes state for nemo's capture formats.
+//   - Scrollback.Snapshot hands out the scrollback's lines without copying
+//     their cells: until every line has been replaced once, the ring buffer
+//     stores new lines in fresh memory instead of writing over the oldest
+//     line in place, so nemo can render a snapshot without holding the
+//     emulator's lock.
 //
 // Changed files carry a notice that points here.
 

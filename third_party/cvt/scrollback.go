@@ -25,6 +25,10 @@ type Scrollback struct {
 	head     int
 	maxLines int
 	sink     func(uv.Line)
+	// fresh counts the replacements of the oldest line still to be made
+	// with a new copy rather than in place, because a [Scrollback.Snapshot]
+	// may still read the lines they replace (nemo patch).
+	fresh int
 }
 
 // NewScrollback creates a new scrollback buffer with the given maximum number of lines.
@@ -77,9 +81,13 @@ func (s *Scrollback) pushRow(line uv.Line, used int, wrap Wrap) {
 		return
 	}
 
-	// Replace the oldest line, reusing its memory when it is large enough.
+	// Replace the oldest line, reusing its memory when it is large enough
+	// and no snapshot shares it.
 	old := s.lines[s.head]
-	if cap(old) >= n {
+	if s.fresh > 0 {
+		s.fresh--
+		old = slices.Clone(line[:n])
+	} else if cap(old) >= n {
 		old = old[:n]
 		copy(old, line[:n])
 		// Drop what the rest of the old line referenced.
@@ -194,6 +202,29 @@ func (s *Scrollback) setLines(lines []uv.Line, wraps []Wrap) {
 	s.lines = append(make([]uv.Line, 0, max(len(lines), min(s.maxLines, 1000))), lines...)
 	s.wraps = append(make([]Wrap, 0, cap(s.lines)), wraps...)
 	s.head = 0
+	if s.fresh > 0 {
+		// The lines may have moved: none is written over in place until
+		// each has been replaced once.
+		s.fresh = len(s.lines)
+	}
+}
+
+// Snapshot returns the lines, oldest first, and their wrap states (nemo
+// patch). The lines are not copied, but the buffer no longer writes over
+// their cells, so the caller may read them after letting go of the lock
+// that guards the emulator, while it goes on.
+func (s *Scrollback) Snapshot() ([]uv.Line, []Wrap) {
+	if s == nil {
+		return nil, nil
+	}
+	lines := s.Lines()
+	if s.head == 0 {
+		lines = slices.Clone(lines)
+	}
+	wraps := slices.Clone(s.orderedWraps())
+	// The next len(lines) replacements cover every slot once.
+	s.fresh = len(s.lines)
+	return lines, wraps
 }
 
 // Line returns the line at the given index.

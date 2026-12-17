@@ -24,13 +24,18 @@ import (
 // Reply limits (TERM-FORMAT-002, TERM-BLOB-001). Sizes are counted as the
 // text would be once encoded as a JSON string.
 const (
-	maxReadBytes     = 983040 // 960 KiB
-	defaultReadBytes = 49152  // 48 KiB
-	keptResults      = 4      // per block (observed)
+	maxReadBytes     = 983040   // 960 KiB
+	defaultReadBytes = 49152    // 48 KiB
+	keptResults      = 4        // per block (observed)
+	keptBytes        = 64 << 20 // per block and store, TERM-BLOB-002 (nemo-choice)
 	resultLifetime   = 5 * time.Minute
 	clipLifetime     = time.Minute
 	maxClipEventText = 49152 // a copy larger than this, as a JSON string, is sent without its text
 )
+
+// formatLimit bounds what a paged format renders (TERM-FORMAT-008). Tests
+// lower it.
+var formatLimit = vt.MaxFormatBytes
 
 // termExt holds a terminal block's state for these methods.
 type termExt struct {
@@ -46,10 +51,13 @@ type termExt struct {
 }
 
 // resultStore keeps a block's newest results for paged reads
-// (TERM-BLOB-002, TERM-CLIP-002). IDs count from 1 per block.
+// (TERM-BLOB-002, TERM-CLIP-002): at most keptResults of them, and only as
+// many of the newest as fit in keptBytes, the newest always kept. IDs count
+// from 1 per block.
 type resultStore struct {
 	next  int
 	items []storedResult
+	bytes int
 }
 
 type storedResult struct {
@@ -61,8 +69,15 @@ type storedResult struct {
 func (r *resultStore) add(data string, now time.Time) int {
 	r.next++
 	r.items = append(r.items, storedResult{r.next, data, now})
-	if len(r.items) > keptResults {
-		r.items = r.items[len(r.items)-keptResults:]
+	r.bytes += len(data)
+	drop := 0
+	for len(r.items)-drop > 1 && (len(r.items)-drop > keptResults || r.bytes > keptBytes) {
+		r.bytes -= len(r.items[drop].data)
+		drop++
+	}
+	if drop > 0 {
+		// Copy, so the dropped results can be freed.
+		r.items = append([]storedResult(nil), r.items[drop:]...)
 	}
 	return r.next
 }
@@ -73,8 +88,11 @@ func (r *resultStore) get(id int, now time.Time, ttl time.Duration) (storedResul
 	for _, it := range r.items {
 		if now.Sub(it.at) < ttl {
 			live = append(live, it)
+		} else {
+			r.bytes -= len(it.data)
 		}
 	}
+	clear(r.items[len(live):])
 	r.items = live
 	if id == 0 {
 		if len(live) == 0 {
@@ -217,11 +235,24 @@ func (t *termBlock) mFormat(raw json.RawMessage) (any, *proto.Error) {
 		fo.Pwd = t.ext.pwd
 		t.ext.mu.Unlock()
 	}
-	content := t.vt.Format(fo)
+	fo.Limit = formatLimit
 	if a.MaxBytes == 0 {
-		// The whole output in one reply; a reply too large for a message
-		// fails with too_large (conn.go).
+		// The whole output in one reply. Its JSON form is at least as long
+		// as the text, so rendering stops at the size of a message, and a
+		// reply too large for one fails with too_large here or in conn.go
+		// (TERM-FORMAT-002), before anything is marshalled.
+		fo.Limit = proto.MaxMessageBytes
+	}
+	content, err := t.vt.Format(fo)
+	if a.MaxBytes == 0 {
+		if err != nil || jsonSize(content) > proto.MaxMessageBytes {
+			return nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
+		}
 		return o("content", content), nil
+	}
+	if err != nil {
+		// TERM-FORMAT-008.
+		return nil, proto.Errorf("too_large", "format output exceeds %d bytes", formatLimit)
 	}
 	end := cutJSON(content, 0, min(a.MaxBytes, maxReadBytes))
 	total := len(content)

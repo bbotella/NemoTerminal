@@ -146,6 +146,18 @@ whole screen), `extra_pwd` (`OSC 7;PWD ST` when a directory was reported), `extr
 other than ASCII is designated). Source: observed. `extra_keyboard`, `extra_kitty_keyboard` and
 `extra_protection` are accepted and add nothing: nemo's emulator does not keep that state.
 
+### TERM-FORMAT-008: Bounded rendering
+Verification: unit
+Source: nemo-choice. `format` MUST NOT hold the emulator for the time it takes to render: it takes a snapshot of the
+rows (sharing the scrollback's rows, which the emulator stops overwriting in place until each has been replaced,
+and copying the screen's) and renders it afterwards, one line at a time, straight into the output, without
+building an intermediate copy of the whole history. Rendering stops as soon as the output passes a limit. With
+`max_bytes` 0 or absent the limit is the size of one control message (1 MiB), since a longer output cannot fit in
+the reply: it fails with `too_large` (`control response exceeds 1048576 bytes`) before the reply is encoded, as
+TERM-FORMAT-002 describes. With a positive `max_bytes`, the limit is 64 MiB (67108864 bytes) of output; a longer
+output fails with `too_large` (`format output exceeds 67108864 bytes`) and nothing is stored. Output within the
+limit is the same as without one.
+
 ### TERM-ED-001: Erasing the display
 Verification: unit
 ED 2 (`CSI 2 J`) erases the screen in place: its rows do not move into the scrollback. ED 3 (`CSI 3 J`) erases
@@ -166,7 +178,9 @@ or expired id fails with `not_found` (`result N`), and reading the newest when t
 ### TERM-BLOB-002: Stored results
 Verification: unit
 Results belong to their block and are numbered from 1 in each block. A block keeps its 4 newest results (observed),
-each for 5 minutes.
+each for 5 minutes. Source: nemo-choice for the rest: a block also drops its oldest results while those it keeps
+add up to more than 64 MiB, always keeping the newest; clipboard copies (TERM-CLIP-002) are bounded the same way,
+separately.
 
 ### TERM-PWD-001: Reported working directory
 Verification: unit

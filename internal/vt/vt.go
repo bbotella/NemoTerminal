@@ -35,11 +35,13 @@ type Terminal interface {
 	Resize(cols, rows int)
 	// Size returns the screen size.
 	Size() (cols, rows int)
-	// Text renders the scrollback followed by the screen as plain text.
+	// Text renders the scrollback followed by the screen as plain text, or
+	// returns "" when it is larger than MaxFormatBytes.
 	Text(opts TextOptions) string
 	// Format renders the scrollback and the screen as text, HTML or
-	// escape sequences (TERM-FORMAT-001).
-	Format(opts FormatOptions) string
+	// escape sequences (TERM-FORMAT-001). It fails with ErrTooLarge when
+	// the output would pass opts.Limit (TERM-FORMAT-008).
+	Format(opts FormatOptions) (string, error)
 	// SetTheme replaces the default colors (TERM-THEME-001).
 	SetTheme(th Theme)
 	// Modes lists the terminal modes (TERM-MODES-001).
@@ -232,7 +234,8 @@ func (t *cvtTerm) Close() error {
 
 // Text renders the text format (TERM-FORMAT-001).
 func (t *cvtTerm) Text(o TextOptions) string {
-	return t.Format(FormatOptions{Format: FormatText, Trim: o.Trim, Unwrap: o.Unwrap})
+	s, _ := t.Format(FormatOptions{Format: FormatText, Trim: o.Trim, Unwrap: o.Unwrap})
+	return s
 }
 
 // oscBody strips the "N;" prefix from an OSC body.
