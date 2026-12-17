@@ -302,6 +302,13 @@ when it has arguments), its keywords written in the order `type`, `items`, `prop
 keywords are nemo's own words, and the argument schemas carry no descriptions. Bindings to block actions
 are checked against these schemas (CFG-KEYMAP-003).
 
+
+### CFG-KEYMAP-005: Unreadable request body
+
+When the body given with `nemo keymap --request FILE` does not decode as JSON (an empty file included),
+the CLI MUST print `Error: decoding the request: FILE is not valid JSON`, with FILE as given, and exit 1
+without contacting a server.
+
 ### CFG-KEYMAP-002: Merging a client's keymap
 Verification: unit
 A request may carry the client's `defaults` and `overrides` (named layers of bindings and removals). The

@@ -1,0 +1,11 @@
+# covers: CFG-KEYMAP-005
+# A request body that is not JSON fails with exit 1 and names the file.
+! cli keymap --request empty.json
+stderr '^Error: decoding the request: empty.json is not valid JSON$'
+! stderr 'Usage:'
+! cli keymap --request bad.json
+stderr '^Error: decoding the request: bad.json is not valid JSON$'
+
+-- empty.json --
+-- bad.json --
+{"a":

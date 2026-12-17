@@ -202,7 +202,8 @@ func newKeymapCmd(g *globals) *cobra.Command {
 					return err
 				}
 				if err := json.Unmarshal(b, &req); err != nil {
-					return exitErr(exitUsage, fmt.Errorf("invalid request: %w", err))
+					// CFG-KEYMAP-005: exit 1, naming the file (or "-").
+					return fmt.Errorf("decoding the request: %s is not valid JSON", request)
 				}
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {

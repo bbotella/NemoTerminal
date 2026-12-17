@@ -47,6 +47,8 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 | DEV-035 | closed | CLI | (closed: pane context is sent on every target.resolve, only when REX_SERVER names the server in use) | — | pane-context |
 | DEV-036 | closed | SRV | (closed: lost clients stay listed 60 s with `connection_state: "lost"`) | — | lost-client |
 | DEV-037 | closed | TREE | (closed: `describe_block` methods carry `input_schema` and the `clear`/`reset` actions) | — | block-actions |
-| DEV-038 | open | SRV | A lost client cannot be taken back with its `reconnect_token`: a reconnecting client is a new client | The hello field is undocumented and not yet observed | — |
-| DEV-039 | open | LUA | `client.keymap` block actions lack titles, categories and keywords, and every action's `args` is `{"type":"object"}`; `actions` differs in its TITLE and ARGS columns | Found in DEV-037 work | — |
-| DEV-040 | open | CLI | `wait` resolves targets without the `session` kind; `split --focus=false` and `window new` send `focus` where the reference leaves it out | Found in DEV-035 work | — |
+| DEV-038 | closed | SRV | (closed: a lost client is taken back with its `reconnect_token`) | — | reconnect |
+| DEV-039 | closed | LUA | (closed: block actions carry titles, categories, keywords and real argument schemas) | — | keymap-actions |
+| DEV-040 | closed | CLI | (closed: `wait` resolves block, window and session; request fields match) | — | wait-targets |
+| DEV-041 | accepted | LUA | `client.keymap` lists block actions only for the methods nemo implements (no `fs.*`, `onboarding.*`, `tunnel.info`, or the file-transfer methods of DEV-026), and argument schemas carry no per-property descriptions | Follows from the methods left out; the reference's descriptions cannot be copied | keymap-actions |
+| DEV-042 | accepted | CLI | Some commands make their control calls in another order or number than the reference CLI (`server status`, `whoami`, `window inspect`, `window ls -s`/`block ls -s`; `api list` reads `help.all` where the reference uses `GET /api/help`); the output is the same | Not observable to users or scripts; nemo serves `GET /api/help` too | — |
