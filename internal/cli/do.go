@@ -39,7 +39,8 @@ type doOpts struct {
 func newDoCmd(g *globals) *cobra.Command {
 	var o doOpts
 	c := &cobra.Command{
-		Use:   "do (SCRIPT | ACTION | -e CODE) [KEY=VALUE...]",
+		// The usage grammar is the reference's, for compatibility (CLI-USAGE-001).
+		Use:   "do (ACTION | SCRIPT | -e CODE)" + " [KEY=VALUE...]",
 		Short: "Invoke a named action, or execute Lua from a file or -e",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDo(cmd, g, &o, args)

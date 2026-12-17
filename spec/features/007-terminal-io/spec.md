@@ -148,3 +148,20 @@ for the new size and no text is cut. The cursor stays on the same character. Whe
 the height shrinks, blank rows below the cursor are dropped first and then rows from the top move into the
 scrollback; when the height grows, rows come back from the scrollback. The alternate screen is not
 reflowed: it is cut or padded and its soft wraps are dropped when the width changes.
+
+### CLI-IO-001: block send, send-key and capture
+Verification: conformance
+`block send`, `block send-key` and `block capture` are the top-level `send`, `send-key` and `capture` under
+another name: same flags, requests and output.
+
+### CLI-IO-002: Window option
+Verification: conformance
+`send`, `send-key`, `capture` and `block call` (and their `block` forms), `block rename` and `block close`, take
+`-w WINDOW`. The window is resolved in the session that `-s` (or the default) gives; the block is then the
+`-b` block within that window, or the window's focused block. A window that is missing or ambiguous is a
+target error (exit 3).
+
+### CLI-IO-003: send-key --action
+Verification: conformance
+`send-key --action ACTION` sends only ACTION (`press`, `release` or `repeat`) for each key, instead of a
+press followed by a release. Any other value is a usage error (exit 2), found before connecting.

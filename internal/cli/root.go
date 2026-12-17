@@ -135,6 +135,7 @@ func newRoot(g *globals) *cobra.Command {
 		newGhosttyCmd(g), newSkillCmd(g), newInternalCmd(g),
 		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g),
 	)
+	addMoreCommands(g, root)
 	return root
 }
 
@@ -212,7 +213,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 		return conn, nil
 	}
 	if !start || !g.autostart || !isDefault {
-		return nil, &unreachable{err}
+		return nil, &unreachable{noServerError(ep, isDefault, !g.autostart, err)}
 	}
 	if err := startDetachedServer(); err != nil {
 		return nil, &unreachable{fmt.Errorf("starting server: %w", err)}
@@ -296,5 +297,5 @@ func printUsageHint(w io.Writer, cmd *cobra.Command) {
 	if cmd == nil {
 		return
 	}
-	fmt.Fprintf(w, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", cmd.UseLine(), cmd.CommandPath())
+	fmt.Fprintf(w, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", usageLine(cmd), cmd.CommandPath())
 }

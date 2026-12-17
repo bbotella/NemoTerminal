@@ -193,7 +193,7 @@ func globalsFrom(cmd *cobra.Command) *globals {
 // ---- sessions ---------------------------------------------------------------
 
 func listSessions(cmd *cobra.Command, g *globals, asJSON bool) error {
-	return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+	return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 		raw, err := c.CallRaw(ctx, "session.list", nil)
 		if err != nil {
 			return err
@@ -222,16 +222,9 @@ func newLsCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{
 		Use: "ls", Short: "List sessions", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			err := listSessions(cmd, g, asJSON)
-			if _, ok := err.(*unreachable); ok {
-				// No server means no sessions.
-				if asJSON {
-					return printJSON(cmd.OutOrStdout(), map[string]any{"sessions": []any{}})
-				}
-				table(cmd.OutOrStdout(), "LABEL\tID", nil)
-				return nil
-			}
-			return err
+			// Like every command, ls starts the default server or fails
+			// with exit 4 (CLI-CONN-001).
+			return listSessions(cmd, g, asJSON)
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
@@ -303,6 +296,7 @@ func absPath(p string) (string, error) {
 
 func newNewCmd(g *globals) *cobra.Command {
 	var asJSON bool
+	var winLabel string
 	var tl terminalLaunch
 	c := &cobra.Command{
 		Use: "new [LABEL] [-- COMMAND...]", Short: "Create a session",
@@ -320,9 +314,13 @@ func newNewCmd(g *globals) *cobra.Command {
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				var st map[string]any
 				_ = c.Call(ctx, "server.status", nil, &st)
+				first := map[string]any{"layout": map[string]any{"block": tl.block(argv)}}
+				if winLabel != "" {
+					first["window_label"] = winLabel // CLI-SESSION-NEW-001
+				}
 				raw, err := c.CallRaw(ctx, "session.create", map[string]any{
 					"label":           label,
-					"initial_windows": []any{map[string]any{"layout": map[string]any{"block": tl.block(argv)}}},
+					"initial_windows": []any{first},
 				})
 				if err != nil {
 					return err
@@ -340,33 +338,50 @@ func newNewCmd(g *globals) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
+	c.Flags().StringVar(&winLabel, "window", "", "label the first window LABEL")
 	tl.flags(c)
 	return c
 }
 
 func newKillCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
-		Use: "kill SESSION", Short: "Destroy a session and end its programs", Args: cobra.ExactArgs(1),
+		Use: "kill SESSION...", Short: "Destroy sessions and end their programs", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-				return destroySession(ctx, c, args[0])
+				return destroySessions(ctx, c, args)
 			})
 		},
 	}
 }
 
-func destroySession(ctx context.Context, c *clientcore.Conn, q string) error {
-	r, err := resolve(ctx, c, []string{"session"}, q, "")
-	if err != nil {
-		return err
+// destroySessions resolves every query before destroying anything, so a
+// typo leaves all sessions alone; a session named twice goes once
+// (CLI-KILL-001).
+func destroySessions(ctx context.Context, c *clientcore.Conn, qs []string) error {
+	var ids []string
+	seen := map[string]bool{}
+	for _, q := range qs {
+		r, err := resolve(ctx, c, []string{"session"}, q, "")
+		if err != nil {
+			return err
+		}
+		if r.Status != "resolved" {
+			return targetErr("session", q, r.Status)
+		}
+		if !seen[r.Target.SessionID] {
+			seen[r.Target.SessionID] = true
+			ids = append(ids, r.Target.SessionID)
+		}
 	}
-	if r.Status != "resolved" {
-		return targetErr("session", q, r.Status)
+	for _, id := range ids {
+		if err := attach(ctx, c, id); err != nil {
+			return err
+		}
+		if err := c.Call(ctx, "session.destroy", map[string]string{"session_id": id}, nil); err != nil {
+			return err
+		}
 	}
-	if err := attach(ctx, c, r.Target.SessionID); err != nil {
-		return err
-	}
-	return c.Call(ctx, "session.destroy", map[string]string{"session_id": r.Target.SessionID}, nil)
+	return nil
 }
 
 func newSessionCmd(g *globals) *cobra.Command {
@@ -401,21 +416,24 @@ func newSessionCmd(g *globals) *cobra.Command {
 			})
 		}}
 	inspect.Flags().BoolVar(&inspJSON, "json", false, "write JSON")
-	rename := &cobra.Command{Use: "rename SESSION LABEL", Short: "Rename a session", Args: cobra.ExactArgs(2),
+	rename := &cobra.Command{Use: "rename [SESSION] LABEL", Short: "Rename a session", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			q, label := "", args[0] // one argument: the default session (CLI-RENAME-001)
+			if len(args) == 2 {
+				q, label = args[0], args[1]
+			}
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-				sid, err := resolveSession(ctx, c, args[0])
+				sid, err := resolveSession(ctx, c, q)
 				if err != nil {
 					return err
 				}
 				if err := attach(ctx, c, sid); err != nil {
 					return err
 				}
-				return c.Call(ctx, "session.set_label", map[string]string{"session_id": sid, "label": args[1]}, nil)
+				return c.Call(ctx, "session.set_label", map[string]string{"session_id": sid, "label": label}, nil)
 			})
 		}}
 	kill := newKillCmd(g)
-	kill.Use = "kill SESSION"
 	cmd.AddCommand(ls, inspect, rename, kill)
 	return cmd
 }
@@ -429,7 +447,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 
 	var newJSON bool
 	var tl terminalLaunch
-	newc := &cobra.Command{Use: "new [LABEL] [-- COMMAND...]", Short: "Open a window",
+	newc := &cobra.Command{Use: "new [-s SESSION] [LABEL] [-- COMMAND...]", Short: "Open a window",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			label, argv := splitLabel(cmd, args)
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
@@ -485,30 +503,49 @@ func newWindowCmd(g *globals) *cobra.Command {
 		}}
 	ls.Flags().BoolVar(&lsJSON, "json", false, "write JSON")
 
-	windowOp := func(use, short string, nargs int, fn func(ctx context.Context, c *clientcore.Conn, sid, wid string, args []string) error) *cobra.Command {
-		return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(nargs),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-					r, err := resolve(ctx, c, []string{"window"}, args[0], sessionQuery(sess))
+	rename := &cobra.Command{Use: "rename [WINDOW] LABEL", Short: "Rename a window", Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			q, label := "", args[0] // one argument: the default window (CLI-RENAME-001)
+			if len(args) == 2 {
+				q, label = args[0], args[1]
+			}
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				t, err := resolveWindowDefault(ctx, c, sess, q)
+				if err != nil {
+					return err
+				}
+				if err := attach(ctx, c, t.SessionID); err != nil {
+					return err
+				}
+				return c.Call(ctx, "session.set_window_label", map[string]string{"session_id": t.SessionID, "window_id": t.WindowID, "label": label}, nil)
+			})
+		}}
+	closec := &cobra.Command{Use: "close WINDOW...", Short: "Close windows", Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				// Every target is resolved before anything closes (CLI-CLOSE-001).
+				var ts []*target
+				for _, q := range args {
+					r, err := resolve(ctx, c, []string{"window"}, q, sessionQuery(sess))
 					if err != nil {
 						return err
 					}
 					if r.Status != "resolved" {
-						return targetErr("window", args[0], r.Status)
+						return targetErr("window", q, r.Status)
 					}
-					if err := attach(ctx, c, r.Target.SessionID); err != nil {
+					ts = append(ts, r.Target)
+				}
+				for _, t := range ts {
+					if err := attach(ctx, c, t.SessionID); err != nil {
 						return err
 					}
-					return fn(ctx, c, r.Target.SessionID, r.Target.WindowID, args[1:])
-				})
-			}}
-	}
-	rename := windowOp("rename WINDOW LABEL", "Rename a window", 2, func(ctx context.Context, c *clientcore.Conn, sid, wid string, a []string) error {
-		return c.Call(ctx, "session.set_window_label", map[string]string{"session_id": sid, "window_id": wid, "label": a[0]}, nil)
-	})
-	closec := windowOp("close WINDOW", "Close a window", 1, func(ctx context.Context, c *clientcore.Conn, sid, wid string, _ []string) error {
-		return c.Call(ctx, "session.close_window", map[string]string{"session_id": sid, "window_id": wid}, nil)
-	})
+					if err := c.Call(ctx, "session.close_window", map[string]string{"session_id": t.SessionID, "window_id": t.WindowID}, nil); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}}
 	cmd.AddCommand(newc, ls, rename, closec)
 	return cmd
 }
@@ -739,7 +776,7 @@ func doSplit(cmd *cobra.Command, g *globals, sess, blk, dir string, ratio int, a
 // reference CLI does (attach, describe_block, act).
 func blockCmd(cmd *cobra.Command, g *globals, sess, blk string, fn func(ctx context.Context, c *clientcore.Conn, t *target) error) error {
 	return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-		t, err := resolveBlock(ctx, c, sess, blk)
+		t, err := resolveBlockIn(ctx, c, sess, windowFlag(cmd), blk)
 		if err != nil {
 			return err
 		}
@@ -782,13 +819,23 @@ func newSendCmd(g *globals) *cobra.Command {
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
+	c.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
 	return c
 }
 
 func newSendKeyCmd(g *globals) *cobra.Command {
-	var sess, blk string
+	var sess, blk, only string
 	c := &cobra.Command{Use: "send-key KEY...", Short: "Press keys in a pane", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			actions := []string{"press", "release"}
+			if cmd.Flags().Changed("action") { // CLI-IO-003
+				switch only {
+				case "press", "release", "repeat":
+					actions = []string{only}
+				default:
+					return exitErr(exitUsage, fmt.Errorf("unknown key action %q: use press, release or repeat", only))
+				}
+			}
 			var keys []clientcore.KeyEvent
 			for _, a := range args {
 				k, err := clientcore.ParseKey(a)
@@ -799,7 +846,7 @@ func newSendKeyCmd(g *globals) *cobra.Command {
 			}
 			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
 				for _, k := range keys {
-					for _, action := range []string{"press", "release"} {
+					for _, action := range actions {
 						k.Action = action
 						if err := c.Call(ctx, "client.key", map[string]any{
 							"session_id": t.SessionID, "key": k, "block_id": t.BlockID,
@@ -813,6 +860,8 @@ func newSendKeyCmd(g *globals) *cobra.Command {
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
+	c.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
+	c.Flags().StringVar(&only, "action", "", "only send ACTION (press, release or repeat) for every key")
 	return c
 }
 
@@ -854,6 +903,7 @@ func newCaptureCmd(g *globals) *cobra.Command {
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
+	c.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
 	c.Flags().StringVar(&format, "format", "text", "output format: text")
 	c.Flags().BoolVar(&trim, "trim", false, "drop trailing blank lines")
 	c.Flags().BoolVar(&unwrap, "unwrap", false, "join lines the terminal wrapped")
@@ -993,28 +1043,53 @@ func newBlockCmd(g *globals) *cobra.Command {
 			})
 		}}
 	inspect.Flags().BoolVar(&inspJSON, "json", false, "write JSON")
-	rename := &cobra.Command{Use: "rename BLOCK LABEL", Short: "Rename a pane", Args: cobra.ExactArgs(2),
+	rename := &cobra.Command{Use: "rename [BLOCK] LABEL", Short: "Rename a pane", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return blockArgCmd(cmd, g, sess, args[:1], func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				return c.Call(ctx, "session.set_block_label", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID, "label": args[1]}, nil)
+			q, label := args[:0], args[0] // one argument: the default block (CLI-RENAME-001)
+			if len(args) == 2 {
+				q, label = args[:1], args[1]
+			}
+			return blockArgCmd(cmd, g, sess, q, func(ctx context.Context, c *clientcore.Conn, t *target) error {
+				return c.Call(ctx, "session.set_block_label", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID, "label": label}, nil)
 			})
 		}}
-	closec := &cobra.Command{Use: "close [BLOCK]", Short: "Close a pane and end its program", Args: cobra.MaximumNArgs(1),
+	rename.Flags().StringP("window", "w", "", "look for the pane in window WINDOW")
+	closec := &cobra.Command{Use: "close BLOCK...", Short: "Close panes and end their programs", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return blockArgCmd(cmd, g, sess, args, func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				return c.Call(ctx, "block.close", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil)
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				// Every target is resolved before anything closes (CLI-CLOSE-001).
+				var ts []*target
+				for _, q := range args {
+					t, err := resolveBlockIn(ctx, c, sess, windowFlag(cmd), q)
+					if err != nil {
+						return err
+					}
+					ts = append(ts, t)
+				}
+				for _, t := range ts {
+					if err := attach(ctx, c, t.SessionID); err != nil {
+						return err
+					}
+					if err := c.Call(ctx, "block.close", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil); err != nil {
+						return err
+					}
+				}
+				return nil
 			})
 		}}
+	closec.Flags().StringP("window", "w", "", "look for the panes in window WINDOW")
 	var callJSON bool
-	call := &cobra.Command{Use: "call METHOD [ARGS_JSON]", Short: "Call a pane's method", Args: cobra.RangeArgs(1, 2),
+	call := &cobra.Command{Use: "call METHOD [ARGS]", Short: "Call a pane's method", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			blk, _ := cmd.Flags().GetString("block")
-			// Checked before connecting, as the reference does.
+			// Checked before connecting, as the reference does (CLI-API-002).
 			var a any = map[string]any{}
 			if len(args) == 2 {
-				if err := json.Unmarshal([]byte(args[1]), &a); err != nil {
-					return exitErr(exitUsage, fmt.Errorf("invalid ARGS_JSON: %w", err))
+				m, err := readArgsObject(cmd, args[1])
+				if err != nil {
+					return err
 				}
+				a = m
 			}
 			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
 				raw, err := c.CallRaw(ctx, "block.method", map[string]any{
@@ -1023,17 +1098,11 @@ func newBlockCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				// Compact and in server key order, as the reference prints.
-				var b bytes.Buffer
-				if err := json.Compact(&b, raw); err != nil {
-					return err
-				}
-				b.WriteByte('\n')
-				_, err = cmd.OutOrStdout().Write(b.Bytes())
-				return err
+				return printReply(cmd.OutOrStdout(), raw)
 			})
 		}}
 	call.Flags().StringP("block", "b", "", "act on pane BLOCK")
+	call.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
 	call.Flags().BoolVar(&callJSON, "json", false, "write JSON")
 	cmd.AddCommand(ls, inspect, rename, closec, call)
 	return cmd
@@ -1045,7 +1114,7 @@ func blockArgCmd(cmd *cobra.Command, g *globals, sess string, args []string, fn 
 		blk = args[0]
 	}
 	return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
-		t, err := resolveBlock(ctx, c, sess, blk)
+		t, err := resolveBlockIn(ctx, c, sess, windowFlag(cmd), blk)
 		if err != nil {
 			return err
 		}
@@ -1213,42 +1282,58 @@ func newAPICmd(g *globals) *cobra.Command {
 		}}
 	list.Flags().BoolVar(&listJSON, "json", false, "write JSON")
 	var sess string
-	call := &cobra.Command{Use: "call METHOD [PAYLOAD_JSON|@FILE|-]", Short: "Call an API method", Args: cobra.RangeArgs(1, 2),
+	call := &cobra.Command{Use: "call METHOD [ARGS]", Short: "Call an API method", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var payload any
+			// ARGS is checked before connecting (CLI-API-002).
+			var payload map[string]any
 			if len(args) == 2 {
-				b := []byte(args[1])
-				switch {
-				case args[1] == "-":
-					var err error
-					if b, err = io.ReadAll(cmd.InOrStdin()); err != nil {
-						return err
-					}
-				case strings.HasPrefix(args[1], "@"):
-					var err error
-					if b, err = os.ReadFile(args[1][1:]); err != nil {
-						return err
-					}
-				}
-				if err := json.Unmarshal(b, &payload); err != nil {
-					return exitErr(exitUsage, fmt.Errorf("invalid payload: %w", err))
+				var err error
+				if payload, err = readArgsObject(cmd, args[1]); err != nil {
+					return err
 				}
 			}
+			attachTo := ""
+			if v, ok := payload["session_id"]; ok && sess == "" {
+				id, isString := v.(string)
+				if !isString {
+					return exitErr(exitUsage, errors.New("session_id in ARGS must be a string"))
+				}
+				if !strings.HasPrefix(id, "session:") {
+					return exitErr(exitUsage, fmt.Errorf("session_id in ARGS is not a session ID: %q", id))
+				}
+				attachTo = id
+			}
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
+				failed := func(err error) error {
+					return fmt.Errorf("stream response %q failed: %w", fmt.Sprintf("control-%d", c.Requests()), err)
+				}
 				if sess != "" {
 					sid, err := resolveSession(ctx, c, sess)
 					if err != nil {
 						return err
 					}
-					if err := attach(ctx, c, sid); err != nil {
-						return err
+					attachTo = sid
+					if payload == nil {
+						payload = map[string]any{}
+					}
+					if _, ok := payload["session_id"]; !ok {
+						payload["session_id"] = sid
 					}
 				}
-				raw, err := c.CallRaw(ctx, args[0], payload)
-				if err != nil {
-					return fmt.Errorf("stream response %q failed: %w", "control-1", err)
+				if attachTo != "" {
+					if err := attach(ctx, c, attachTo); err != nil {
+						return failed(err)
+					}
 				}
-				return printRaw(cmd.OutOrStdout(), raw)
+				var req any
+				if payload != nil {
+					req = payload
+				}
+				raw, err := c.CallRaw(ctx, args[0], req)
+				if err != nil {
+					return failed(err)
+				}
+				return printReply(cmd.OutOrStdout(), raw)
 			})
 		}}
 	call.Flags().StringVarP(&sess, "session", "s", "", "attach to session SESSION first")

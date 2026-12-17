@@ -1,0 +1,11 @@
+window: <window:1>
+session: <session:1>
+label: Window ########
+active: true
+focused-block: <block:1>
+zoomed-block: <block:1>
+blocks: 2
+
+BLOCK                                       LABEL  FLAVOR                           FOCUSED
+<block:2>  shell  com.superlogical.terminal.shell  false
+<block:1>  right  com.superlogical.terminal.shell  true

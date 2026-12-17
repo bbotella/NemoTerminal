@@ -230,6 +230,7 @@ type resolveReq struct {
 type resolveResult struct {
 	Query  string `json:"query"`
 	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
 	Target obj    `json:"target,omitempty"`
 }
 
@@ -237,6 +238,9 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	var req resolveReq
 	if err := decode(payload, &req); err != nil {
 		return nil, err
+	}
+	if perr := checkWindowScope(req); perr != nil {
+		return nil, perr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -248,6 +252,9 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 }
 
 func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
+	if onlyClientKind(req.Kinds) {
+		return s.resolveClient(q) // TREE-M-RESOLVE-004
+	}
 	res := resolveResult{Query: q, Status: "not_found"}
 	sessions := s.sessions
 	if req.Scope != nil && req.Scope.Session != "" {
@@ -257,6 +264,15 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 			return res
 		}
 		sessions = []*Session{sess}
+	}
+	var inWindow *Window // TREE-M-RESOLVE-003
+	if req.Scope != nil && req.Scope.Window != "" {
+		w, st := scopeWindow(sessions, req.Scope.Window)
+		if w == nil {
+			res.Status, res.Reason = st, fmt.Sprintf("window scope: window %q %s", req.Scope.Window, scopeStatusText(st))
+			return res
+		}
+		inWindow, sessions = w, []*Session{w.sess}
 	}
 	type cand struct {
 		target obj
@@ -288,7 +304,7 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	}
 	// An empty query is the default target in scope.
 	if q == "" {
-		if len(sessions) != 1 && !(req.Scope != nil && req.Scope.Session != "") {
+		if len(sessions) != 1 && !(req.Scope != nil && req.Scope.Session != "") && inWindow == nil {
 			if len(sessions) == 0 {
 				return res
 			}
@@ -297,6 +313,9 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 		}
 		sess := sessions[0]
 		w := sess.activeWindow()
+		if inWindow != nil {
+			w = inWindow
+		}
 		switch {
 		case wants("block") && w != nil:
 			if b, _ := findBlock(sess, w.Focused); b != nil {
@@ -317,6 +336,9 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 				c = append(c, cand{sessionTarget(sess)})
 			}
 			for wi, w := range sess.Windows {
+				if inWindow != nil && w != inWindow {
+					continue
+				}
 				if wants("window") && matchStage(stage, q, w.ID, w.Label, wi+1) {
 					c = append(c, cand{windowTarget(sess, w, wi+1)})
 				}

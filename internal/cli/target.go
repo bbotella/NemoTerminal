@@ -108,7 +108,7 @@ func statusText(st string) string {
 }
 
 func targetErr(kind, q, status string) error {
-	return exitErr(exitTarget, fmt.Errorf("%s target %q %s", kind, q, statusText(status)))
+	return exitErr(exitTarget, fmt.Errorf("%s target %s %s", kind, queryName(q), statusText(status)))
 }
 
 // attach makes this connection a client of the session, as the reference CLI

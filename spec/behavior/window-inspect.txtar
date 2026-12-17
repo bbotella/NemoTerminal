@@ -1,0 +1,44 @@
+# covers: CLI-WINDOW-INSPECT-001 CLI-BLOCK-TYPES-001 CLI-STUB-001 CLI-USAGE-001 CLI-IO-001 CLI-IO-002 CLI-IO-003
+# window inspect, block types, the block forms of send/send-key/capture, the
+# -w option, and the commands the reference has not implemented.
+
+cli new insp
+cli split -s insp --label right
+cli zoom -s insp right
+cli window inspect -s insp
+golden window-text
+cli window inspect -s insp 1 --json
+stdout '^  "session_id": "session:'
+stdout '"zoomed_block_id": "block:'
+! cli window inspect -s insp nosuch
+stderr 'window target "nosuch" not found'
+
+cli block types
+stdout '^com\.superlogical\.terminal\.shell +Shell '
+cli block types --json
+stdout '"flavor": "com.superlogical.terminal.shell"'
+
+! cli block new com.superlogical.terminal.shell
+stderr 'command "(rex|nemo) block new" is not implemented'
+! cli block stream x
+stderr 'command "(rex|nemo) block stream" is not implemented'
+! cli block bogus
+stderr 'unknown command "bogus" for "(rex|nemo) block"'
+stderr '^  (rex|nemo) block \[command\] \[flags\]$'
+
+cli window new -s insp two -- /bin/sh
+cli block send -s insp -w 1 -b right 'echo one-$((40+2))'
+cli block send-key -s insp -w 1 -b right enter
+cli send -s insp -w two 'echo two-$((40+3))'
+cli send-key -s insp -w two --action press enter
+sleep 1s
+cli block capture -s insp -w 1 -b right
+stdout '^one-42$'
+cli capture -s insp -w 2
+stdout '^two-43$'
+! cli send -s insp -w 1 -b nosuch x
+stderr 'not found'
+! cli send -s insp -w 9 x
+stderr 'not found'
+! cli send-key -s insp --action bogus a
+stderr '^Usage:$'

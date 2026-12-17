@@ -48,7 +48,7 @@ func helpJSON() []byte {
 		}
 		helpBytes, _ = json.Marshal(o("http", map[string]string{
 			"help_path": "/api/help", "control_path": "/api/control", "data_path": "/api/data",
-		}, "methods", out))
+		}, "methods", out, "block_types", blockTypesHelp()))
 	})
 	return helpBytes
 }

@@ -37,6 +37,7 @@ type ClientInfo struct {
 	Platform string `json:"platform"`
 	Name     string `json:"name"`
 	Version  string `json:"version"`
+	Label    string `json:"label,omitempty"`
 }
 
 // Hello is the first message a client sends.

@@ -146,3 +146,64 @@ arguments, conflicting flags, an invalid value) is followed on stderr by a blank
 command's usage line indented by two spaces, a blank line, and `Run "nemo COMMAND --help" for more
 information.` Arguments that need no server (flag groups, JSON arguments, missing input to `send`) are
 checked before connecting, so these errors come out even when no server runs.
+
+### TREE-M-RESOLVE-003: Window scope
+Verification: conformance
+`target.resolve` also takes `scope.window`, a window query resolved within the scoped session (or within
+every session when there is no session scope). Block and window queries then match only inside that
+window, and an empty block query names the window's focused block. A window scope that matches no
+window, or more than one, makes every query in the request `not_found` or `ambiguous`, with a `reason`
+naming the window scope. A window scope on a request for `window` or `session` targets fails with
+`bad_request`.
+
+### TREE-M-RESOLVE-004: Client targets
+Verification: conformance
+With `kinds` `["client"]`, queries resolve control connections: full ID, label (case-insensitive), then an
+ID suffix of at least 4 hex digits. A target is `{"kind":"client","client_id","label","where":"NAME
+VERSION"}`. An empty query resolves the only connected client of kind `app`; with none it is `not_found` with a
+`reason`.
+
+### CLI-KILL-001: Killing several sessions
+Verification: conformance
+`kill SESSION...` and `session kill SESSION...` need at least one argument. Every SESSION is resolved
+before any session is destroyed, so one unknown name (exit 3) leaves every session running. A session
+named twice is destroyed once.
+
+### CLI-CLOSE-001: Closing several windows or blocks
+Verification: conformance
+`window close WINDOW...` and `block close BLOCK...` need at least one argument and resolve every target
+first, so a position such as `2` keeps naming the window it named before anything closed, and an unknown
+target closes nothing. Targets are then closed in order; naming one twice fails on the second with the
+server's `not_found` (exit 3), as observed.
+
+### CLI-RENAME-001: Optional rename targets
+Verification: conformance
+`session rename [SESSION] LABEL`, `window rename [WINDOW] LABEL` and `block rename [BLOCK] LABEL` take one or
+two arguments; with one, it is the label and the target is the default: for a session, the one holding
+`NEMO_BLOCK`/`REX_BLOCK`, else `NEMO_SESSION`/`REX_SESSION`, else the only session; for a window, the one
+holding that block, else the active window of the default session; for a block, that block, else the
+focused block of the default session's active window.
+
+### CLI-WINDOW-INSPECT-001: window inspect
+Verification: conformance
+`window inspect [WINDOW]` (default as for `window rename`) prints `window:`, `session:`, `label:`,
+`active:` (`true`/`false`), `focused-block:`, `zoomed-block:` (`-` when none) and `blocks:` (a count)
+lines, a blank line, and a table `BLOCK LABEL FLAVOR FOCUSED` with full IDs, one row per block of the
+window in layer order. `--json` prints the window object of `session.view` with `session_id` first.
+
+### CLI-SESSION-NEW-001: session new
+Verification: conformance
+`session new` is the same command as `new`. Both take `--window LABEL`, which labels the first window.
+
+### CLI-BLOCK-TYPES-001: block types
+Verification: conformance
+`block types` prints a table `FLAVOR TITLE DESCRIPTION`, one row per flavor of `block_creator.list`,
+sorted by flavor. `--json` prints the reply as it is.
+
+### CLI-USAGE-001: Usage lines
+Verification: conformance
+A command that groups subcommands shows `nemo GROUP [command] [flags]` as its usage line, in `--help` and
+after a usage error; an unknown subcommand is a usage error (exit 2) naming the group. `do` reads
+`(ACTION | SCRIPT | -e CODE) [KEY=VALUE...]`, `window new` reads `[-s SESSION] [LABEL] [-- COMMAND...]`,
+and `block call`/`api call` name their argument `ARGS`. Every `ls` command may also be spelt `list`, and
+`api list` may be spelt `api ls`.

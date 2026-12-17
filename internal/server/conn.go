@@ -79,7 +79,7 @@ func (c *conn) serve(ctx context.Context) {
 		c.ws.Close(websocket.StatusPolicyViolation, "expected hello")
 		return
 	}
-	c.info = hello.Client
+	c.info = repairHelloInfo(hello.Client) // SRV-CLIENT-003
 	// The connection uses the lower of the two revisions; 0 is accepted
 	// and left out of the welcome (PROTO-HELLO-003, observed).
 	rev := min(max(hello.APIRevision, 0), proto.APIRevision)

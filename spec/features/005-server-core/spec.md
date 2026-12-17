@@ -89,3 +89,95 @@ file and exit 0. `server.stop` (local-only) does the same after replying.
 ### SRV-LIFE-002: Exit when empty
 Verification: conformance
 With `--exit-empty`, the server MUST stop once it has no sessions and no control connections.
+
+### SRV-API-002: Block methods in introspection
+Verification: conformance
+`help.all` also carries `block_types`: one entry per block creator nemo implements, with `creator`,
+`flavors` (full flavor names) and `methods`. Each method entry has `name` (short), `invoke.method` (the full
+`CREATOR.NAME`), and the schemas recorded in `spec/api/blocks/` (today only `output_schema`). Only
+`com.superlogical.terminal` is listed, because it is the only creator nemo has.
+
+### SRV-CREATOR-001: block_creator.list
+Verification: conformance
+`block_creator.list` returns `{"creators":[…]}`, one entry per creator nemo implements, sorted by name. An
+entry has `name`, `title`, `description`, `host_id` (the server's host ID), `flavors` (each with `name`,
+`flavor`, `title`, `description` and `options_schema`) and `api` (the same object `describe_block`
+reports). Titles and descriptions are nemo's own words. The reference also lists the `fs`, `onboarding`
+and `tunnel` creators, which nemo does not have.
+
+### SRV-CLIENT-001: client.list
+Verification: conformance
+`client.list` returns `{"clients":[…]}`, the open control connections in the order they connected. Each
+client has `client_id`, `info` (`kind`, `platform`, `name`, `version`, and `label` when set),
+`principal`, `connected_at` (RFC 3339 with the local offset and microseconds), `connection_state`
+(`connected`) and, when it is attached to any session, `session_ids` in session order. The optional
+`kinds` keeps only clients whose `info.kind` is listed. The optional `session_id` keeps only the clients
+attached to that session; it does not need the caller to be attached, and an unknown session fails with
+`session_not_found`.
+
+### SRV-CLIENT-002: client.inspect
+Verification: conformance
+`client.inspect {client_id}` returns `{"client":CLIENT}` in the `client.list` form. A missing
+`client_id`, or one that does not start with `client:`, fails with `bad_request`; an unknown one fails
+with `not_found`. nemo clients offer no actions, so the reply never has `actions`.
+
+### SRV-CLIENT-003: client.set_label
+Verification: conformance
+`client.set_label {label}` sets the calling connection's label and returns `{}`. Spaces at both ends are
+dropped first, and an empty result removes the label (a missing `label` counts as empty). A label over
+64 bytes, not valid UTF-8, or holding a control character is refused with `bad_request`, and so is a
+request that names a `client_id`. A change, and only a change, sends `client_changed {"client":CLIENT}` to connections
+watching with `session.attach_all` scope `all`. A label given in the `hello` follows the same rules, but is
+repaired instead of refused: cut to 64 bytes, or dropped when otherwise invalid.
+
+### CLI-API-001: api describe
+Verification: conformance
+`api describe METHOD` reads `help.all` and finds METHOD among the methods, then among the block methods by
+their full name. Text output is the description (when there is one) and a blank line, `Method: NAME`, then
+each of `Input schema:` (a block method's `args_schema` goes here too), `Output schema:`, `Request example:`,
+`Response example:` and `Validation notes:` that the entry has, each after a blank line; schemas are
+indented JSON and notes are `- ` lines. `--json` prints the entry itself. An unknown method exits 3 with
+an error that points to `api list`. `api list -q` prints only method names, as nemo's text output already
+does.
+
+### CLI-API-002: api call arguments
+Verification: conformance
+`api call METHOD [ARGS]` takes ARGS as a JSON object given inline, as `@PATH` (read from a file) or as `-`
+(read from stdin); anything else that is not a JSON object is a usage error (exit 2), checked before
+connecting. With `-s`, the session is resolved and attached first, and `session_id` is added to ARGS when
+ARGS has none (a value already there is sent as it is). Without `-s`, a string `session_id` at the top of
+ARGS is attached first; one that does not start with `session:` is a usage error. A method error reads
+`stream response "control-N" failed: …`, where N counts the connection's requests. The result is
+indented when stdout is a terminal and one compact line otherwise. `block call` takes ARGS the same way.
+
+### CLI-CLIENT-001: client ls
+Verification: conformance
+`client ls` prints `LABEL CLIENT KIND PRINCIPAL AGE ID`: the label or nothing, `NAME VERSION`,
+`info.kind`, `DISPLAY over TRANSPORT` with ` (you)` on the calling connection, `AGE ago`, and the short
+ID (`--short=false` prints full IDs). Clients of kind `cli` are left out unless `--all` is given. `-q`
+prints only full IDs, one per line, of the clients the table would show. `-s SESSION` lists only clients
+attached to that session, without attaching this one. `--json` prints the `client.list` reply unfiltered.
+
+### CLI-CLIENT-002: client inspect
+Verification: conformance
+`client inspect [CLIENT]` resolves CLIENT (an ID, a label or an ID suffix of at least 4 hex digits) with
+`target.resolve` kind `client` and prints aligned `label:` (or `-`), `client:`, `kind:`, `platform:`,
+`principal:`, `connected:` (`AGE ago`), `state:`, `sessions:` (short IDs joined by `, `, or `-`) and `id:`
+lines. Without CLIENT, `-C` (or `NEMO_CLIENT`/`REX_CLIENT`) names the client; with neither, the single connected client of kind `app` is
+used, and with none the error says so (exit 3). `--json` prints the `client.inspect` reply.
+
+### CLI-CONN-001: No server
+Verification: conformance
+When no server answers at a Unix socket, the error names the socket and exits 4. For a socket that is not
+the default one, it explains that nemo starts a server by itself only for the default socket, names the
+directory that socket lives in, and gives the `nemo server run --listen PATH` command that would serve
+the named one. For the default socket with `--autostart=false`, it says that starting a server was turned
+off. `ls` behaves like every other command: it starts the default server when allowed, and fails with
+exit 4 otherwise.
+
+### CLI-STUB-001: Commands the reference has not implemented
+Verification: conformance
+`block new FLAVOR` and `block stream BLOCK [DATA_REF]` are listed but not implemented in the reference:
+whatever their arguments, they fail with `command "nemo block new" is not implemented` (or `stream`) and
+exit 1. nemo does the same. `session.new_block`, which a working `block new` would call, needs blocks that
+live outside any window, which nemo's tree does not have yet; it answers `not_supported`.

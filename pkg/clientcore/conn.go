@@ -247,6 +247,14 @@ func (c *Conn) CallRaw(ctx context.Context, method string, payload any) (json.Ra
 // connection ends.
 func (c *Conn) Events() <-chan Event { return c.events }
 
+// Requests returns how many requests the connection has sent; the last one
+// had the ID control-N.
+func (c *Conn) Requests() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.nextID
+}
+
 // Done is closed when the connection has ended.
 func (c *Conn) Done() <-chan struct{} { return c.done }
 

@@ -1,0 +1,60 @@
+# covers: CLI-API-001 CLI-API-002 CLI-CLIENT-001 CLI-CLIENT-002 CLI-CONN-001 SRV-CLIENT-001 SRV-API-002
+# api describe and call, client ls and inspect, and the no-server message.
+
+cli new api
+cli api describe session.zoom_block
+stdout '^Method: session\.zoom_block$'
+stdout '^Input schema:$'
+stdout '^Output schema:$'
+cli api describe com.superlogical.terminal.pwd
+stdout '^Method: com\.superlogical\.terminal\.pwd$'
+cli api describe session.list --json
+stdout '^\{.*"name":"session\.list"'
+! cli api describe nosuch.method
+stderr 'nosuch\.method'
+stderr 'api list'
+
+cli api call -s api session.view
+stdout '^\{"revision":[0-9]+,"session_id":"session:[^"]+","label":"api",'
+cli api call session.list '{}'
+stdout '^\{"sessions":\[\{"session_id"'
+cli api call server.whoami @args.json
+stdout '"principal"'
+stdin args.json
+cli api call server.whoami -
+stdout '"principal"'
+! cli api call session.view '[1]'
+stderr '^  (rex|nemo) api call METHOD \[ARGS\] \[flags\]$'
+! cli api call session.view '{"session_id":"bad"}'
+stderr '^Usage:$'
+! cli api call session.view '{"session_id":"session:01a28394-bc4d-7595-bcd8-4b635317c510"}'
+stderr 'stream response "control-1" failed: .*session_not_found'
+cli block call -s api process @args.json
+stdout '^\{'
+! cli block call -s api pwd '[1]'
+stderr '^  (rex|nemo) block call METHOD \[ARGS\] \[flags\]$'
+
+cli client ls
+stdout '^LABEL +CLIENT +KIND +PRINCIPAL +AGE +ID$'
+! stdout '\(you\)'
+cli client ls --all
+stdout ' cli +uid [0-9]+ over unix \(you\) +[0-9]+s ago +[0-9a-f]{6}$'
+cli client ls --all -q
+stdout '^client:[0-9a-f-]+$'
+cli client ls --all --short=false
+stdout ' client:[0-9a-f-]+$'
+cli client ls --json
+stdout '"connection_state": "connected"'
+cli client ls -s api --all
+! stdout 'you'
+! cli client inspect
+stderr 'client target default not found'
+! cli client inspect nosuch
+stderr 'client target "nosuch" not found'
+
+! cli -S $WORK/none.sock ls
+stderr 'no (Rex|nemo) server is .*none\.sock'
+stderr 'server run --listen .*none\.sock'
+
+-- args.json --
+{}

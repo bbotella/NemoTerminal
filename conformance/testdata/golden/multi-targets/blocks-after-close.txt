@@ -1,0 +1,2 @@
+WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  OWNER
+1       ######  com.superlogical.terminal.shell  first  placed     -

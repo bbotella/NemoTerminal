@@ -1,0 +1,56 @@
+# covers: CLI-KILL-001 CLI-CLOSE-001 CLI-RENAME-001 CLI-SESSION-NEW-001
+# kill and close take several targets and resolve them all first; renames
+# default their target; session new labels its first window.
+
+cli session new a
+cli session new b --window logs
+cli window ls -s b
+stdout '^1 +logs '
+
+! cli kill
+stderr '^  (rex|nemo) kill SESSION\.\.\. \[flags\]$'
+! cli kill a nosuch
+stderr 'not found'
+cli ls
+stdout '^a '
+stdout '^b '
+cli session kill a a
+cli ls
+! stdout '^a '
+
+# One session left: renames find their default target.
+cli session rename bb
+cli window rename main
+cli block rename first
+cli ls
+golden sessions
+cli window ls -s bb
+stdout '^1 +main '
+cli block ls -s bb
+stdout ' first +placed'
+! cli session rename x y z
+stderr '^  (rex|nemo) session rename \[SESSION\] LABEL \[flags\]$'
+
+# Positions are resolved before anything closes.
+cli window new -s bb w2
+cli window new -s bb w3
+! cli window close -s bb 2 nosuch
+cli window close -s bb 2 3
+cli window ls -s bb
+golden windows-after-close
+! cli window close
+stderr '^  (rex|nemo) window close WINDOW\.\.\. \[flags\]$'
+
+cli split -s bb --label p1
+cli split -s bb --label p2
+! cli block close -s bb p1 nosuch
+cli block ls -s bb
+stdout ' p1 +placed'
+cli block close -s bb p1 p2
+cli block ls -s bb
+golden blocks-after-close
+cli split -s bb --label p3
+! cli block close -s bb p3 p3
+stderr 'not found'
+cli block ls -s bb
+! stdout ' p3 '
