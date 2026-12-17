@@ -111,6 +111,28 @@ type Config struct {
 	mu sync.Mutex // held by whichever action run is using L (LUA-ACTION-005)
 	L  *lua.LState
 	rt *runtime
+
+	// In-flight runs, so that Close can stop them and wait: a run that
+	// waits has let go of mu. Guarded by mu.
+	runs    sync.WaitGroup
+	cancels map[*context.CancelFunc]struct{}
+}
+
+// startRun registers a run that holds mu and returns its context, already
+// bounded by d; call the returned func when the run ends (with mu held).
+func (c *Config) startRun(ctx context.Context, d time.Duration) (context.Context, func()) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	if c.cancels == nil {
+		c.cancels = map[*context.CancelFunc]struct{}{}
+	}
+	key := &cancel
+	c.cancels[key] = struct{}{}
+	c.runs.Add(1)
+	return ctx, func() {
+		delete(c.cancels, key)
+		cancel()
+		c.runs.Done()
+	}
 }
 
 // Mode returns the named mode, or nil.
@@ -147,7 +169,15 @@ func HasErrors(ds []Diagnostic) bool {
 func (c *Config) Rel(source string) string { return relativize(c.dir, source) }
 
 // Close releases the Lua state.
+// Runs in progress, including ones waiting without the state, are
+// cancelled and waited for first, so none touches a closed state.
 func (c *Config) Close() {
+	c.mu.Lock()
+	for k := range c.cancels {
+		(*k)()
+	}
+	c.mu.Unlock()
+	c.runs.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.L != nil {
@@ -312,8 +342,8 @@ func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, erro
 	if a == nil {
 		return RunResult{}, ErrNoAction
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.opts.ActionTimeout)
-	defer cancel()
+	ctx, done := c.startRun(ctx, c.opts.ActionTimeout)
+	defer done()
 	// The main state has no context, so the coroutine has no cancel
 	// function of its own; ctx bounds it.
 	th, _ := c.L.NewThread()

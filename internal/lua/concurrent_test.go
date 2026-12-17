@@ -186,3 +186,32 @@ end }
 		t.Errorf("runs took %v: they did not overlap", d)
 	}
 }
+
+// covers: LUA-ACTION-005
+func TestCloseWaitsForWaitingRuns(t *testing.T) {
+	c := load(t, `
+rex.action{ name = "wait", title = "W", run = function()
+  local r = rex.call("test.wait")
+  return "after"
+end }
+`)
+	g := &gateCaller{gate: make(chan struct{}), entered: make(chan struct{}, 1)}
+	start := time.Now()
+	out := runAsync(c, start, RunRequest{Name: "wait", Caller: g})
+	<-g.entered // the run now waits without the state
+	closed := make(chan struct{})
+	go func() { c.Close(); close(closed) }()
+	select {
+	case o := <-out:
+		if o.err == nil {
+			t.Errorf("a run cancelled by Close succeeded: %+v", o.res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiting run did not end after Close")
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}

@@ -1,7 +1,8 @@
 # Known deviations from Rex
 
-Every intentional difference between nemo and the reference Rex is listed here. The differential harness
-reads this file and reports matching differences as `deviation` instead of `fail`.
+Every intentional difference between nemo and the reference Rex is listed here. No tool reads this file:
+the conformance scenarios avoid what a row describes, or mask it in the normaliser (`internal/difftest`,
+as for the `nemo`/`rex` names of DEV-002), and each row names the scenarios that touch it.
 
 Status: **open** is a difference still to be removed; **accepted** is intentional and stays (naming, nemo's
 own formats, safety limits); **waiting** depends on a reference release that has the feature; **later**
@@ -26,7 +27,8 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 | DEV-015 | open | CLI | Messages say `nemo`; usage errors (exit 2) print no usage text; a failed `rex.exec` start reads `ARGV0: fork/exec …` instead of `posix_spawn …` | Branding (DEV-002) and Go's process API | — |
 | DEV-016 | open | CONFIG | A reload whose only errors come from individual calls always applies the new keymap | The reference sometimes keeps the previous keymap in that case; the trigger is not understood | — |
 | DEV-017 | closed | LUA | (closed: `--all` scripts follow the server through `session.attach_all`, EVT-ALL-001) | — | — |
-| DEV-018 | accepted | CONFIG | nemo-only limits: a config that runs longer than 30 s fails to load; actions cannot call `client.action`, `server.config_reload` or `client.set_script` through `rex.call` | Guards against hangs and re-entrancy | — |
+| DEV-018 | accepted | CONFIG | nemo-only limits: a config that runs longer than 30 s fails to load; actions cannot call `client.action`, `server.config_reload` or `client.set_script` through `rex.call`; `string.rep` refuses results over 64 MiB | Guards against hangs, re-entrancy and memory exhaustion | — |
 | DEV-019 | open | CONFIG | `config check --json` lists `settings` as the file's `rex.set` calls, where the reference lists each resulting rule setting with its changed `members`; nemo's built-in `claude` rule lists the flags it refuses, so they appear in its JSON `rule` and in the flag count of the warning for a replaced flag table; warnings about resume settings and `rex.set` errors are worded in nemo's own words (the unknown-member warning matches) | Clean room for messages; the `settings` shape is simpler and the text report matches | config-resume-rules (text only) |
 | DEV-020 | closed | CONFIG | (closed: `client.key` runs function bindings as the reference does (KEY-FN-001..004), and `nemo attach` matches typed keys against the keymap on the client side, with sequences, the mode stack and function bindings (KEY-MATCH-001..003, ATTACH-KEYS-001..004). As in the reference, the server keeps no key state) | — | config-key-functions |
 | DEV-021 | accepted | ATTACH | `nemo attach` reads a terminal byte stream, not key events: shifted symbols are decoded with a US layout, Cmd/Super keys never arrive, and keys the outer terminal (Ghostty) binds never reach nemo | A program in a terminal only sees what the outer terminal encodes; an app client gets real key events (phase 1) | — |
+| DEV-022 | accepted | EVT | `title_changed`, `desktop_notification` and `progress_report` go out at most once per 50 ms per block and kind, the latest winning, where the reference sends every one (TERM-RATE-001) | A program printing titles or progress in a loop would otherwise flood clients until they are dropped as too slow | — |

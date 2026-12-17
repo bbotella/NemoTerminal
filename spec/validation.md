@@ -60,7 +60,8 @@ The normaliser is itself specified and unit-tested. It:
 - Leaves exit codes, error `code`, `status`, event names and event order exactly as they are.
 
 A difference that is accepted on purpose is recorded in `spec/deviations.md` (ID, reason, scenario).
-The harness consults that file and reports the difference as `deviation`, not `fail`.
+A scenario then avoids the difference or masks it in the normaliser (`internal/difftest`); the row names
+the scenarios concerned. No tool reads the file.
 
 ## 4. Getting the contracts out of the reference
 - **API schemas:** `tools/rexschema` runs `rex api list` and `rex api describe METHOD` against the

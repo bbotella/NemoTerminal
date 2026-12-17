@@ -66,8 +66,8 @@ func (c *Config) RunKeyFunctions(ctx context.Context, req KeyRequest) (bool, err
 	if c.L == nil {
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, KeyFunctionTimeout)
-	defer cancel()
+	ctx, done := c.startRun(ctx, KeyFunctionTimeout)
+	defer done()
 	// Like an action run (LUA-ACTION-005): a coroutine of its own, and the
 	// state is let go while a function waits.
 	th, _ := c.L.NewThread()
