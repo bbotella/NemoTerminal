@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -519,6 +520,128 @@ func TestSuggest(t *testing.T) {
 		}
 		if got := suggest(in, cands); got != want {
 			t.Errorf("suggest(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// covers: RESUME-RULE-069
+func TestSettingReports(t *testing.T) {
+	a := Apply([]Setting{
+		set(1, "resume.defaults", false),
+		set(2, "resume.trust.codex.flags.-b", "keep"),
+		set(3, "resume.trust.codex.env.CODEX_HOME", false),
+		set(4, "resume.trust.codex.dir", "~/x"),
+		set(5, "resume.trust.codex.flags.-a", false),
+		set(6, "resume.trust.a", tbl("command", list("a"), "env", tbl("X", "keep"))),
+		set(7, "resume.trust.a.env.Y", "keep"),
+		set(8, "resume.trust.a.dir", "~/x"),
+		set(9, "resume.trust.a.dir", "~/y"),
+		set(10, "resume.trust.gone", tbl("command", list("g"))),
+		set(11, "resume.trust.gone", false),
+		set(12, "resume.trust.zz.dir", "~/z"),
+		set(13, "resume.trust.zz.except", "w"),
+		set(14, "resume.trust.pi", false),
+		set(15, "resume.trust.b", tbl("command", list("b"))),
+		set(16, "resume.trust.b.x.y", json.Number("1")),
+		set(17, "resume.defaults", true),
+	})
+	type m = map[string]any
+	ch := func(key string, line int, removed bool) Change {
+		return Change{Key: key, Source: "init.lua:" + itoa(line), Removed: removed}
+	}
+	want := []struct {
+		key, source string
+		value       any
+		members     []Change
+	}{
+		{"resume.defaults", "init.lua:17", true, nil},
+		{"resume.trust.a", "init.lua:6", m{"command": list("a"), "dir": "~/y", "env": m{"X": "keep", "Y": "keep"}},
+			[]Change{ch("resume.trust.a.env.Y", 7, false), ch("resume.trust.a.dir", 9, false)}},
+		{"resume.trust.b", "init.lua:15", m{"command": list("b"), "x": m{"y": json.Number("1")}},
+			[]Change{ch("resume.trust.b.x.y", 16, false)}},
+		// A built-in shows its whole value, from "default"; what was
+		// taken out comes first.
+		{"resume.trust.codex", "default", m{"command": list("codex", "resume", uuidM), "dir": "~/x",
+			"env": m{}, "flags": m{"-b": "keep"}},
+			[]Change{ch("resume.trust.codex.env.CODEX_HOME", 3, true), ch("resume.trust.codex.flags.-a", 5, true),
+				ch("resume.trust.codex.flags.-b", 2, false), ch("resume.trust.codex.dir", 4, false)}},
+		// A rule made only of parts comes from its first line.
+		{"resume.trust.zz", "init.lua:12", m{"dir": "~/z", "except": "w"},
+			[]Change{ch("resume.trust.zz.dir", 12, false), ch("resume.trust.zz.except", 13, false)}},
+	}
+	if len(a.Settings) != len(want) {
+		t.Fatalf("settings %+v", a.Settings)
+	}
+	for i, w := range want {
+		g := a.Settings[i]
+		var members []Change
+		for _, c := range g.Members {
+			members = append(members, Change{Key: c.Key, Source: c.Source, Removed: c.Removed})
+		}
+		gv, _ := json.Marshal(g.Value)
+		wv, _ := json.Marshal(w.value)
+		if g.Key != w.key || g.Source != w.source || string(gv) != string(wv) || !reflect.DeepEqual(members, w.members) {
+			t.Errorf("setting %d:\n got  %s %s %s %+v\n want %s %s %s %+v", i, g.Key, g.Source, gv, members, w.key, w.source, wv, w.members)
+		}
+	}
+	if len(a.Removed) != 1 || a.Removed[0].Key != "resume.trust.pi" {
+		t.Errorf("removed %+v", a.Removed)
+	}
+	// The members are also the rule's changes, and env entries show in the
+	// text report like flags.
+	c := info(t, a, "codex")
+	if len(c.Changes) != 4 || len(c.EntryChanges()) != 3 || len(c.FlagChanges()) != 2 {
+		t.Errorf("codex changes %+v", c.Changes)
+	}
+	var b bytes.Buffer
+	writeRule(&b, c)
+	if !strings.Contains(b.String(), "      CODEX_HOME removed (init.lua:3)\n      -a removed (init.lua:5)\n      -b kept (init.lua:2)\n") {
+		t.Errorf("text report:\n%s", b.String())
+	}
+}
+
+// covers: RESUME-RULE-062, RESUME-RULE-061
+func TestEnvEntriesAndFalseFlags(t *testing.T) {
+	a := Apply([]Setting{
+		set(1, "resume.defaults", false),
+		set(2, "resume.trust.a", tbl("command", list("a"), "env", tbl("X", "keep"))),
+		set(3, "resume.trust.a.env.X", false),
+		set(4, "resume.trust.a.env.Y", "keep"),
+		set(5, "resume.trust.f", tbl("command", list("f"), "flags", false)),
+	})
+	if r := info(t, a, "a").Rule; !reflect.DeepEqual(r.Env, []string{"Y"}) {
+		t.Errorf("env %v", r.Env)
+	}
+	// flags must be a table; false is a mistake, unlike for dir and except.
+	if got := omitted(a); !slices.Contains(got, "f mistake init.lua:5") {
+		t.Errorf("omitted %v", got)
+	}
+}
+
+// covers: CFG-SET-002
+func TestBlocked(t *testing.T) {
+	prior := []Setting{
+		set(1, "resume.trust.a", tbl("command", list("a"), "dir", "~/x", "detect", true, "flags", false,
+			"env", tbl("X", "keep"))),
+		set(2, "resume.trust.codex", false),
+		set(3, "resume.trust.claude.flags", "x"),
+	}
+	for _, tc := range []struct{ key, at, what string }{
+		{"resume.trust.a.dir.y", "resume.trust.a.dir", "a string"},
+		{"resume.trust.a.command.x", "resume.trust.a.command", "a list"},
+		{"resume.trust.a.detect.x", "resume.trust.a.detect", "a boolean"},
+		{"resume.trust.a.flags.-x", "resume.trust.a.flags", "a boolean"},
+		{"resume.trust.claude.flags.-x", "resume.trust.claude.flags", "a string"},
+		{"resume.trust.a.env.Y", "", ""},
+		{"resume.trust.a.new.y.z", "", ""},
+		{"resume.trust.a.dir", "", ""},
+		{"resume.trust.codex.dir.x", "", ""}, // removed: a new rule starts
+		{"resume.trust.nope.dir.x", "", ""},
+		{"resume.defaults", "", ""},
+	} {
+		at, what := Blocked(prior, tc.key)
+		if at != tc.at || what != tc.what {
+			t.Errorf("%s: blocked at %q (%q), want %q (%q)", tc.key, at, what, tc.at, tc.what)
 		}
 	}
 }

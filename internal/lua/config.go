@@ -86,6 +86,11 @@ type LoadOptions struct {
 	// LoadTimeout bounds running the file (default 30 s, nemo-choice), so
 	// a file that never ends cannot hold up the server's start.
 	LoadTimeout time.Duration
+	// CheckSetting, when set, is asked before rex.set records key, with the
+	// settings made so far; a non-empty answer refuses the call with that
+	// reason (CFG-SET-002). The resume rules supply it, as this package
+	// does not know their shapes.
+	CheckSetting func(prior []Setting, key string) string
 }
 
 // Config is a loaded init.lua (spec/features/012-config-lua).

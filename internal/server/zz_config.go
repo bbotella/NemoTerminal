@@ -96,7 +96,11 @@ func (cs *configState) reloadLocked(s *Server) {
 		c = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
 		c.Exists = false
 	} else {
-		c = nlua.LoadConfig(cs.path, nlua.LoadOptions{Stdout: os.Stdout})
+		opts := nlua.LoadOptions{Stdout: os.Stdout}
+		if ch, ok := s.cfg.ResumePolicy.(ResumeSettingChecker); ok {
+			opts.CheckSetting = ch.CheckSetting
+		}
+		c = nlua.LoadConfig(cs.path, opts)
 	}
 	cs.last = c
 	// The resume rules follow every load that ran to its end; a failed one

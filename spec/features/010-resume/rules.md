@@ -203,8 +203,8 @@ also name the variables a restart keeps (claude `CLAUDE_CONFIG_DIR`, codex `CODE
 ### RESUME-RULE-041: Flag tables of the built-in rules
 Verification: unit
 Source: rex-observed. Every built-in rule's flag table matches the reference's, flag for flag, as
-`config check --json` lists them (Rex 1.0.1); `crush` includes `-yy`. nemo's claude table also lists, as
-refused, flags the reference leaves out of it, which refuses them just the same (DEV-019).
+`config check --json` lists them (Rex 1.0.1); `crush` includes `-yy`. No built-in table lists a refused
+flag: the flags a rule refuses are the ones it leaves out, so claude lists 56 flags.
 
 ### RESUME-RULE-050: Detecting a program
 Verification: unit
@@ -245,7 +245,9 @@ Verification: conformance
 Source: rex-observed. The rules in force are the built-in rules changed by the file's `rex.set` calls
 under `resume.`, replayed in file order (`Apply`). The keys are `resume.defaults`,
 `resume.trust.NAME` (a whole rule, or `false`), `resume.trust.NAME.MEMBER` (one member) and
-`resume.trust.NAME.flags.FLAG` (one flag, named by the rest of the key past `flags.`, dots included). A table set at
+`resume.trust.NAME.flags.FLAG` (one flag, named by the rest of the key past `flags.`, dots included),
+`resume.trust.NAME.env.VAR` (one variable, named the same way) and, below any other member, a path whose
+dots each go one table deeper (`resume.trust.NAME.x.y` sets `y` in table `x`). A table set at
 `resume.trust` sets each rule it holds, as if each were its own line. The name is everything between
 `resume.trust.` and the next dot. Rules in force are kept in name order (nemo-choice; the reference
 lists them that way). A file with no such setting gives exactly the built-in rules.
@@ -258,7 +260,7 @@ member and keeps the rest. Later lines win: a whole rule written below a part wi
 `command` is a list: the first element a word or a list of words, each later one a word, a list of
 words, or a `rex.match` matcher (`uuid`, `id` and `name` with an optional `prefix`, `under` with a
 directory, `any`). `dir` and `except` take a word, a list of words, or `false` for none; an empty table
-counts as an empty list. `detect` is a boolean, `run` a list of words, `env` a table of variable names
+counts as an empty list. `flags` must be a table: `false` there is a mistake. `detect` is a boolean, `run` a list of words, `env` a table of variable names
 set to `"keep"` (nemo also takes a list of names). After the last line each rule is read and then
 checked as in RESUME-RULE-020.
 
@@ -270,7 +272,8 @@ or as `action` and an optional `values` of `1`, `"optional"`, `"many"` or `"none
 `resume.trust.NAME.flags.FLAG = false` removes the flag from the rule's table; `"refuse"` keeps it listed as
 refused; `"keep"` or `"drop"` change only the action of a listed flag, which keeps its value count; a
 table sets action and values. `resume.trust.NAME.flags` replaces the whole table and forgets earlier
-single-flag changes.
+single-flag changes. `resume.trust.NAME.env.VAR` works the same way on the `env` table: `false` removes
+the variable, any other value sets it, and setting `env` whole forgets earlier single-variable changes.
 
 ### RESUME-RULE-063: Turning the built-ins off
 Verification: conformance
@@ -300,16 +303,30 @@ Source: rex-observed; layout and flag counts as the reference prints them.
 cleared it), `except:` (or `except: none`), `flags: K kept, D dropped` (a zero part left out, or
 `none may be given`), `env: keeps A, B`, `detect: resumes without a report` (with `, if started with no
 flags` when it keeps and drops none), `run:`. A member set by a partial line carries ` (SOURCE)`. Then
-come single-flag changes, indented further, as `FLAG removed|refused|kept|dropped[, takes 1 value|, takes
-an optional value|, takes any number of values] (SOURCE)`, in file order, except that for a built-in
-rule removed flags come first. Then `  not in force:` lists `NAME removed at SOURCE` and
+come single-flag and single-variable changes, indented further, as `FLAG removed|refused|kept|dropped[,
+takes 1 value|, takes an optional value|, takes any number of values] (SOURCE)` or `VAR removed|kept
+(SOURCE)`, in file order, except that for a built-in rule the entries taken out come first. Then `  not in force:` lists `NAME removed at SOURCE` and
 `NAME left out for a mistake, see the warning for SOURCE` in name order, and last one line
 `A, B and C off because resume.defaults is false at SOURCE`. When the file failed before its end, a
 note says the rules shown are not applied. The warnings follow the file's own diagnostics: defaults
 warnings, then each rule's in name order, then notes on replaced flag tables. The JSON form adds
 `removed_settings` `[{key, source}]`, `settings_incomplete`, `resume_rules`
 `[{name, built_in?, source ("default" for a built-in), rule, kept_env?, changes?:[{key, source, removed?}]}]`
-and `resume_rules_omitted` `[{name, reason, source}]`.
+and `resume_rules_omitted` `[{name, reason, source}]`. `changes` holds the latest line for each part, in
+the order the single changes are printed, with the lines that set a whole member among them in file
+order.
+
+### RESUME-RULE-069: Resulting settings
+Verification: unit, conformance
+Source: rex-observed. `config check` reports the settings the file results in, not its `rex.set` lines:
+`resume.defaults` once, with its last value and line, then one `resume.trust.NAME` for every rule the
+file set or changed, in key order. Each has `key`, `value` (the rule after every change, in the shape
+`rex.set` takes, mistakes included), `source` (the line that set the whole rule; `default` for a built-in
+changed only in part; the first partial line for a rule made only of parts) and, when some line changed a
+part of it, `members`, listed like `changes` of RESUME-RULE-065, `removed: true` marking a flag or variable
+taken out. A rule set to `false` is not among them: a built-in removed so is listed in `removed_settings`,
+and a rule the file made itself and then removed appears nowhere. A built-in the file did not touch is not
+listed. The text form prints the settings that are not trust rules (`resume.defaults`).
 
 ### RESUME-RULE-066: Warnings that keep the rule
 Verification: unit
@@ -346,3 +363,5 @@ diagnostics, so `config reload` prints them.
 ## Changelog
 - 2026-12-17: first draft; built-in tables probed with `config check` on Rex 1.0.1.
 - 2026-12-17: settings from init.lua and the `config check` report (RESUME-RULE-060..068).
+- 2026-12-17: resulting settings in `config check` (RESUME-RULE-069); single env entries; `flags =
+  false` is a mistake; the claude table lists no refused flags. Closes DEV-019's shape difference.

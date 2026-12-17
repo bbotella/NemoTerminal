@@ -842,6 +842,12 @@ func (r *runtime) set(L *lua.LState) int {
 		r.diag("error", "rex.set: "+err.Error())
 		return 0
 	}
+	if check := r.cfg.opts.CheckSetting; check != nil {
+		if msg := check(r.cfg.Settings, string(key)); msg != "" {
+			r.diag("error", "rex.set: "+msg)
+			return 0
+		}
+	}
 	r.cfg.Settings = append(r.cfg.Settings, Setting{Key: string(key), Value: v, Source: relativize(r.dir, r.where())})
 	return 0
 }

@@ -236,3 +236,32 @@ func TestResumeRulesFirstLoad(t *testing.T) {
 		t.Fatalf("without a config file: %+v", d)
 	}
 }
+
+// covers: CFG-SET-002
+func TestSettingBelowAValue(t *testing.T) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_") {
+			t.Setenv(k, "")
+		}
+	}
+	cfg := filepath.Join(t.TempDir(), "init.lua")
+	src := `rex.set("resume.trust.codex.dir", "~/code")
+rex.set("resume.trust.codex.dir.x", "y")
+rex.set("resume.trust.codex.env.Z", "keep")
+`
+	writeFile(t, cfg, src)
+	const msg = `error init.lua:2: rex.set: "resume.trust.codex.dir.x" cannot be set, since "resume.trust.codex.dir" holds a string rather than a table`
+	code, out, _ := nemo(t, "config", "check", cfg)
+	if code != 1 || !strings.Contains(out, msg) || !strings.Contains(out, "env: keeps CODEX_HOME, Z\n      Z kept (init.lua:3)\n") {
+		t.Errorf("config check: exit %d\n%s", code, out)
+	}
+	// The server's loads refuse the same line.
+	writeFile(t, cfg, "")
+	_, c := policyServer(t, cfg)
+	writeFile(t, cfg, src)
+	diags := reload(t, c)
+	if len(diags) != 1 || !strings.Contains(msg, diags[0]["message"].(string)) {
+		t.Errorf("reload diagnostics %v", diags)
+	}
+}

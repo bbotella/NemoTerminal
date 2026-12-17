@@ -7,3 +7,5 @@
 - [x] T5 detected programs (RESUME-SRV-005)
 - [x] T6 trust rules engine (rules.md) and its wiring as the server's policy; compared live with the reference
 - [x] T7 `resume.*` settings from init.lua, the server following reloads (RESUME-RULE-060..068)
+- [x] T8 resulting settings in `config check` (RESUME-RULE-069), single env entries, no refused flags in the
+  claude table; closes DEV-019's shape difference; conformance scenario `config-check-settings`

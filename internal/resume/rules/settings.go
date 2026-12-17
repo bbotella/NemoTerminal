@@ -56,12 +56,17 @@ type Removal struct {
 type Change struct {
 	Key    string `json:"key"`
 	Source string `json:"source"`
-	// Removed is set for a flag the change took out of the rule.
+	// Removed is set for a flag or variable the change took out of the
+	// rule.
 	Removed bool `json:"removed,omitempty"`
 	// Member is the part changed: command, flags, dir, except, detect, run
-	// or env. Flag names the flag for a change of one flag.
+	// or env. Flag names the flag for a change of one flag, Var the
+	// variable for a change of one env entry, and Path the rest of a key
+	// that reaches below any other member.
 	Member string `json:"-"`
 	Flag   string `json:"-"`
+	Var    string `json:"-"`
+	Path   string `json:"-"`
 	// Disposition is the flag's new disposition (for a flag that was not
 	// removed).
 	Disposition Flag `json:"-"`
@@ -75,8 +80,9 @@ type RuleInfo struct {
 	BuiltIn bool
 	// Source is where the file set the whole rule ("" for a built-in).
 	Source string
-	// Changes are the settings that changed parts of the rule, in file
-	// order, the latest for each part.
+	// Changes are the settings that changed parts of the rule, the latest
+	// for each part, in file order except that a built-in rule lists the
+	// entries taken out first.
 	Changes []Change
 }
 
@@ -85,19 +91,32 @@ type RuleInfo struct {
 func (ri RuleInfo) PartSource(member string) string {
 	src := ""
 	for _, c := range ri.Changes {
-		if c.Member == member && c.Flag == "" {
+		if c.Member == member && c.whole() {
 			src = c.Source
 		}
 	}
 	return src
 }
 
+// whole reports whether the change set a member as a whole.
+func (c Change) whole() bool { return c.Flag == "" && c.Var == "" && c.Path == "" }
+
 // FlagChanges returns the changes of single flags in file order; for a
 // built-in rule, the flags taken out come first.
 func (ri RuleInfo) FlagChanges() []Change {
+	return ri.entryChanges(func(c Change) bool { return c.Flag != "" })
+}
+
+// EntryChanges returns the changes of single flags and env variables in
+// the same order as FlagChanges.
+func (ri RuleInfo) EntryChanges() []Change {
+	return ri.entryChanges(func(c Change) bool { return c.Flag != "" || c.Var != "" })
+}
+
+func (ri RuleInfo) entryChanges(keep func(Change) bool) []Change {
 	var removed, other []Change
 	for _, c := range ri.Changes {
-		if c.Flag == "" {
+		if !keep(c) {
 			continue
 		}
 		if c.Removed && ri.BuiltIn {
@@ -126,6 +145,19 @@ type Applied struct {
 	// Warnings are the problems found, defaults warnings first, then each
 	// rule's in name order, then the notes on replaced flag tables.
 	Warnings []Warning
+	// Settings are the settings that result from the file, in key order
+	// (RESUME-RULE-069).
+	Settings []SettingReport
+}
+
+// SettingReport is one resulting setting in `config check --json`: the
+// value after every change the file made, where the whole value came from
+// ("default" for a built-in rule) and the lines that changed a part of it.
+type SettingReport struct {
+	Key     string   `json:"key"`
+	Value   any      `json:"value"`
+	Source  string   `json:"source"`
+	Members []Change `json:"members,omitempty"`
 }
 
 // The members a rule may have.
@@ -147,20 +179,21 @@ type entry struct {
 	builtin   *Rule // the built-in of this name, if any
 	doc       map[string]any
 	wholeSrc  string
+	firstSrc  string // the first partial line since the rule last started over
 	removedAt string
 	changes   []Change
 	byKey     map[string]bool // members set through a dotted key
 	partials  []Change        // every partial setting since the last whole set, for defaults warnings
 }
 
-// Apply replays settings on top of the built-in rules (RESUME-RULE-060).
-// It never fails: a mistake leaves out the rule concerned, with a warning.
-func Apply(settings []Setting) *Applied {
+// replay applies settings in order on top of the built-in rules and
+// returns the state of each rule name, the defaults setting in a, and the
+// problems with the setting lines themselves.
+func replay(a *Applied, settings []Setting) (map[string]*entry, []Warning) {
 	builtins := map[string]Rule{}
 	for _, r := range Builtin().List() {
 		builtins[r.Name] = r
 	}
-	a := &Applied{Defaults: true}
 	entries := map[string]*entry{}
 	get := func(name string) *entry {
 		if e, ok := entries[name]; ok {
@@ -228,7 +261,17 @@ func Apply(settings []Setting) *Applied {
 	for _, s := range settings {
 		apply(s)
 	}
+	return entries, early
+}
 
+// Apply replays settings on top of the built-in rules (RESUME-RULE-060).
+// It never fails: a mistake leaves out the rule concerned, with a warning.
+func Apply(settings []Setting) *Applied {
+	a := &Applied{Defaults: true}
+	entries, early := replay(a, settings)
+	if a.DefaultsSource != "" {
+		a.Settings = append(a.Settings, SettingReport{Key: "resume.defaults", Value: a.Defaults, Source: a.DefaultsSource})
+	}
 	names := make([]string, 0, len(entries))
 	for n := range entries {
 		names = append(names, n)
@@ -238,6 +281,9 @@ func Apply(settings []Setting) *Applied {
 	var list []Rule
 	for _, n := range names {
 		e := entries[n]
+		if rep, ok := e.report(); ok {
+			a.Settings = append(a.Settings, rep)
+		}
 		switch {
 		case e.st == stRemoved && e.builtin == nil:
 			// Removing a rule the file made itself (or no rule) leaves
@@ -278,7 +324,7 @@ func Apply(settings []Setting) *Applied {
 			}
 		}
 		list = append(list, r)
-		info := RuleInfo{Rule: r, BuiltIn: e.st == stBuiltin, Changes: append([]Change(nil), e.changes...)}
+		info := RuleInfo{Rule: r, BuiltIn: e.st == stBuiltin, Changes: e.orderedChanges()}
 		if e.st != stBuiltin {
 			info.Source = e.wholeSrc
 		}
@@ -298,7 +344,7 @@ func plural(n int, word string) string {
 
 // setWhole applies resume.trust.NAME = value.
 func (e *entry) setWhole(s Setting) {
-	e.changes, e.partials, e.byKey = nil, nil, map[string]bool{}
+	e.changes, e.partials, e.byKey, e.firstSrc = nil, nil, map[string]bool{}, ""
 	switch v := s.Value.(type) {
 	case bool:
 		if !v {
@@ -316,70 +362,181 @@ func (e *entry) setWhole(s Setting) {
 	e.doc = map[string]any{"": s.Value}
 }
 
-// setPart applies resume.trust.NAME.MEMBER = value.
+// setPart applies resume.trust.NAME.MEMBER = value. flags and env are
+// tables keyed by name, so the rest of the key after them is one flag or
+// variable, whatever dots it holds; below any other member each dot goes
+// one table deeper.
 func (e *entry) setPart(s Setting, member string) {
 	switch e.st {
 	case stRemoved:
 		e.st, e.doc, e.wholeSrc, e.removedAt = stAfterRemoval, map[string]any{}, "", ""
-		e.changes, e.partials, e.byKey = nil, nil, map[string]bool{}
+		e.changes, e.partials, e.byKey, e.firstSrc = nil, nil, map[string]bool{}, ""
 	}
-	m, flag, hasFlag := strings.Cut(member, ".")
-	if m != "flags" || !hasFlag {
+	if e.st != stWhole && e.st != stBuiltin && e.firstSrc == "" {
+		e.firstSrc = s.Source
+	}
+	m, rest, hasRest := strings.Cut(member, ".")
+	if !hasRest {
 		// A whole member (or an unknown one, kept to be reported).
 		e.doc[member] = copyValue(s.Value)
 		e.byKey[member] = true
-		if member == "flags" {
-			e.dropChanges(func(c Change) bool { return c.Flag != "" })
-		}
+		e.dropChanges(func(c Change) bool { return c.Member == member && !c.whole() })
 		e.record(Change{Key: s.Key, Source: s.Source, Member: member})
 		return
 	}
-	var flags map[string]any
-	switch x := e.doc["flags"].(type) {
-	case map[string]any:
-		flags = x
-	case nil:
-		flags = map[string]any{}
-	case bool:
-		if x {
-			flags = nil
-		} else {
-			flags = map[string]any{}
+	c := Change{Key: s.Key, Source: s.Source, Member: m}
+	if m != "flags" && m != "env" {
+		c.Path = rest
+		if setPath(e.doc, append([]string{m}, strings.Split(rest, ".")...), copyValue(s.Value)) {
+			e.record(c)
 		}
-	}
-	if flags == nil {
-		// The flags member is not a table; the mistake is reported when
-		// the rule is read.
-		e.record(Change{Key: s.Key, Source: s.Source, Member: "flags", Flag: flag})
 		return
 	}
-	e.doc["flags"] = flags
-	c := Change{Key: s.Key, Source: s.Source, Member: "flags", Flag: flag}
+	var table map[string]any
+	switch x := e.doc[m].(type) {
+	case map[string]any:
+		table = x
+	case nil:
+		table = map[string]any{}
+	}
+	if m == "flags" {
+		c.Flag = rest
+	} else {
+		c.Var = rest
+	}
+	if table == nil {
+		// The member is not a table (rex.set refuses this, see Blocked);
+		// the mistake is reported when the rule is read.
+		e.record(c)
+		return
+	}
+	e.doc[m] = table
 	switch v := s.Value.(type) {
 	case bool:
 		if !v {
-			delete(flags, flag)
+			delete(table, rest)
 			c.Removed = true
 			e.record(c)
 			return
 		}
-		flags[flag] = v
+		table[rest] = v
 	case string:
 		// A keep or drop change keeps the value count the flag had.
-		if old, ok := flags[flag].(map[string]any); ok && (v == "keep" || v == "drop") {
+		if old, ok := table[rest].(map[string]any); ok && m == "flags" && (v == "keep" || v == "drop") {
 			if vals, ok := old["values"]; ok {
-				flags[flag] = map[string]any{"1": v, "values": vals}
+				table[rest] = map[string]any{"1": v, "values": vals}
 				break
 			}
 		}
-		flags[flag] = v
+		table[rest] = v
 	default:
-		flags[flag] = copyValue(v)
+		table[rest] = copyValue(v)
 	}
-	if fl, err := parseFlag(flags[flag]); err == nil {
-		c.Disposition = fl
+	if m == "flags" {
+		if fl, err := parseFlag(table[rest]); err == nil {
+			c.Disposition = fl
+		}
 	}
 	e.record(c)
+}
+
+// setPath sets doc[path[0]][path[1]]… = v, making the tables on the way.
+// It reports false, changing nothing, when a value on the way is not a
+// table.
+func setPath(doc map[string]any, path []string, v any) bool {
+	cur := doc
+	for _, k := range path[:len(path)-1] {
+		switch x := cur[k].(type) {
+		case nil:
+			next := map[string]any{}
+			cur[k] = next
+			cur = next
+		case map[string]any:
+			cur = x
+		default:
+			return false
+		}
+	}
+	cur[path[len(path)-1]] = v
+	return true
+}
+
+// orderedChanges returns the changes as reports list them: in file order,
+// except that for a built-in rule the entries taken out come first.
+func (e *entry) orderedChanges() []Change {
+	var removed, other []Change
+	for _, c := range e.changes {
+		if c.Removed && e.st == stBuiltin {
+			removed = append(removed, c)
+		} else {
+			other = append(other, c)
+		}
+	}
+	return append(removed, other...)
+}
+
+// report returns the setting this name results in, if any: a rule that
+// was removed, and a built-in the file did not touch, have none.
+func (e *entry) report() (SettingReport, bool) {
+	r := SettingReport{Key: "resume.trust." + e.name, Value: copyValue(e.doc)}
+	switch e.st {
+	case stRemoved:
+		return r, false
+	case stBuiltin:
+		if len(e.changes) == 0 {
+			return r, false
+		}
+		r.Source = "default"
+	case stWhole:
+		r.Source = e.wholeSrc
+	default:
+		r.Source = e.firstSrc
+	}
+	r.Members = e.orderedChanges()
+	return r, true
+}
+
+// Blocked reports whether rex.set(key, …) would reach below a value that
+// is not a table, given the settings made before it: it returns the key
+// of that value and what it is ("a boolean", "a string", "a number" or "a
+// list"), or "" when the key can be set (CFG-SET-002).
+func Blocked(prior []Setting, key string) (at, what string) {
+	rest, ok := strings.CutPrefix(key, "resume.trust.")
+	if !ok {
+		return "", ""
+	}
+	name, member, _ := strings.Cut(rest, ".")
+	m, sub, hasSub := strings.Cut(member, ".")
+	if name == "" || !hasSub {
+		return "", ""
+	}
+	entries, _ := replay(&Applied{Defaults: true}, prior)
+	e, ok := entries[name]
+	if !ok || e.st == stRemoved {
+		return "", ""
+	}
+	path := []string{m}
+	if m != "flags" && m != "env" {
+		path = append(path, strings.Split(sub, ".")...)
+	} else {
+		path = append(path, sub)
+	}
+	var cur any = e.doc
+	for i, k := range path[:len(path)-1] {
+		t, isTable := cur.(map[string]any)
+		if !isTable {
+			break
+		}
+		cur = t[k]
+		switch x := cur.(type) {
+		case nil, map[string]any:
+		case []any:
+			return "resume.trust." + name + "." + strings.Join(path[:i+1], "."), "a list"
+		default:
+			return "resume.trust." + name + "." + strings.Join(path[:i+1], "."), typeName(x)
+		}
+	}
+	return "", ""
 }
 
 // record notes a partial change, replacing an earlier one of the same key.
@@ -429,6 +586,10 @@ func (e *entry) sourceFor(path string) string {
 	}
 	if e.wholeSrc != "" {
 		return e.wholeSrc
+	}
+	if e.firstSrc != "" {
+		// A rule made only of parts is blamed on the line that began it.
+		return e.firstSrc
 	}
 	if n := len(e.changes); n > 0 {
 		return e.changes[n-1].Source
@@ -557,7 +718,7 @@ func parseRule(name string, doc map[string]any) (Rule, *mistake) {
 		}
 		r.Command = append(r.Command, m)
 	}
-	if v, ok := doc["flags"]; ok && v != nil && v != false {
+	if v, ok := doc["flags"]; ok && v != nil {
 		fm, ok := v.(map[string]any)
 		if !ok {
 			return r, mistakef("flags", "flags: must be a table whose keys are flag names")

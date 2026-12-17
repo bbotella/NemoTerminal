@@ -20,8 +20,9 @@ var (
 // keeps what shapes a session (model, permissions, tools, prompts, plugins)
 // and drops what selects or creates a session or a workspace, since the
 // restart names the session itself. Non-interactive and one-shot modes
-// (print, background, help, version) are refused, and so is everything
-// that only works with them, by being left out.
+// (print, background, help, version), and everything that only works with
+// them, are left out, which refuses them: a flag the table does not list
+// makes a launch line untrusted.
 var claudeFlags = map[string]Flag{
 	"--add-dir":                            keepN,
 	"--agent":                              keep1,
@@ -80,15 +81,6 @@ var claudeFlags = map[string]Flag{
 	"--tmux":         drop0,
 	"-w":             dropOpt,
 	"--worktree":     dropOpt,
-
-	"-p":           refuse0,
-	"--print":      refuse0,
-	"--bg":         refuse0,
-	"--background": refuse0,
-	"-h":           refuse0,
-	"--help":       refuse0,
-	"-v":           refuse0,
-	"--version":    refuse0,
 }
 
 // copilotFlags matches the reference's table: 57 kept, 10 dropped.

@@ -258,7 +258,10 @@ Verification: unit
 Source: rex-observed (the reference's messages are worded differently). `rex.set` refuses with an
 error, and records nothing, a `nil` value for any known key, a `resume.defaults` that is not a boolean,
 a `resume.trust` that is not a table, and a `resume.trust.NAME` that is neither a table nor `false`.
-The rest of a rule is checked by feature 010, which leaves out a faulty rule with a warning.
+It also refuses a key that reaches below a value the earlier lines left that is not a table, such as
+`resume.trust.a.dir.x` after `dir` was set to a word, or `resume.trust.a.flags.-x` after `flags = false`
+(RESUME-RULE-060 says how keys reach into a rule). The rest of a rule is checked by feature 010, which
+leaves out a faulty rule with a warning.
 
 ## The server
 
@@ -317,13 +320,12 @@ diagnostics. A Lua error fails the request with `bad_request` `client script req
 Verification: conformance
 `config check [PATH] [--json]` loads the file in the CLI process (default: the path of CFG-FILE-001) and
 prints `path:`, `exists:`, `bindings:`, `removals:`, `modes:` and `actions:` lines, then `settings: N`
-counting the settings other than trust rules, each listed below as `  KEY = VALUE (SOURCE)` with the
-value as compact JSON, then the resume rule report (RESUME-RULE-065), then the diagnostics, the
+counting the resulting settings other than trust rules (RESUME-RULE-069), each listed below as
+`  KEY = VALUE (SOURCE)` with the value as compact JSON, then the resume rule report (RESUME-RULE-065), then the diagnostics, the
 settings' warnings included. When the file failed before its end, a note under `settings:` says that
 later settings are missing. It exits 1 with `Error: the configuration has errors` when any diagnostic is
 an error. The JSON form has `path`, `exists`, `bindings`, `removals`, `modes`, `actions`, `settings`
-(each `rex.set` call as `{key, value, source}`, DEV-019), the keys of RESUME-RULE-065 and
-`diagnostics`.
+(the resulting settings of RESUME-RULE-069), the keys of RESUME-RULE-065 and `diagnostics`.
 
 ### CFG-CLI-002: nemo config reload
 Verification: conformance

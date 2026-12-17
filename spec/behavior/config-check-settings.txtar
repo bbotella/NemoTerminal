@@ -1,0 +1,58 @@
+# covers: RESUME-RULE-069, RESUME-RULE-062, RESUME-RULE-065, RESUME-RULE-041, CFG-CLI-001
+# config check --json lists each setting the file results in, with the
+# lines that changed a part of it, rather than the rex.set calls. A
+# built-in rule changed in part shows its whole value with the source
+# "default". Single env entries change like single flags. The claude rule
+# lists no refused flags: its JSON rule matches the reference's.
+
+cli config check --json rules.lua
+golden rules-json
+
+cli config check --json builtins.lua
+golden builtins-json
+
+cli config check builtins.lua
+golden builtins-text
+
+cp builtins.lua init.lua
+cli config reload
+golden reload
+
+-- rules.lua --
+rex.set("resume.defaults", false)
+rex.set("resume.trust.codex", { command = { "codex", "resume", rex.match.uuid }, dir = { "~/code", "/srv/work" } })
+rex.set("resume.trust.ssh", {
+  command = { { "ssh", "/usr/bin/ssh" }, rex.match.name },
+  flags = { ["-A"] = "keep", ["-p"] = { "keep", values = 1 }, ["-v"] = "drop", ["-L"] = { action = "drop", values = "many" } },
+  detect = true,
+})
+rex.set("resume.trust.amp", {
+  command = { "amp", "threads", "continue", rex.match.uuid { prefix = "T-" } },
+  flags = {},
+  except = { "login", "logout" },
+  env = { AMP_HOME = "keep" },
+})
+rex.set("resume.trust.gone", { command = { "gone" } })
+rex.set("resume.trust.gone", false)
+rex.set("resume.trust.codex.except", { "exec" })
+rex.set("resume.trust.codex.flags", { ["-m"] = { "keep", values = 1 } })
+rex.set("resume.trust.ssh.dir", "~/code")
+rex.set("resume.trust.ssh.flags.-v", "keep")
+rex.set("resume.trust.ssh.flags.-p", "drop")
+rex.set("resume.trust.ssh.flags.-A", false)
+rex.set("resume.trust.amp.except", false)
+rex.set("resume.trust.amp.env.AMP_HOME", false)
+rex.set("resume.trust.amp.env.AMP_DIR", "keep")
+rex.set("resume.trust", { one = { command = { "one" } }, two = { command = { "two" } } })
+rex.set("resume.trust.pi", false)
+rex.set("resume.defaults", false)
+-- builtins.lua --
+rex.set("resume.trust.codex.flags.-b", "keep")
+rex.set("resume.trust.codex.env.CODEX_HOME", false)
+rex.set("resume.trust.codex.env.Z", "keep")
+rex.set("resume.trust.codex.flags.-a", false)
+rex.set("resume.trust.codex.dir", "~/code")
+rex.set("resume.trust.claude.flags.--model", "drop")
+rex.set("resume.trust.claude.flags.--print", false)
+rex.set("resume.trust.gemini", false)
+rex.set("resume.defaults", true)

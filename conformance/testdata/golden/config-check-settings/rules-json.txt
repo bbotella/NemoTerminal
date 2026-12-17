@@ -1,0 +1,336 @@
+{
+  "path": "$WORK/rules.lua",
+  "exists": true,
+  "bindings": 0,
+  "removals": 0,
+  "modes": 0,
+  "actions": [],
+  "settings": [
+    {
+      "key": "resume.defaults",
+      "value": false,
+      "source": "rules.lua:27"
+    },
+    {
+      "key": "resume.trust.amp",
+      "value": {
+        "command": [
+          "amp",
+          "threads",
+          "continue",
+          {
+            "match": "uuid",
+            "prefix": "T-"
+          }
+        ],
+        "env": {
+          "AMP_DIR": "keep"
+        },
+        "except": false,
+        "flags": {}
+      },
+      "source": "rules.lua:8",
+      "members": [
+        {
+          "key": "resume.trust.amp.except",
+          "source": "rules.lua:22"
+        },
+        {
+          "key": "resume.trust.amp.env.AMP_HOME",
+          "source": "rules.lua:23",
+          "removed": true
+        },
+        {
+          "key": "resume.trust.amp.env.AMP_DIR",
+          "source": "rules.lua:24"
+        }
+      ]
+    },
+    {
+      "key": "resume.trust.codex",
+      "value": {
+        "command": [
+          "codex",
+          "resume",
+          {
+            "match": "uuid"
+          }
+        ],
+        "dir": [
+          "~/code",
+          "/srv/work"
+        ],
+        "except": [
+          "exec"
+        ],
+        "flags": {
+          "-m": {
+            "1": "keep",
+            "values": 1
+          }
+        }
+      },
+      "source": "rules.lua:2",
+      "members": [
+        {
+          "key": "resume.trust.codex.except",
+          "source": "rules.lua:16"
+        },
+        {
+          "key": "resume.trust.codex.flags",
+          "source": "rules.lua:17"
+        }
+      ]
+    },
+    {
+      "key": "resume.trust.one",
+      "value": {
+        "command": [
+          "one"
+        ]
+      },
+      "source": "rules.lua:25"
+    },
+    {
+      "key": "resume.trust.ssh",
+      "value": {
+        "command": [
+          [
+            "ssh",
+            "/usr/bin/ssh"
+          ],
+          {
+            "match": "name"
+          }
+        ],
+        "detect": true,
+        "dir": "~/code",
+        "flags": {
+          "-L": {
+            "action": "drop",
+            "values": "many"
+          },
+          "-p": {
+            "1": "drop",
+            "values": 1
+          },
+          "-v": "keep"
+        }
+      },
+      "source": "rules.lua:3",
+      "members": [
+        {
+          "key": "resume.trust.ssh.dir",
+          "source": "rules.lua:18"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-v",
+          "source": "rules.lua:19"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-p",
+          "source": "rules.lua:20"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-A",
+          "source": "rules.lua:21",
+          "removed": true
+        }
+      ]
+    },
+    {
+      "key": "resume.trust.two",
+      "value": {
+        "command": [
+          "two"
+        ]
+      },
+      "source": "rules.lua:25"
+    }
+  ],
+  "removed_settings": [
+    {
+      "key": "resume.trust.pi",
+      "source": "rules.lua:26"
+    }
+  ],
+  "settings_incomplete": false,
+  "resume_rules": [
+    {
+      "name": "amp",
+      "source": "rules.lua:8",
+      "rule": {
+        "command": [
+          "amp",
+          "threads",
+          "continue",
+          {
+            "match": "uuid",
+            "prefix": "T-"
+          }
+        ],
+        "env": {
+          "AMP_DIR": "keep"
+        },
+        "flags": {}
+      },
+      "kept_env": [
+        "AMP_DIR"
+      ],
+      "changes": [
+        {
+          "key": "resume.trust.amp.except",
+          "source": "rules.lua:22"
+        },
+        {
+          "key": "resume.trust.amp.env.AMP_HOME",
+          "source": "rules.lua:23",
+          "removed": true
+        },
+        {
+          "key": "resume.trust.amp.env.AMP_DIR",
+          "source": "rules.lua:24"
+        }
+      ]
+    },
+    {
+      "name": "codex",
+      "source": "rules.lua:2",
+      "rule": {
+        "command": [
+          "codex",
+          "resume",
+          {
+            "match": "uuid"
+          }
+        ],
+        "dir": [
+          "~/code",
+          "/srv/work"
+        ],
+        "except": [
+          "exec"
+        ],
+        "flags": {
+          "-m": {
+            "1": "keep",
+            "values": 1
+          }
+        }
+      },
+      "changes": [
+        {
+          "key": "resume.trust.codex.except",
+          "source": "rules.lua:16"
+        },
+        {
+          "key": "resume.trust.codex.flags",
+          "source": "rules.lua:17"
+        }
+      ]
+    },
+    {
+      "name": "one",
+      "source": "rules.lua:25",
+      "rule": {
+        "command": [
+          "one"
+        ]
+      }
+    },
+    {
+      "name": "ssh",
+      "source": "rules.lua:3",
+      "rule": {
+        "command": [
+          [
+            "ssh",
+            "/usr/bin/ssh"
+          ],
+          {
+            "match": "name"
+          }
+        ],
+        "detect": true,
+        "dir": "~/code",
+        "flags": {
+          "-L": {
+            "1": "drop",
+            "values": "many"
+          },
+          "-p": {
+            "1": "drop",
+            "values": 1
+          },
+          "-v": "keep"
+        }
+      },
+      "changes": [
+        {
+          "key": "resume.trust.ssh.dir",
+          "source": "rules.lua:18"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-v",
+          "source": "rules.lua:19"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-p",
+          "source": "rules.lua:20"
+        },
+        {
+          "key": "resume.trust.ssh.flags.-A",
+          "source": "rules.lua:21",
+          "removed": true
+        }
+      ]
+    },
+    {
+      "name": "two",
+      "source": "rules.lua:25",
+      "rule": {
+        "command": [
+          "two"
+        ]
+      }
+    }
+  ],
+  "resume_rules_omitted": [
+    {
+      "name": "claude",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    },
+    {
+      "name": "copilot",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    },
+    {
+      "name": "crush",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    },
+    {
+      "name": "gemini",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    },
+    {
+      "name": "opencode",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    },
+    {
+      "name": "pi",
+      "reason": "removed",
+      "source": "rules.lua:26"
+    },
+    {
+      "name": "vibe",
+      "reason": "defaults_off",
+      "source": "rules.lua:27"
+    }
+  ],
+  "diagnostics": []
+}

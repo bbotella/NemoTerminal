@@ -69,7 +69,7 @@ func TestBuiltinSet(t *testing.T) {
 // The claude flag table: dispositions and value counts as the reference
 // reports them (config check names each flag's value count).
 //
-// covers: RESUME-RULE-040
+// covers: RESUME-RULE-040, RESUME-RULE-041
 func TestBuiltinClaudeFlags(t *testing.T) {
 	r, _ := Builtin().Get("claude")
 	check := func(action Action, values Values, names string) {
@@ -93,10 +93,15 @@ func TestBuiltinClaudeFlags(t *testing.T) {
 	check(Drop, ValuesOne, "--session-id")
 	check(Drop, ValuesOptional, "-r --resume --from-pr --teleport -w --worktree")
 	check(Drop, ValuesMany, "--file")
-	for _, n := range strings.Fields("-p --print --bg --background --output-format --input-format --json-schema --max-budget-usd --cloud --desktop --environment --no-session-persistence") {
-		if f, ok := r.Flags[n]; ok && f.Action != Refuse {
-			t.Errorf("%s should not be accepted", n)
+	// Print mode, background sessions, help and version are refused by
+	// being left out, as in the reference's table (RESUME-RULE-041).
+	for _, n := range strings.Fields("-p --print --bg --background -h --help -v --version --output-format --input-format --json-schema --max-budget-usd --cloud --desktop --environment --no-session-persistence") {
+		if _, ok := r.Flags[n]; ok {
+			t.Errorf("%s should not be listed", n)
 		}
+	}
+	if len(r.Flags) != 56 {
+		t.Errorf("claude lists %d flags, the reference 56", len(r.Flags))
 	}
 	if !slices.Equal(r.Env, []string{"CLAUDE_CONFIG_DIR"}) {
 		t.Errorf("env %v", r.Env)

@@ -97,7 +97,15 @@ func writeRule(w io.Writer, ri RuleInfo) {
 		}
 		fmt.Fprintf(w, "    run: %s%s\n", strings.Join(q, " "), at(ri.PartSource("run")))
 	}
-	for _, c := range ri.FlagChanges() {
+	for _, c := range ri.EntryChanges() {
+		if c.Var != "" {
+			what := "kept"
+			if c.Removed {
+				what = "removed"
+			}
+			fmt.Fprintf(w, "      %s %s%s\n", c.Var, what, at(c.Source))
+			continue
+		}
 		fmt.Fprintf(w, "      %s %s%s\n", c.Flag, describeFlagChange(c), at(c.Source))
 	}
 }
@@ -158,18 +166,8 @@ func (a *Applied) Reports() []RuleReport {
 		if ri.BuiltIn {
 			rr.Source = "default"
 		}
-		rr.Changes = append(ri.FlagChanges(), nonFlagChanges(ri.Changes)...)
+		rr.Changes = ri.Changes
 		out = append(out, rr)
-	}
-	return out
-}
-
-func nonFlagChanges(cs []Change) []Change {
-	var out []Change
-	for _, c := range cs {
-		if c.Flag == "" {
-			out = append(out, c)
-		}
 	}
 	return out
 }

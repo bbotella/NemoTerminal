@@ -1,0 +1,45 @@
+path: $WORK/builtins.lua
+exists: yes
+bindings: 0
+removals: 0
+modes: 0
+actions: 0
+settings: 1
+  resume.defaults = true (builtins.lua:9)
+resume rules: 7
+  claude (built in)
+    command: claude --resume <uuid>
+    except: mcp, ultrareview, attach, agents
+    flags: 43 kept, 13 dropped
+    env: keeps CLAUDE_CONFIG_DIR
+      --print removed (builtins.lua:7)
+      --model dropped, takes 1 value (builtins.lua:6)
+  codex (built in)
+    command: codex resume <uuid>
+    dir: ~/code (builtins.lua:5)
+    flags: 1 kept
+    env: keeps Z
+      CODEX_HOME removed (builtins.lua:2)
+      -a removed (builtins.lua:4)
+      -b kept (builtins.lua:1)
+      Z kept (builtins.lua:3)
+  copilot (built in)
+    command: copilot --resume <uuid>
+    except: init, workflow
+    flags: 57 kept, 10 dropped
+  crush (built in)
+    command: crush --session <uuid>
+    except: run, server
+    flags: 8 kept, 6 dropped
+    env: keeps CRUSH_DATA_DIR
+  opencode (built in)
+    command: opencode --session <id>
+    env: keeps OPENCODE_DB
+  pi (built in)
+    command: pi --session <uuid>
+    env: keeps PI_CODING_AGENT_DIR
+  vibe (built in)
+    command: vibe --resume <uuid>
+    flags: 9 kept, 7 dropped
+  not in force:
+    gemini removed at builtins.lua:8

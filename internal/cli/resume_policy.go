@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"sync/atomic"
 
@@ -31,6 +32,21 @@ func resumeSettings(ss []nlua.Setting) []rules.Setting {
 		out[i] = rules.Setting{Key: s.Key, Value: s.Value, Source: s.Source}
 	}
 	return out
+}
+
+// checkResumeSetting refuses a rex.set that would reach below a value
+// that is not a table (CFG-SET-002); it is nlua.LoadOptions.CheckSetting.
+func checkResumeSetting(prior []nlua.Setting, key string) string {
+	if at, what := rules.Blocked(resumeSettings(prior), key); at != "" {
+		return fmt.Sprintf("%q cannot be set, since %q holds %s rather than a table", key, at, what)
+	}
+	return ""
+}
+
+// CheckSetting lets the server's config loads refuse the same settings as
+// config check (server.ResumeSettingChecker).
+func (p *rulesPolicy) CheckSetting(prior []nlua.Setting, key string) string {
+	return checkResumeSetting(prior, key)
 }
 
 // settingWarnings turns the engine's warnings into config diagnostics.

@@ -67,6 +67,12 @@ type ConfiguredResumePolicy interface {
 	ApplySettings(settings []nlua.Setting) []nlua.Diagnostic
 }
 
+// ResumeSettingChecker is a ResumePolicy that also checks each rex.set
+// while the file loads (nlua.LoadOptions.CheckSetting, CFG-SET-002).
+type ResumeSettingChecker interface {
+	CheckSetting(prior []nlua.Setting, key string) string
+}
+
 // trustNothing is the policy when none is configured.
 type trustNothing struct{}
 
