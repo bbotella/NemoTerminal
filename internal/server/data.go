@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -22,10 +21,11 @@ import (
 
 // Data stream limits (spec/protocols/data-stream.md).
 const (
-	ticketLifetime    = 60 * time.Second
-	dataHelloTimeout  = 10 * time.Second
-	maxPendingOutput  = 8 << 20 // DATA-TERM-003
-	subscriberBacklog = 4096
+	ticketLifetime   = 60 * time.Second
+	dataHelloTimeout = 10 * time.Second
+	maxPendingOutput = 8 << 20   // DATA-TERM-003
+	maxOutputFrame   = 256 << 10 // the largest OUTPUT frame sent
+	outputInterval   = 2 * time.Millisecond
 )
 
 var reDataName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -188,29 +188,49 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *t
 		ws.CloseNow()
 		return
 	}
+	var lastWrite time.Time
 	for {
-		select {
-		case chunk, ok := <-sub.ch:
-			if !ok {
-				if sub.overflow.Load() {
-					ws.Close(websocket.StatusPolicyViolation, "client too slow")
-					return
-				}
-				code := int32(-1)
-				if info := t.exitInfo(); info != nil {
-					code = int32(info.ExitCode)
-				}
-				frame := []byte{proto.FrameExit, 0, 0, 0, 0}
-				binary.LittleEndian.PutUint32(frame[1:], uint32(code))
-				_ = ws.Write(ctx, websocket.MessageBinary, frame)
-				ws.Close(websocket.StatusNormalClosure, "")
-				return
-			}
-			sub.pending.Add(-int64(len(chunk)))
-			if err := ws.Write(ctx, websocket.MessageBinary, append([]byte{proto.FrameOutput}, chunk...)); err != nil {
+		// While output streams, frames go out at most every outputInterval,
+		// each with everything queued since the last one, in frames of at
+		// most maxOutputFrame bytes (DATA-TERM-003). Output after a quiet
+		// spell, such as the echo of a key, goes out at once.
+		if wait := outputInterval - time.Since(lastWrite); wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
 				ws.CloseNow()
 				return
 			}
+		}
+		data, closed, overflow := sub.take()
+		if overflow {
+			ws.Close(websocket.StatusPolicyViolation, "client too slow")
+			return
+		}
+		if len(data) > 0 {
+			lastWrite = time.Now()
+		}
+		for len(data) > 0 {
+			n := min(len(data), maxOutputFrame)
+			if err := ws.Write(ctx, websocket.MessageBinary, append([]byte{proto.FrameOutput}, data[:n]...)); err != nil {
+				ws.CloseNow()
+				return
+			}
+			data = data[n:]
+		}
+		if closed {
+			code := int32(-1)
+			if info := t.exitInfo(); info != nil {
+				code = int32(info.ExitCode)
+			}
+			frame := []byte{proto.FrameExit, 0, 0, 0, 0}
+			binary.LittleEndian.PutUint32(frame[1:], uint32(code))
+			_ = ws.Write(ctx, websocket.MessageBinary, frame)
+			ws.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+		select {
+		case <-sub.wake:
 		case <-ctx.Done():
 			ws.CloseNow()
 			return
@@ -219,19 +239,64 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *t
 }
 
 // subscriber receives a block's output after its snapshot.
+// subscriber is one data connection's queue of output not yet sent. It
+// queues bytes, not reads: some kernels hand output over in reads of a few
+// dozen bytes, and the limit is on the bytes (DATA-TERM-003).
 type subscriber struct {
-	ch       chan []byte
-	pending  atomic.Int64
-	overflow atomic.Bool
-	once     sync.Once
+	mu       sync.Mutex
+	buf      []byte
+	closed   bool
+	overflow bool
+	wake     chan struct{} // capacity 1: the writer has something to do
 }
 
-func (sub *subscriber) close() { sub.once.Do(func() { close(sub.ch) }) }
+func newSubscriber() *subscriber { return &subscriber{wake: make(chan struct{}, 1)} }
+
+func (sub *subscriber) signal() {
+	select {
+	case sub.wake <- struct{}{}:
+	default:
+	}
+}
+
+// push queues p. It reports false, and marks the connection to be closed
+// for being too slow, when the queue would pass maxPendingOutput.
+func (sub *subscriber) push(p []byte) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.closed {
+		return true
+	}
+	if len(sub.buf)+len(p) > maxPendingOutput {
+		sub.overflow, sub.closed, sub.buf = true, true, nil
+		sub.signal()
+		return false
+	}
+	sub.buf = append(sub.buf, p...)
+	sub.signal()
+	return true
+}
+
+// close ends the queue after what it holds (the program's last output).
+func (sub *subscriber) close() {
+	sub.mu.Lock()
+	sub.closed = true
+	sub.mu.Unlock()
+	sub.signal()
+}
+
+// take returns what is queued and empties the queue.
+func (sub *subscriber) take() (data []byte, closed, overflow bool) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	data, sub.buf = sub.buf, nil
+	return data, sub.closed, sub.overflow
+}
 
 // subscribe takes a snapshot and registers for the output that follows it,
 // atomically with the read loop, so no byte is lost or repeated.
 func (t *termBlock) subscribe() ([]byte, int, int, *subscriber) {
-	sub := &subscriber{ch: make(chan []byte, subscriberBacklog)}
+	sub := newSubscriber()
 	t.outMu.Lock()
 	defer t.outMu.Unlock()
 	snap := t.vt.Snapshot()
@@ -260,21 +325,9 @@ func (t *termBlock) fanout(p []byte) {
 	if len(t.subs) == 0 {
 		return
 	}
-	chunk := append([]byte(nil), p...)
 	for sub := range t.subs {
-		if sub.pending.Load()+int64(len(chunk)) > maxPendingOutput {
-			sub.overflow.Store(true)
+		if !sub.push(p) {
 			delete(t.subs, sub)
-			sub.close()
-			continue
-		}
-		select {
-		case sub.ch <- chunk:
-			sub.pending.Add(int64(len(chunk)))
-		default:
-			sub.overflow.Store(true)
-			delete(t.subs, sub)
-			sub.close()
 		}
 	}
 }

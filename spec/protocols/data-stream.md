@@ -102,7 +102,11 @@ repeated in OUTPUT, and none is lost between them.
 ### DATA-TERM-003: Back-pressure
 Verification: unit
 Source: nemo-choice. A data connection whose unsent OUTPUT exceeds 8 MiB is closed with 1008; the client
-reattaches and gets a fresh snapshot. A slow data client never slows the program or other clients.
+reattaches and gets a fresh snapshot. A slow data client never slows the program or other clients. The
+limit counts bytes, however many reads they came in (some kernels hand output over a few dozen bytes at a
+time), and the output queued for a connection is sent together, in OUTPUT frames of at most 256 KiB. While output
+streams, a connection gets at most one batch every 2 ms; output after a quiet spell (2 ms or more since the
+last batch), such as the echo of a key, is sent at once.
 
 ## Open questions
 - Q1 (settled, except the u32's purpose): ACCEPT is 32 bytes, not 29 as first recorded. Comparing ten
