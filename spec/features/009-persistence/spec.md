@@ -8,7 +8,8 @@ A server keeps its sessions across restarts. Programs do not survive a restart; 
 
 ### PERSIST-SAVE-001
 Verification: unit
-The server saves its sessions shortly after every tree change and once more when it
+The server saves its sessions shortly after every change to the saved tree (not after client, owner or
+block events) and once more when it
 stops, before it ends any program. A snapshot holds, per session: ID, label, active window, creation time;
 per window: ID, label, layer ID, focused and zoomed blocks, layout (split IDs, directions, ratios); per
 block: ID, label, creator, flavor, terminal size and the directory of its foreground process.
@@ -46,6 +47,18 @@ Verification: unit
 A server that finds a snapshot with a newer format version refuses to use it and
 never overwrites it; it starts empty and does not save.
 
+### PERSIST-FORMAT-003
+Verification: unit
+A snapshot that cannot be read is moved aside (`snapshot.json.corrupt-<UTC time>`) and logged, so that
+later saves never destroy it; the server then starts empty and saves as usual. If it cannot be moved, the
+server does not save.
+
+### PERSIST-RESTORE-003
+Verification: unit
+Restore skips sessions, windows and blocks whose ID is empty or already restored, so a damaged file never
+creates two objects with one ID. Saved terminal sizes go through the same bounds as any resize
+(TERM-RESIZE-002).
+
 ### PERSIST-OFF-001
 Verification: unit
 `server run --restore=false` restores nothing and saves nothing; the saved sessions
@@ -54,7 +67,8 @@ stay for the next normal start.
 ### PERSIST-DISCARD-001
 Verification: unit
 `server stop --discard [--state-dir DIR]` deletes the saved sessions once the
-server has stopped, or at once when no server runs. If the stop is refused, nothing is deleted.
+server has stopped, or at once when no server runs. If the stop is refused, or the server still answers
+after the stop, nothing is deleted and the command fails.
 
 
 ## Not saved

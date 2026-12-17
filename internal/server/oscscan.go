@@ -25,6 +25,8 @@ const (
 	scEsc
 	scOSC
 	scOSCEsc
+	scStr // DCS, SOS, PM or APC: ignored until ST, as the emulator does
+	scStrEsc
 )
 
 // maxScanBody bounds a watched OSC body. Longer OSC 7501 sequences are
@@ -56,6 +58,8 @@ func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
 			case 'c':
 				sc.state = scGround
 				emit(scanEvent{kind: evRIS})
+			case 'P', 'X', '^', '_':
+				sc.state = scStr
 			case 0x1b:
 				// stay
 			default:
@@ -75,6 +79,22 @@ func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
 				} else {
 					sc.tooLong = true
 				}
+			}
+		case scStr:
+			switch c {
+			case 0x1b:
+				sc.state = scStrEsc
+			case 0x18, 0x1a:
+				sc.state = scGround
+			}
+		case scStrEsc:
+			switch c {
+			case '\\':
+				sc.state = scGround
+			case 0x1b:
+				// stay: tmux passthrough doubles ESC
+			default:
+				sc.state = scStr
 			}
 		case scOSCEsc:
 			if c == '\\' {

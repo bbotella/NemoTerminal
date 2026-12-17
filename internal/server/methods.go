@@ -78,7 +78,13 @@ func decode(payload json.RawMessage, v any) *proto.Error {
 // emit sends a session event to every connection attached to the session.
 // Called with s.mu held.
 func (s *Server) emit(sess *Session, typ string, payload any) {
-	s.requestSave()
+	switch typ {
+	case "block_event", "client_connected", "client_disconnected", "block_owner_changed":
+		// Not part of the saved tree; resume records request their own
+		// saves (resume.go).
+	default:
+		s.requestSave()
+	}
 	ev := o("type", "session_event", "payload", o("session_id", sess.ID, "event", o("type", typ, "payload", payload)))
 	for c := range sess.clients {
 		c.sendEvent(ev)

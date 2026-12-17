@@ -123,13 +123,20 @@ func newServerStopCmd(g *globals) *cobra.Command {
 			case <-ctx.Done():
 			}
 			conn.Close()
+			gone := false
 			for i := 0; i < 100; i++ {
-				if c2, err := clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version)); err == nil {
-					c2.Close()
-					time.Sleep(50 * time.Millisecond)
-					continue
+				c2, err := clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version))
+				if err != nil {
+					gone = true
+					break
 				}
-				break
+				c2.Close()
+				time.Sleep(50 * time.Millisecond)
+			}
+			if !gone {
+				// Saved sessions are deleted only once the server has
+				// stopped (PERSIST-DISCARD-001).
+				return exitErr(1, errors.New("the server is still running; saved sessions were kept"))
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "nemo server stopped.")
 			return discardSaved()

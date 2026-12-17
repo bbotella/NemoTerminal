@@ -32,13 +32,35 @@ func (s *Server) restoreSessions() {
 		s.log.Error("saved sessions not restored", "err", err)
 		if errors.Is(err, persist.ErrNewerFormat) {
 			s.snapDir = ""
+			return
 		}
-		return
+		if moved, qerr := persist.Quarantine(s.snapDir); qerr == nil {
+			s.log.Error("unreadable saved sessions moved aside", "path", moved)
+		} else {
+			// Never overwrite what could not be read.
+			s.log.Error("saved sessions left in place; not saving", "err", qerr)
+			s.snapDir = ""
+			return
+		}
+		snap = nil
 	}
 	s.mu.Lock()
 	s.generation = 1
 	if snap != nil {
 		s.generation = snap.Generation + 1
+		// IDs are unique; a damaged file must not create two objects with
+		// one ID (PERSIST-RESTORE-003).
+		seen := map[string]bool{}
+		dup := func(kind, id string) bool {
+			if id == "" || seen[id] {
+				s.log.Error("saved sessions: skipping a duplicate or empty ID", "kind", kind, "id", id)
+				return true
+			}
+			seen[id] = true
+			return false
+		}
+		s.restoreDup = dup
+		defer func() { s.restoreDup = nil }()
 		for _, ps := range snap.Sessions {
 			if sess := s.restoreSession(ps); sess != nil {
 				s.sessions = append(s.sessions, sess)
@@ -64,9 +86,15 @@ func (s *Server) restoreSessions() {
 
 // restoreSession rebuilds one session. Called with s.mu held.
 func (s *Server) restoreSession(ps persist.Session) *Session {
+	if s.restoreDup("session", ps.ID) {
+		return nil
+	}
 	sess := &Session{ID: ps.ID, Label: ps.Label, Active: ps.Active, clients: map[*conn]bool{},
 		created: ps.Created, Revision: s.generation * generationStep}
 	for _, pw := range ps.Windows {
+		if s.restoreDup("window", pw.ID) {
+			continue
+		}
 		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed, sess: sess}
 		w.Root = s.restoreNode(pw.Root, nil, w, sess)
 		if w.Root == nil {
@@ -89,6 +117,9 @@ func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Se
 	}
 	n := &Node{parent: parent}
 	if pb := pn.Block; pb != nil {
+		if s.restoreDup("block", pb.ID) {
+			return nil
+		}
 		b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: time.Now()}
 		opts := TerminalOptions{}
 		if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {

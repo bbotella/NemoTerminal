@@ -77,6 +77,7 @@ type Server struct {
 	// pendingResumes are restored programs to start once the in-flight
 	// marks are saved (resume.go).
 	pendingResumes []*pendingResume
+	restoreDup     func(kind, id string) bool // during restore only
 	conns          map[*conn]bool
 	stopping       bool
 

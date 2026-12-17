@@ -132,3 +132,69 @@ func TestNewerSnapshotKept(t *testing.T) {
 		t.Fatalf("newer snapshot overwritten: %s", got)
 	}
 }
+
+// covers: PERSIST-SAVE-001
+func TestSaveWhileRunning(t *testing.T) {
+	// Without a stop (as after kill -9), the debounced save alone must have
+	// written the tree.
+	dir := shortDir(t)
+	ts, _ := runServer(t, dir, true)
+	c := dial(t, ts)
+	cr := c.createSession("live", cmdBlock("/bin/sh"))
+	c.call("session.set_label", map[string]any{"session_id": cr.SessionID, "label": "renamed"}, nil)
+	snapDir := persist.Dir(filepath.Join(dir, "state"), "unix://"+filepath.Join(dir, "s.sock"))
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snap, _ := persist.Load(snapDir)
+		if snap != nil && len(snap.Sessions) == 1 && snap.Sessions[0].Label == "renamed" &&
+			snap.Sessions[0].Windows[0].Root.Block.ID == cr.InitialWindows[0].BlockIDs[0] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("snapshot not saved while running: %+v", snap)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// covers: PERSIST-FORMAT-003, PERSIST-RESTORE-003, TERM-RESIZE-002
+func TestRestoreDamagedInput(t *testing.T) {
+	dir := shortDir(t)
+	snapDir := persist.Dir(filepath.Join(dir, "state"), "unix://"+filepath.Join(dir, "s.sock"))
+	os.MkdirAll(snapDir, 0o700)
+	os.WriteFile(filepath.Join(snapDir, "snapshot.json"), []byte(`{"version":1,"sessions":[`), 0o600)
+	ts, stop := runServer(t, dir, true)
+	dial(t, ts)
+	stop()
+	if m, _ := filepath.Glob(filepath.Join(snapDir, "snapshot.json.corrupt-*")); len(m) != 1 {
+		t.Fatalf("corrupt snapshot not kept aside: %v", m)
+	}
+
+	// Duplicate IDs are skipped; a huge saved size is clamped.
+	leaf := func(id string) *persist.Node {
+		return &persist.Node{Block: &persist.Block{ID: id, Label: "b", Creator: TerminalCreator, Flavor: TerminalShellFlavor,
+			Cols: 65535, Rows: 65535}}
+	}
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{
+		{ID: "session:1", Label: "a", Windows: []persist.Window{{ID: "window:1", LayerID: "layer:1",
+			Root: &persist.Node{SplitID: "split:1", Direction: "vertical", Ratio: 0.5, Before: leaf("block:1"), After: leaf("block:1")}}}},
+		{ID: "session:1", Label: "dup", Windows: []persist.Window{{ID: "window:2", LayerID: "layer:2", Root: leaf("block:2")}}},
+	}}
+	if err := persist.Save(snapDir, snap); err != nil {
+		t.Fatal(err)
+	}
+	ts2, _ := runServer(t, dir, true)
+	dial(t, ts2)
+	ts2.srv.mu.Lock()
+	defer ts2.srv.mu.Unlock()
+	if n := len(ts2.srv.sessions); n != 1 {
+		t.Fatalf("sessions = %d, want 1", n)
+	}
+	w := ts2.srv.sessions[0].Windows[0]
+	if w.Root.Block == nil || w.Root.Block.ID != "block:1" {
+		t.Fatalf("root = %+v, want the single block:1 (duplicate dropped)", w.Root)
+	}
+	if cols, rows := w.Root.Block.term.vt.Size(); cols > maxGridCols || rows > maxGridRows {
+		t.Errorf("restored grid = %dx%d", cols, rows)
+	}
+}

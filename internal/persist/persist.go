@@ -161,6 +161,16 @@ func Load(dir string) (*Snapshot, error) {
 	return &s, nil
 }
 
+// Quarantine moves an unreadable snapshot aside, so that the next save does
+// not destroy it, and returns its new path (PERSIST-FORMAT-003).
+func Quarantine(dir string) (string, error) {
+	dst := file(dir) + ".corrupt-" + time.Now().UTC().Format("20060102T150405Z")
+	if err := os.Rename(file(dir), dst); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
 // Discard deletes the saved sessions (PERSIST-DISCARD-001).
 func Discard(dir string) error {
 	err := os.Remove(file(dir))
