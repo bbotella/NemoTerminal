@@ -1,0 +1,7 @@
+{
+  "window_id": "<window:1>",
+  "block_ids": [
+    "<block:1>"
+  ],
+  "revision": 2
+}

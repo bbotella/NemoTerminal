@@ -1,0 +1,585 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"encoding/json"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+)
+
+// findBlock locates a block in a session. Called with s.mu held.
+func findBlock(sess *Session, id string) (*Block, *Window) {
+	for _, w := range sess.Windows {
+		if n := w.Root.find(id); n != nil {
+			return n.Block, w
+		}
+	}
+	return nil, nil
+}
+
+func findWindow(sess *Session, id string) *Window {
+	for _, w := range sess.Windows {
+		if w.ID == id {
+			return w
+		}
+	}
+	return nil
+}
+
+func (sess *Session) activeWindow() *Window {
+	if w := findWindow(sess, sess.Active); w != nil {
+		return w
+	}
+	if len(sess.Windows) > 0 {
+		return sess.Windows[0]
+	}
+	return nil
+}
+
+func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID   string     `json:"session_id"`
+		WindowLabel string     `json:"window_label"`
+		Layout      *layoutReq `json:"layout"`
+		Focus       *bool      `json:"focus"` // defaults to true
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	root, blocks, _, perr := s.buildLayout(sess, req.Layout)
+	if perr != nil {
+		return nil, perr
+	}
+	w := newWindow(sess, req.WindowLabel, root)
+	for _, b := range blocks {
+		b.win = w
+	}
+	w.Focused = blocks[0].ID
+	sess.Windows = append(sess.Windows, w)
+	s.announceBlocks(sess, c, blocks)
+	s.emit(sess, "window_created", o("window_id", w.ID, "label", w.Label))
+	if req.Focus == nil || *req.Focus || sess.Active == "" {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	}
+	rev := s.bump(sess)
+	return o("window_id", w.ID, "block_ids", blockIDs(blocks), "revision", rev), nil
+}
+
+func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string     `json:"session_id"`
+		AnchorID  *string    `json:"anchor_id"`
+		WindowID  *string    `json:"window_id"`
+		Direction string     `json:"direction"`
+		Side      string     `json:"side"`
+		Ratio     *float64   `json:"ratio"`
+		Layout    *layoutReq `json:"layout"`
+		Focus     bool       `json:"focus"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	if req.Direction != "horizontal" && req.Direction != "vertical" {
+		return nil, proto.Errorf("bad_request", "direction must be horizontal or vertical")
+	}
+	if req.Side != "before" && req.Side != "after" {
+		return nil, proto.Errorf("bad_request", "side must be before or after")
+	}
+	ratio := 0.5
+	if req.Ratio != nil {
+		ratio = *req.Ratio
+	}
+	if ratio <= 0 || ratio >= 1 {
+		return nil, proto.Errorf("bad_request", "ratio must be greater than 0 and less than 1")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	// Find the anchor node (TREE-M-SPLIT-001).
+	var w *Window
+	var anchor *Node
+	anchorID := ""
+	if req.AnchorID != nil && *req.AnchorID != "" {
+		anchorID = *req.AnchorID
+		for _, win := range sess.Windows {
+			if n := win.Root.find(anchorID); n != nil {
+				w, anchor = win, n
+				break
+			}
+			if n := win.Root.findSplit(anchorID); n != nil {
+				w, anchor = win, n
+				break
+			}
+		}
+	} else {
+		if req.WindowID != nil && *req.WindowID != "" {
+			w = findWindow(sess, *req.WindowID)
+		} else {
+			w = sess.activeWindow()
+		}
+		if w != nil {
+			anchor = w.Root.find(w.Focused)
+			anchorID = w.Focused
+		}
+	}
+	if anchor == nil {
+		return nil, proto.Errorf("not_found", "anchor %q not found", anchorID)
+	}
+	sub, blocks, splits, perr := s.buildLayout(sess, req.Layout)
+	if perr != nil {
+		return nil, perr
+	}
+	for _, b := range blocks {
+		b.win = w
+	}
+	// Replace anchor with a split holding (anchor, sub) in the requested order.
+	moved := &Node{Block: anchor.Block, SplitID: anchor.SplitID, Direction: anchor.Direction,
+		Ratio: anchor.Ratio, Before: anchor.Before, After: anchor.After}
+	if moved.Before != nil {
+		moved.Before.parent, moved.After.parent = moved, moved
+	}
+	splitID := proto.NewID("split")
+	anchor.Block = nil
+	anchor.SplitID, anchor.Direction, anchor.Ratio = splitID, req.Direction, ratio
+	if req.Side == "after" {
+		anchor.Before, anchor.After = moved, sub
+	} else {
+		anchor.Before, anchor.After = sub, moved
+	}
+	moved.parent, sub.parent = anchor, anchor
+	s.announceBlocks(sess, c, blocks)
+	if req.Focus {
+		w.Focused = blocks[0].ID
+		if sess.Active != w.ID {
+			sess.Active = w.ID
+			s.emit(sess, "active_window_changed", o("window_id", w.ID))
+		}
+	}
+	w.Zoomed = ""
+	rev := s.bump(sess)
+	return o("anchor_id", anchorID, "block_ids", blockIDs(blocks), "split_ids", append([]string{splitID}, splits...), "revision", rev), nil
+}
+
+type blockReq struct {
+	SessionID string `json:"session_id"`
+	BlockID   string `json:"block_id"`
+	WindowID  string `json:"window_id"`
+}
+
+// lookupBlock resolves a block request. Called with s.mu held.
+func (s *Server) lookupBlock(req blockReq) (*Session, *Block, *Window, *proto.Error) {
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, nil, nil, perr
+	}
+	id := req.BlockID
+	if id == "" && req.WindowID != "" {
+		if w := findWindow(sess, req.WindowID); w != nil {
+			id = w.Focused
+		}
+	}
+	b, w := findBlock(sess, id)
+	if b == nil {
+		return nil, nil, nil, proto.Errorf("not_found", "block %s not found", id)
+	}
+	return sess, b, w, nil
+}
+
+func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	out := []BlockInfo{}
+	for _, w := range sess.Windows {
+		for _, b := range w.blocks() {
+			out = append(out, s.placedBlockJSON(b))
+		}
+	}
+	return o("blocks", out), nil
+}
+
+func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req blockReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, b, _, perr := s.lookupBlock(req)
+	if perr != nil {
+		return nil, perr
+	}
+	return o("block", s.placedBlockJSON(b), "api", terminalAPI()), nil
+}
+
+func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string `json:"session_id"`
+		WindowID  string `json:"window_id"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := findWindow(sess, req.WindowID)
+	if w == nil {
+		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
+	}
+	if sess.Active != w.ID {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	}
+	return o("revision", s.bump(sess)), nil
+}
+
+func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req blockReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, b, w, perr := s.lookupBlock(req)
+	if perr != nil {
+		return nil, perr
+	}
+	w.Focused = b.ID
+	if sess.Active != w.ID {
+		sess.Active = w.ID
+		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	}
+	return o("block_id", b.ID, "revision", s.bump(sess)), nil
+}
+
+func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		blockReq
+		Zoomed *bool `json:"zoomed"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, b, w, perr := s.lookupBlock(req.blockReq)
+	if perr != nil {
+		return nil, perr
+	}
+	zoom := w.Zoomed != b.ID
+	if req.Zoomed != nil {
+		zoom = *req.Zoomed
+	}
+	// Activating the window is its own view change, as observed.
+	sess.Active = w.ID
+	s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	s.bump(sess)
+	if zoom {
+		w.Zoomed, w.Focused = b.ID, b.ID
+	} else {
+		w.Zoomed = ""
+	}
+	return o("block_id", b.ID, "zoomed", zoom, "revision", s.bump(sess)), nil
+}
+
+func (s *Server) mSetSessionLabel(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string `json:"session_id"`
+		Label     string `json:"label"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	sess.Label = req.Label
+	return o("revision", s.bump(sess)), nil
+}
+
+func (s *Server) mSetWindowLabel(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string `json:"session_id"`
+		WindowID  string `json:"window_id"`
+		Label     string `json:"label"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	w := findWindow(sess, req.WindowID)
+	if w == nil {
+		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
+	}
+	w.Label = req.Label
+	if w.Label == "" {
+		w.Label = defaultWindowLabel(w.ID)
+	}
+	return o("revision", s.bump(sess)), nil
+}
+
+func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		blockReq
+		Label string `json:"label"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, b, _, perr := s.lookupBlock(req.blockReq)
+	if perr != nil {
+		return nil, perr
+	}
+	b.Label = req.Label
+	if b.Label == "" {
+		b.Label = "shell"
+	}
+	return o("revision", s.bump(sess)), nil
+}
+
+// removeBlock takes a block out of its window's layout. The sibling takes the
+// parent split's place. It returns true when the window became empty.
+// Called with s.mu held.
+func removeBlock(w *Window, b *Block) bool {
+	n := w.Root.find(b.ID)
+	if n == nil {
+		return false
+	}
+	p := n.parent
+	if p == nil {
+		w.Root = nil
+		return true
+	}
+	sib := p.Before
+	if sib == n {
+		sib = p.After
+	}
+	// Copy the sibling into the parent's place.
+	*p = Node{Block: sib.Block, SplitID: sib.SplitID, Direction: sib.Direction, Ratio: sib.Ratio,
+		Before: sib.Before, After: sib.After, parent: p.parent}
+	if p.Before != nil {
+		p.Before.parent, p.After.parent = p, p
+	}
+	if w.Focused == b.ID {
+		w.Focused = p.leaves(nil)[0].ID
+	}
+	if w.Zoomed == b.ID {
+		w.Zoomed = ""
+	}
+	return false
+}
+
+// closeBlock removes a block, ends its program and emits the events of
+// TREE-M-CLOSE-001. Called with s.mu held.
+func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
+	empty := removeBlock(w, b)
+	if empty {
+		s.removeWindow(sess, w)
+	}
+	rev := s.bump(sess)
+	s.emit(sess, "block_closed", o("block_id", b.ID))
+	b.term.kill()
+	return rev
+}
+
+// removeWindow drops a window and picks a new active one. Called with s.mu
+// held.
+func (s *Server) removeWindow(sess *Session, w *Window) {
+	idx := -1
+	for i, x := range sess.Windows {
+		if x == w {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	sess.Windows = append(sess.Windows[:idx], sess.Windows[idx+1:]...)
+	if sess.Active == w.ID {
+		sess.Active = ""
+		if len(sess.Windows) > 0 {
+			ni := idx
+			if ni >= len(sess.Windows) {
+				ni = len(sess.Windows) - 1
+			}
+			sess.Active = sess.Windows[ni].ID
+			s.emit(sess, "active_window_changed", o("window_id", sess.Active))
+		}
+	}
+	s.emit(sess, "window_closed", o("window_id", w.ID))
+}
+
+func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req blockReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	sess, b, w, perr := s.lookupBlock(req)
+	if perr != nil {
+		s.mu.Unlock()
+		return nil, perr
+	}
+	rev := s.closeBlock(sess, w, b)
+	destroyed := s.destroyIfEmpty(sess)
+	s.mu.Unlock()
+	if destroyed {
+		s.maybeExitEmpty()
+	}
+	return o("block_id", b.ID, "revision", rev), nil
+}
+
+func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		SessionID string `json:"session_id"`
+		WindowID  string `json:"window_id"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		s.mu.Unlock()
+		return nil, perr
+	}
+	w := findWindow(sess, req.WindowID)
+	if w == nil {
+		s.mu.Unlock()
+		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
+	}
+	blocks := w.blocks()
+	s.removeWindow(sess, w)
+	rev := s.bump(sess)
+	for _, b := range blocks {
+		s.emit(sess, "block_closed", o("block_id", b.ID))
+		b.term.kill()
+	}
+	destroyed := s.destroyIfEmpty(sess)
+	s.mu.Unlock()
+	if destroyed {
+		s.maybeExitEmpty()
+	}
+	return o("window_id", w.ID, "revision", rev), nil
+}
+
+// destroyIfEmpty destroys a session with no windows left. Called with s.mu
+// held; returns true if it did.
+func (s *Server) destroyIfEmpty(sess *Session) bool {
+	if len(sess.Windows) > 0 {
+		return false
+	}
+	s.destroy(sess, nil)
+	return true
+}
+
+// destroy removes a session (TREE-M-CLOSE-001). Called with s.mu held.
+func (s *Server) destroy(sess *Session, by *conn) {
+	if by != nil && sess.clients[by] {
+		delete(sess.clients, by)
+		s.emit(sess, "client_disconnected", o("client_id", by.id, "principal", by.principal))
+		defer func() {
+			by.sendEvent(o("type", "session_destroyed", "payload", o("session_id", sess.ID)))
+		}()
+	}
+	var blocks []*Block
+	for _, w := range sess.Windows {
+		blocks = append(blocks, w.blocks()...)
+	}
+	if len(blocks) > 0 {
+		sess.Windows = nil
+		sess.Active = ""
+		s.bump(sess)
+	}
+	for i := len(blocks) - 1; i >= 0; i-- {
+		s.emit(sess, "block_closed", o("block_id", blocks[i].ID))
+		blocks[i].term.kill()
+	}
+	for c := range sess.clients {
+		c.sendEvent(o("type", "session_destroyed", "payload", o("session_id", sess.ID)))
+	}
+	sess.clients = map[*conn]bool{}
+	for i, x := range s.sessions {
+		if x == sess {
+			s.sessions = append(s.sessions[:i], s.sessions[i+1:]...)
+			break
+		}
+	}
+}
+
+func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		s.mu.Unlock()
+		return nil, perr
+	}
+	s.destroy(sess, c)
+	s.mu.Unlock()
+	s.maybeExitEmpty()
+	return o(), nil
+}
+
+// onChildExit handles a program's exit (TERM-EXIT-001).
+func (s *Server) onChildExit(b *Block, info *ExitInfo) {
+	s.mu.Lock()
+	var sess *Session
+	var w *Window
+	for _, x := range s.sessions {
+		if _, win := findBlock(x, b.ID); win != nil {
+			sess, w = x, win
+			break
+		}
+	}
+	if sess == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.emitBlock(sess, b, "child_exited", info)
+	destroyed := false
+	if b.term.closeOnExit {
+		s.closeBlock(sess, w, b)
+		destroyed = s.destroyIfEmpty(sess)
+	}
+	s.mu.Unlock()
+	if destroyed {
+		s.maybeExitEmpty()
+	}
+}

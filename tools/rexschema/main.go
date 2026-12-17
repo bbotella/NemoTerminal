@@ -61,7 +61,11 @@ func main() {
 	}
 	must(json.Unmarshal(raw, &list))
 
-	must(os.RemoveAll(*specDir))
+	// Only the generated parts are replaced; hand-written files in specDir
+	// (embed.go, scope annotations) are kept.
+	for _, sub := range []string{"methods", "blocks", "index.json"} {
+		must(os.RemoveAll(filepath.Join(*specDir, sub)))
+	}
 	index := map[string]any{"http": list.HTTP}
 	var names []string
 	for _, m := range list.Methods {

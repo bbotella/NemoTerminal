@@ -1,0 +1,104 @@
+# 006: session tree
+
+Status: draft. Source: rex-observed (Rex 1.0.1) unless stated.
+
+## Model
+- A **server** holds an ordered list of **sessions**.
+- A **session** holds an ordered list of **windows**, an `active_window_id`, a `label` and a `revision`.
+- A **window** holds `label`, `focused_block_id`, optional `zoomed_block_id`/`tiled_zoomed_block_id`, and
+  `layers`. Phase 0 supports exactly one layer, of kind `tiled`, with bounds `[0,0,1,1]`.
+- A **layout** node is either a leaf `{"rect":[x,y,w,h],"block_id":B}` or a split
+  `{"rect":R,"split":{"split_id":S,"direction":"horizontal|vertical","ratio":F,"before":NODE,"after":NODE}}`.
+  `horizontal` means side by side and `vertical` means one above the other. The before child gets `ratio`
+  of the space.
+- A **block** has `block_id`, `label`, `creator_name` (`com.superlogical.terminal`), `flavor`
+  (`com.superlogical.terminal.shell`) and `host_id`.
+
+### TREE-ID-001: IDs
+Verification: unit
+IDs MUST be `<kind>:<UUIDv7>` in lowercase hex with dashes, for the kinds `session`, `window`, `layer`,
+`block`, `split` and `client`. IDs never change.
+
+### TREE-LABEL-001: Default labels
+Verification: diff
+A new window's default label is `Window ` followed by the last 8 hex characters of its UUID. A new terminal
+block's default label is `shell`. A block created with an explicit `label` uses it.
+
+### TREE-REV-001: Revision
+Verification: diff
+Every change to a session's view (windows, layout, focus, labels, zoom) MUST increase its `revision` by 1
+and emit `session_view_changed {"revision":N}`. Responses that change the view return the new
+`revision`.
+
+### TREE-RECT-001: Rect arithmetic
+Verification: unit
+Child rects MUST be computed in float64 exactly as `before = parent with size*ratio` and
+`after = parent offset by size*ratio with size*(1-ratio)`, so that the encoded values match Rex
+byte for byte (for example `0.30000000000000004`).
+
+## Methods (phase 0)
+For each method, the request and response fields are those in `spec/api/methods/<name>.json`; the events
+listed are emitted in this order to attached connections.
+
+### TREE-M-CREATE-001: session.create
+Verification: diff
+Creates a session with `label` and `initial_windows` (each with a `layout` of one block). Response:
+`{"session_id","initial_windows":[{"window_id","block_ids","revision"}]}`. The first window becomes active.
+
+### TREE-M-LIST-001: session.list
+Verification: diff
+Returns `{"sessions":[{"session_id","label"}]}` in creation order.
+
+### TREE-M-ATTACH-001: session.attach
+Verification: diff
+Makes the connection a client of the session. It emits `client_connected {"client_id","principal",
+"connected_at"}`, where `connected_at` is RFC 3339 with the local offset and microseconds, and returns
+`{"client_id","view":VIEW}`. When the connection closes, `client_disconnected` is emitted.
+
+### TREE-M-VIEW-001: session.view
+Verification: diff
+Returns the VIEW object: `revision, session_id, label, active_window_id, windows[]`, as described in the
+model.
+
+### TREE-M-NEWWIN-001: session.new_window
+Verification: diff
+Creates a window after the last one. Events: `block_created`, `block_owner_changed {"reason":"create"}`,
+`block_event process_changed`, `window_created {"window_id","label"}`, then (when `focus` is true)
+`active_window_changed`, then `session_view_changed`. Response: `{"window_id","block_ids","revision"}`.
+
+### TREE-M-SPLIT-001: session.new_split
+Verification: diff
+Splits `anchor_id` (a block or a split) with `direction`, `side` and `ratio` (default 0.5). The new
+blocks go on `side`, and the anchor keeps the other part, so `ratio` always applies to the before part.
+Response: `{"anchor_id","block_ids","split_ids","revision"}`.
+
+### TREE-M-RESOLVE-001: target.resolve
+Verification: diff
+Given `kinds`, `queries` and an optional `scope` (`{"session":Q}`), each query resolves in this order:
+full ID, label (case-insensitive), 1-based position (windows only), then an ID suffix of at least 4 hex
+characters. Each result is `{"query","status":"resolved","target":{…}}`; failures use
+`"status":"not_found"` or `"ambiguous"`. A block target carries `session_id, window_id, block_id, label`
+and `where` (`window N`); a window target carries `ordinal`. An empty query resolves the default
+(focused) target in scope.
+
+### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
+Verification: diff
+`list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`. `describe_block` returns
+`{"block":…, "api":{events,methods}}`. nemo's `api` uses its own descriptions (constitution §4).
+
+### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
+Verification: diff
+`focus_window` sets the active window: events `active_window_changed`, `session_view_changed`; response
+`{"revision"}`. `zoom_block` toggles zoom on a block and activates its window: response
+`{"block_id","zoomed","revision"}`.
+
+### TREE-M-LABEL-001: set_label, set_window_label, set_block_label
+Verification: diff
+Each renames its object; the change bumps the revision.
+
+### TREE-M-CLOSE-001: block.close, session.close_window, session.destroy
+Verification: diff
+Closing a block removes it from the layout (its sibling takes the parent's place), ends its process,
+emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
+block of a window closes the window. `session.destroy` closes every block (in reverse creation order),
+emits `session_destroyed` as a server-level event, and returns `{}`.

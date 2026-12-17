@@ -1,0 +1,241 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package server is the nemo server: it owns the session tree, the terminal
+// blocks and the control protocol (spec/features/005-server-core).
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+	"github.com/google/uuid"
+)
+
+// Config configures a Server.
+type Config struct {
+	// Listen is the endpoint, "unix://PATH" or a bare path (SRV-LISTEN-002).
+	Listen string
+	// SocketMode is the socket file mode (default 0600).
+	SocketMode os.FileMode
+	// StateDir holds persistent state (host ID, snapshots).
+	StateDir string
+	// ConfigPath is the init.lua path ("" for none).
+	ConfigPath string
+	// ExitEmpty stops the server when it has no sessions and no
+	// connections (SRV-LIFE-002).
+	ExitEmpty bool
+	// Version, Commit and BuiltAt describe the build (SRV-VERSION-001).
+	Version, Commit, BuiltAt string
+	// Logger receives diagnostics (default: discard).
+	Logger *slog.Logger
+}
+
+// Server is a running nemo server.
+type Server struct {
+	cfg        Config
+	log        *slog.Logger
+	endpoint   clientcore.Endpoint
+	instanceID string
+	hostID     string
+	startedAt  time.Time
+	configHash string
+	account    string
+
+	mu       sync.Mutex
+	sessions []*Session
+	conns    map[*conn]bool
+	stopping bool
+
+	ln       net.Listener
+	httpSrv  *http.Server
+	stopOnce sync.Once
+	stopped  chan struct{}
+}
+
+// New prepares a server; Serve starts it.
+func New(cfg Config) (*Server, error) {
+	if cfg.SocketMode == 0 {
+		cfg.SocketMode = 0o600
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(discard{}, nil))
+	}
+	ep, err := clientcore.ParseEndpoint(cfg.Listen)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		cfg:        cfg,
+		log:        cfg.Logger,
+		endpoint:   ep,
+		instanceID: uuid.NewString(),
+		startedAt:  time.Now().UTC(),
+		conns:      map[*conn]bool{},
+		stopped:    make(chan struct{}),
+	}
+	if u, err := user.Current(); err == nil {
+		s.account = u.Username
+	}
+	if s.hostID, err = loadHostID(cfg.StateDir); err != nil {
+		return nil, err
+	}
+	var conf []byte
+	if cfg.ConfigPath != "" {
+		conf, _ = os.ReadFile(cfg.ConfigPath)
+	}
+	sum := sha256.Sum256(conf)
+	s.configHash = hex.EncodeToString(sum[:])
+	return s, nil
+}
+
+// loadHostID returns the machine's stable host ID, creating it on first use
+// (SRV-STATUS-001).
+func loadHostID(stateDir string) (string, error) {
+	if stateDir == "" {
+		return uuid.NewString(), nil
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return "", err
+	}
+	p := filepath.Join(stateDir, "host_id")
+	if b, err := os.ReadFile(p); err == nil {
+		if id := strings.TrimSpace(string(b)); uuid.Validate(id) == nil {
+			return id, nil
+		}
+	}
+	id := uuid.NewString()
+	return id, os.WriteFile(p, []byte(id+"\n"), 0o600)
+}
+
+// ErrAlreadyRunning means another server answers on the socket.
+var ErrAlreadyRunning = errors.New("server already running")
+
+// Listen binds the socket (SRV-LISTEN-002). It is separate from Serve so the
+// caller can report readiness.
+func (s *Server) Listen() error {
+	path := s.endpoint.Address
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		c.Close()
+		return fmt.Errorf("%w at %s", ErrAlreadyRunning, s.endpoint)
+	}
+	_ = os.Remove(path) // stale socket
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(path, s.cfg.SocketMode); err != nil {
+		ln.Close()
+		return err
+	}
+	s.ln = ln
+	return nil
+}
+
+// Endpoint is the server's own endpoint.
+func (s *Server) Endpoint() clientcore.Endpoint { return s.endpoint }
+
+// Serve answers connections until Stop is called or ctx ends.
+func (s *Server) Serve(ctx context.Context) error {
+	if s.ln == nil {
+		if err := s.Listen(); err != nil {
+			return err
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc(proto.ControlPath, s.handleControl)
+	mux.HandleFunc(proto.HelpPath, s.handleHelp)
+	s.httpSrv = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, peerKey{}, c)
+		},
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			s.Stop()
+		case <-s.stopped:
+		}
+	}()
+	s.log.Info("nemo server ready", "endpoint", s.endpoint.String(), "instance_id", s.instanceID)
+	err := s.httpSrv.Serve(&peerListener{Listener: s.ln, uid: os.Getuid(), log: s.log})
+	if errors.Is(err, http.ErrServerClosed) {
+		<-s.stopped
+		return nil
+	}
+	return err
+}
+
+// Stop ends every block, closes listeners and removes the socket
+// (SRV-LIFE-001).
+func (s *Server) Stop() {
+	s.stopOnce.Do(func() {
+		s.mu.Lock()
+		s.stopping = true
+		var blocks []*Block
+		for _, sess := range s.sessions {
+			for _, w := range sess.Windows {
+				blocks = append(blocks, w.blocks()...)
+			}
+		}
+		conns := make([]*conn, 0, len(s.conns))
+		for c := range s.conns {
+			conns = append(conns, c)
+		}
+		s.mu.Unlock()
+		for _, b := range blocks {
+			b.term.kill()
+		}
+		for _, c := range conns {
+			c.closeNow()
+		}
+		if s.httpSrv != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = s.httpSrv.Shutdown(ctx)
+			cancel()
+		}
+		_ = os.Remove(s.endpoint.Address)
+		close(s.stopped)
+	})
+}
+
+// maybeExitEmpty implements SRV-LIFE-002. Call without s.mu held.
+func (s *Server) maybeExitEmpty() {
+	if !s.cfg.ExitEmpty {
+		return
+	}
+	s.mu.Lock()
+	empty := len(s.sessions) == 0 && len(s.conns) == 0
+	s.mu.Unlock()
+	if empty {
+		go s.Stop()
+	}
+}
+
+func (s *Server) handleHelp(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(helpJSON())
+}
+
+type discard struct{}
+
+func (discard) Write(p []byte) (int, error) { return len(p), nil }

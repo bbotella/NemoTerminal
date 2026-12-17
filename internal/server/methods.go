@@ -1,0 +1,378 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+)
+
+type handler func(s *Server, c *conn, payload json.RawMessage) (any, *proto.Error)
+
+// methods is the dispatch table. Every name here appears in help.all
+// (SRV-API-001).
+var methods map[string]handler
+
+func init() {
+	methods = map[string]handler{
+		"server.status":            (*Server).mStatus,
+		"server.version":           (*Server).mVersion,
+		"server.whoami":            (*Server).mWhoami,
+		"server.stop":              (*Server).mStop,
+		"help.all":                 (*Server).mHelp,
+		"session.create":           (*Server).mSessionCreate,
+		"session.list":             (*Server).mSessionList,
+		"session.attach":           (*Server).mSessionAttach,
+		"session.view":             (*Server).mSessionView,
+		"session.list_clients":     (*Server).mSessionListClients,
+		"session.new_window":       (*Server).mNewWindow,
+		"session.new_split":        (*Server).mNewSplit,
+		"session.list_blocks":      (*Server).mListBlocks,
+		"session.describe_block":   (*Server).mDescribeBlock,
+		"session.focus_window":     (*Server).mFocusWindow,
+		"session.focus_block":      (*Server).mFocusBlock,
+		"session.zoom_block":       (*Server).mZoomBlock,
+		"session.set_label":        (*Server).mSetSessionLabel,
+		"session.set_window_label": (*Server).mSetWindowLabel,
+		"session.set_block_label":  (*Server).mSetBlockLabel,
+		"session.close_window":     (*Server).mCloseWindow,
+		"session.destroy":          (*Server).mDestroy,
+		"block.close":              (*Server).mBlockClose,
+		"block.method":             (*Server).mBlockMethod,
+		"client.key":               (*Server).mClientKey,
+		"target.resolve":           (*Server).mResolve,
+	}
+}
+
+func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
+	h, ok := methods[method]
+	if !ok {
+		if knownMethods[method] {
+			return nil, proto.Errorf("not_supported", "nemo does not implement %q yet", method)
+		}
+		return nil, proto.Errorf("method_not_found", "netapi: no handler for method %q", method)
+	}
+	return h(s, c, payload)
+}
+
+func decode(payload json.RawMessage, v any) *proto.Error {
+	if len(payload) == 0 {
+		return nil
+	}
+	// Unknown fields are ignored (PROTO-REQ-004).
+	if err := json.Unmarshal(payload, v); err != nil {
+		return proto.Errorf("bad_request", "invalid request: %v", err)
+	}
+	return nil
+}
+
+// ---- events -------------------------------------------------------------
+
+// emit sends a session event to every connection attached to the session.
+// Called with s.mu held.
+func (s *Server) emit(sess *Session, typ string, payload any) {
+	ev := o("type", "session_event", "payload", o("session_id", sess.ID, "event", o("type", typ, "payload", payload)))
+	for c := range sess.clients {
+		c.sendEvent(ev)
+	}
+}
+
+func (s *Server) emitBlock(sess *Session, b *Block, name string, payload any) {
+	s.emit(sess, "block_event", o("block_id", b.ID, "creator_name", b.Creator, "name", name, "payload", payload))
+}
+
+// bump increases the revision and announces it (TREE-REV-001).
+func (s *Server) bump(sess *Session) int64 {
+	sess.Revision++
+	s.emit(sess, "session_view_changed", o("revision", sess.Revision))
+	return sess.Revision
+}
+
+// detach removes a closing connection from every session (TREE-M-ATTACH-001).
+func (s *Server) detach(c *conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.conns, c)
+	for _, sess := range s.sessions {
+		if sess.clients[c] {
+			delete(sess.clients, c)
+			s.emit(sess, "client_disconnected", o("client_id", c.id, "principal", c.principal))
+		}
+	}
+}
+
+// ---- server.* -----------------------------------------------------------
+
+func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	s.mu.Lock()
+	n := len(s.sessions)
+	s.mu.Unlock()
+	return o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)}), nil
+}
+
+func (s *Server) mVersion(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	return o("rex_version", s.cfg.Version, "nemo_version", s.cfg.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH, "commit", s.cfg.Commit, "built_at", s.cfg.BuiltAt, "dirty", false, "api_revision", proto.APIRevision), nil
+}
+
+func (s *Server) mWhoami(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	return o("principal", c.principal, "account", s.account), nil
+}
+
+func (s *Server) mStop(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	go func() {
+		time.Sleep(50 * time.Millisecond) // let the reply go out first
+		s.Stop()
+	}()
+	return o(), nil
+}
+
+func (s *Server) mHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	return json.RawMessage(helpJSON()), nil
+}
+
+// ---- sessions -----------------------------------------------------------
+
+// layoutReq is a layout request node: a block or a split.
+type layoutReq struct {
+	Block *struct {
+		Flavor  string          `json:"flavor"`
+		Options TerminalOptions `json:"options"`
+		Label   string          `json:"label"`
+	} `json:"block"`
+	Split *struct {
+		Direction string     `json:"direction"`
+		Ratio     *float64   `json:"ratio"`
+		Before    *layoutReq `json:"before"`
+		After     *layoutReq `json:"after"`
+	} `json:"split"`
+}
+
+// buildLayout creates the blocks of a layout request and starts their
+// programs. Called with s.mu held. On error nothing is left running.
+func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []string, *proto.Error) {
+	var blocks []*Block
+	var splits []string
+	var build func(r *layoutReq) (*Node, *proto.Error)
+	build = func(r *layoutReq) (*Node, *proto.Error) {
+		switch {
+		case r == nil:
+			return nil, proto.Errorf("bad_request", "layout node is empty")
+		case r.Block != nil:
+			flavor := r.Block.Flavor
+			if flavor == "" {
+				flavor = TerminalShellFlavor
+			}
+			if flavor != TerminalShellFlavor {
+				return nil, proto.Errorf("not_supported", "nemo cannot create blocks of flavor %q yet", flavor)
+			}
+			label := r.Block.Label
+			if label == "" {
+				label = "shell" // TREE-LABEL-001
+			}
+			b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: flavor, created: time.Now()}
+			if err := s.startTerminal(b, sess, r.Block.Options); err != nil {
+				return nil, proto.Errorf("bad_request", "%v", err)
+			}
+			blocks = append(blocks, b)
+			return &Node{Block: b}, nil
+		case r.Split != nil:
+			ratio := 0.5
+			if r.Split.Ratio != nil {
+				ratio = *r.Split.Ratio
+			}
+			if ratio <= 0 || ratio >= 1 {
+				return nil, proto.Errorf("bad_request", "ratio must be between 0 and 1")
+			}
+			if r.Split.Direction != "horizontal" && r.Split.Direction != "vertical" {
+				return nil, proto.Errorf("bad_request", "direction must be horizontal or vertical")
+			}
+			before, err := build(r.Split.Before)
+			if err != nil {
+				return nil, err
+			}
+			after, err := build(r.Split.After)
+			if err != nil {
+				return nil, err
+			}
+			id := proto.NewID("split")
+			splits = append(splits, id)
+			n := &Node{SplitID: id, Direction: r.Split.Direction, Ratio: ratio, Before: before, After: after}
+			before.parent, after.parent = n, n
+			return n, nil
+		}
+		return nil, proto.Errorf("bad_request", "layout node needs block or split")
+	}
+	root, err := build(req)
+	if err != nil {
+		for _, b := range blocks {
+			b.term.kill()
+		}
+		return nil, nil, nil, err
+	}
+	return root, blocks, splits, nil
+}
+
+// announceBlocks emits the creation events of new blocks (TREE-M-NEWWIN-001).
+func (s *Server) announceBlocks(sess *Session, c *conn, blocks []*Block) {
+	for _, b := range blocks {
+		s.emit(sess, "block_created", o("block_id", b.ID))
+		if c != nil && sess.clients[c] {
+			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
+		}
+		s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))
+	}
+}
+
+func blockIDs(bs []*Block) []string {
+	ids := make([]string, len(bs))
+	for i, b := range bs {
+		ids[i] = b.ID
+	}
+	return ids
+}
+
+func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req struct {
+		Label          string `json:"label"`
+		InitialWindows []struct {
+			WindowLabel string     `json:"window_label"`
+			Layout      *layoutReq `json:"layout"`
+		} `json:"initial_windows"`
+	}
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if req.Label == "" {
+		req.Label = s.generateLabel()
+	}
+	sess := &Session{ID: proto.NewID("session"), Label: req.Label, clients: map[*conn]bool{}, created: time.Now()}
+	type winOut struct {
+		WindowID string   `json:"window_id"`
+		BlockIDs []string `json:"block_ids"`
+		Revision int64    `json:"revision"`
+	}
+	var outs []winOut
+	for _, iw := range req.InitialWindows {
+		root, blocks, _, err := s.buildLayout(sess, iw.Layout)
+		if err != nil {
+			for _, w := range sess.Windows {
+				for _, b := range w.blocks() {
+					b.term.kill()
+				}
+			}
+			return nil, err
+		}
+		w := newWindow(sess, iw.WindowLabel, root)
+		for _, b := range blocks {
+			b.win = w
+		}
+		w.Focused = blocks[0].ID
+		sess.Windows = append(sess.Windows, w)
+		if sess.Active == "" {
+			sess.Active = w.ID
+		}
+		sess.Revision++
+		outs = append(outs, winOut{WindowID: w.ID, BlockIDs: blockIDs(blocks), Revision: sess.Revision})
+	}
+	s.sessions = append(s.sessions, sess)
+	return o("session_id", sess.ID, "initial_windows", outs), nil
+}
+
+func (s *Server) mSessionList(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type item struct {
+		SessionID string `json:"session_id"`
+		Label     string `json:"label"`
+	}
+	out := []item{}
+	for _, sess := range s.sessions {
+		out = append(out, item{sess.ID, sess.Label})
+	}
+	return o("sessions", out), nil
+}
+
+type sessionReq struct {
+	SessionID string `json:"session_id"`
+}
+
+// session finds a session by ID. Called with s.mu held.
+func (s *Server) session(id string) (*Session, *proto.Error) {
+	for _, sess := range s.sessions {
+		if sess.ID == id {
+			return sess, nil
+		}
+	}
+	return nil, proto.Errorf("session_not_found", "session %s not found", id)
+}
+
+func (s *Server) mSessionAttach(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	if !sess.clients[c] {
+		sess.clients[c] = true
+		s.emit(sess, "client_connected", o("client_id", c.id, "principal", c.principal, "connected_at", c.connected.Format("2006-01-02T15:04:05.999999Z07:00")))
+	}
+	return o("client_id", c.id, "view", s.viewJSON(sess)), nil
+}
+
+func (s *Server) mSessionView(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	return s.viewJSON(sess), nil
+}
+
+func (s *Server) mSessionListClients(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if err := decode(payload, &req); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(req.SessionID)
+	if perr != nil {
+		return nil, perr
+	}
+	clients := []any{}
+	for _, cl := range orderedClients(sess) {
+		clients = append(clients, o("client_id", cl.id, "principal", cl.principal, "info", cl.info, "connected_at", cl.connected.Format("2006-01-02T15:04:05.999999Z07:00"), "connection_state", "connected"))
+	}
+	return o("clients", clients), nil
+}
+
+func orderedClients(sess *Session) []*conn {
+	var out []*conn
+	for c := range sess.clients {
+		out = append(out, c)
+	}
+	// Connection order (client IDs are time-ordered UUIDv7).
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].id < out[j-1].id; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}

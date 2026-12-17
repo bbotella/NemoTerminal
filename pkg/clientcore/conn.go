@@ -1,0 +1,253 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package clientcore is the client side of the control protocol: connecting,
+// calling methods and receiving events. It is shared by the CLI, attach, the
+// Ghostty bridge and (later) the native apps, so it must not import server
+// packages (ARCH-BOUNDARY-001).
+package clientcore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+	"github.com/coder/websocket"
+)
+
+// Endpoint is a parsed server address.
+type Endpoint struct {
+	Network string // "unix"
+	Address string // socket path
+}
+
+func (e Endpoint) String() string {
+	return "unix://" + (&url.URL{Path: e.Address}).EscapedPath()
+}
+
+// ParseEndpoint accepts "unix://PATH" (percent-encoded) or a bare path.
+func ParseEndpoint(s string) (Endpoint, error) {
+	if strings.HasPrefix(s, "unix://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return Endpoint{}, fmt.Errorf("bad endpoint %q: %w", s, err)
+		}
+		return Endpoint{Network: "unix", Address: u.Host + u.Path}, nil
+	}
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, ".") {
+		return Endpoint{Network: "unix", Address: s}, nil
+	}
+	return Endpoint{}, fmt.Errorf("unsupported endpoint %q (only unix sockets are supported)", s)
+}
+
+// Event is one event delivered on the connection.
+type Event struct {
+	Seq     int64
+	Payload json.RawMessage // {"type":...,"payload":...}
+}
+
+// Conn is one control connection.
+type Conn struct {
+	ws      *websocket.Conn
+	Welcome proto.Welcome
+
+	mu      sync.Mutex
+	nextID  int
+	pending map[string]chan proto.Message
+	closed  error
+
+	events chan Event
+	done   chan struct{}
+}
+
+// DefaultClientInfo is how the nemo CLI identifies itself. Kind and name match
+// the reference CLI so that server-side behaviour is the same
+// (PROTO-LIFE-001); the version says which program it really is.
+func DefaultClientInfo(version string) proto.ClientInfo {
+	return proto.ClientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: version}
+}
+
+// Dial connects to a server and completes the hello/welcome handshake.
+func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error) {
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, ep.Network, ep.Address)
+		},
+	}}
+	ws, _, err := websocket.Dial(ctx, "ws://rex"+proto.ControlPath, &websocket.DialOptions{
+		HTTPClient:      hc,
+		Subprotocols:    []string{proto.Subprotocol},
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		return nil, &UnreachableError{Endpoint: ep, Err: err}
+	}
+	ws.SetReadLimit(proto.MaxMessageBytes + 1024)
+	c := &Conn{ws: ws, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
+	if err := c.write(ctx, proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}); err != nil {
+		ws.CloseNow()
+		return nil, err
+	}
+	_, data, err := ws.Read(ctx)
+	if err != nil {
+		ws.CloseNow()
+		return nil, fmt.Errorf("handshake: %w", err)
+	}
+	if err := json.Unmarshal(data, &c.Welcome); err != nil || c.Welcome.Type != "welcome" {
+		ws.CloseNow()
+		return nil, fmt.Errorf("handshake: unexpected reply %q", truncate(data))
+	}
+	go c.readLoop()
+	return c, nil
+}
+
+// UnreachableError means no server answered at the endpoint.
+type UnreachableError struct {
+	Endpoint Endpoint
+	Err      error
+}
+
+func (e *UnreachableError) Error() string {
+	return fmt.Sprintf("cannot reach server at %s: %v", e.Endpoint, e.Err)
+}
+
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
+func (c *Conn) write(ctx context.Context, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return c.ws.Write(ctx, websocket.MessageText, b)
+}
+
+func (c *Conn) readLoop() {
+	defer close(c.done)
+	defer close(c.events)
+	for {
+		_, data, err := c.ws.Read(context.Background())
+		if err != nil {
+			c.fail(err)
+			return
+		}
+		var m proto.Message
+		if err := json.Unmarshal(data, &m); err != nil {
+			continue
+		}
+		switch m.Type {
+		case "response":
+			c.mu.Lock()
+			ch := c.pending[m.ID]
+			delete(c.pending, m.ID)
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+		case "event":
+			var seq int64
+			if m.Seq != nil {
+				seq = *m.Seq
+			}
+			select {
+			case c.events <- Event{Seq: seq, Payload: m.Payload}:
+			default: // a client that does not read events must not stall calls
+			}
+		}
+	}
+}
+
+func (c *Conn) fail(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed == nil {
+		c.closed = err
+	}
+	for id, ch := range c.pending {
+		close(ch)
+		delete(c.pending, id)
+	}
+}
+
+// Call sends a request and decodes the response payload into out (if non-nil).
+// A failed response is returned as *proto.Error.
+func (c *Conn) Call(ctx context.Context, method string, payload, out any) error {
+	raw, err := c.CallRaw(ctx, method, payload)
+	if err != nil {
+		return err
+	}
+	if out != nil && len(raw) > 0 {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+// CallRaw is Call without decoding.
+func (c *Conn) CallRaw(ctx context.Context, method string, payload any) (json.RawMessage, error) {
+	c.mu.Lock()
+	if c.closed != nil {
+		err := c.closed
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.nextID++
+	id := fmt.Sprintf("control-%d", c.nextID)
+	ch := make(chan proto.Message, 1)
+	c.pending[id] = ch
+	c.mu.Unlock()
+
+	m := proto.Message{Type: "request", ID: id, Method: method}
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		if string(b) != "null" {
+			m.Payload = b
+		}
+	}
+	if err := c.write(ctx, m); err != nil {
+		return nil, err
+	}
+	select {
+	case r, ok := <-ch:
+		if !ok {
+			return nil, errors.New("connection closed")
+		}
+		if r.Error != nil {
+			return nil, r.Error
+		}
+		return r.Payload, nil
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// Events returns the connection's event stream. It is closed when the
+// connection ends.
+func (c *Conn) Events() <-chan Event { return c.events }
+
+// Done is closed when the connection has ended.
+func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// Close ends the connection with a normal closure (PROTO-LIFE-001).
+func (c *Conn) Close() error {
+	return c.ws.Close(websocket.StatusNormalClosure, "")
+}
+
+func truncate(b []byte) string {
+	if len(b) > 200 {
+		return string(b[:200]) + "…"
+	}
+	return string(b)
+}

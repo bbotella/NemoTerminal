@@ -1,0 +1,219 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package conformance runs the executable scenarios of spec/behavior
+// (validation.md L3/L4) against one of three set-ups, chosen with NEMO_IMPL:
+//
+//	nemo     nemo server + nemo CLI (default; what CI runs)
+//	rex      reference Rex server + rex CLI; with -record, writes the goldens
+//	rex-cli  nemo server + reference rex CLI (cross-testing, validation §2a)
+//
+// Scenarios use `cli ARGS...` instead of naming a binary, and `golden NAME`
+// to compare the last command's normalised stdout with
+// testdata/golden/<scenario>/<NAME>.txt.
+package conformance
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/difftest"
+	"github.com/rogpeppe/go-internal/testscript"
+)
+
+var record = flag.Bool("record", false, "with NEMO_IMPL=rex, write goldens from the reference Rex")
+
+var nemoBin string
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	dir, err := os.MkdirTemp("", "nemo-conf-")
+	if err != nil {
+		panic(err)
+	}
+	nemoBin = filepath.Join(dir, "nemo")
+	build := exec.Command("go", "build", "-o", nemoBin, "../cmd/nemo")
+	build.Stdout, build.Stderr = os.Stderr, os.Stderr
+	if err := build.Run(); err != nil {
+		panic("building nemo: " + err.Error())
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func impl() string {
+	if v := os.Getenv("NEMO_IMPL"); v != "" {
+		return v
+	}
+	return "nemo"
+}
+
+// binaries returns the server and CLI binaries for the selected set-up.
+func binaries(t *testing.T) (server, cli string) {
+	switch impl() {
+	case "nemo":
+		return nemoBin, nemoBin
+	case "rex":
+		checkReferenceRex(t)
+		return "rex", "rex"
+	case "rex-cli":
+		checkReferenceRex(t)
+		return nemoBin, "rex"
+	}
+	t.Fatalf("unknown NEMO_IMPL %q", impl())
+	return
+}
+
+// checkReferenceRex skips unless the installed rex is the pinned version.
+func checkReferenceRex(t *testing.T) {
+	want, err := os.ReadFile("../testdata/rex/VERSION")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("rex", "version").Output()
+	if err != nil {
+		t.Skip("reference rex not installed")
+	}
+	if first(string(out)) != first(string(want)) {
+		t.Fatalf("installed %q is not the pinned %q: re-baseline first (validation.md §1)", first(string(out)), first(string(want)))
+	}
+}
+
+func first(s string) string { return strings.SplitN(strings.TrimSpace(s), "\n", 2)[0] }
+
+type scriptState struct {
+	sock string
+	norm *difftest.Normalizer
+	srv  *exec.Cmd
+}
+
+func TestScenarios(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("phase 0 is Unix only")
+	}
+	serverBin, cliBin := binaries(t)
+	var mu sync.Mutex
+	states := map[string]*scriptState{}
+	testscript.Run(t, testscript.Params{
+		Dir:                 "../spec/behavior",
+		RequireExplicitExec: true,
+		Setup: func(env *testscript.Env) error {
+			// Unix sockets have a ~104-byte path limit, so use a short dir.
+			sockDir, err := os.MkdirTemp("/tmp", "nc-")
+			if err != nil {
+				return err
+			}
+			env.Defer(func() { os.RemoveAll(sockDir) })
+			st := &scriptState{sock: filepath.Join(sockDir, "s.sock"), norm: difftest.New()}
+			if err := difftest.CheckIsolated(st.sock); err != nil {
+				return err
+			}
+			home := filepath.Join(env.WorkDir, "home")
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return err
+			}
+			vars := difftest.CleanEnv(env.Vars)
+			vars = append(vars, "HOME="+home, "SHELL=/bin/sh", "PS1=$ ", "ENV=", "LANG=C.UTF-8", "TERM=xterm-256color")
+			env.Vars = vars
+			srv := exec.Command(serverBin, "server", "run", "--listen", "unix://"+st.sock,
+				"--state-dir", filepath.Join(env.WorkDir, "state"), "--config", filepath.Join(env.WorkDir, "init.lua"), "--restore=false")
+			srv.Env = vars
+			srv.Dir = home
+			logf, _ := os.Create(filepath.Join(sockDir, "server.log"))
+			srv.Stdout, srv.Stderr = logf, logf
+			if err := srv.Start(); err != nil {
+				return err
+			}
+			st.srv = srv
+			env.Defer(func() {
+				_ = srv.Process.Signal(os.Interrupt)
+				done := make(chan struct{})
+				go func() { srv.Wait(); close(done) }()
+				select {
+				case <-done:
+				case <-time.After(5 * time.Second):
+					srv.Process.Kill()
+				}
+				logf.Close()
+			})
+			if err := waitSocket(st.sock); err != nil {
+				return err
+			}
+			st.norm.Replace[env.WorkDir] = "$WORK"
+			st.norm.Replace[sockDir] = "$SOCKDIR"
+			if u := os.Getenv("USER"); u != "" {
+				st.norm.Replace[" acting as "+u] = " acting as $USER"
+			}
+			mu.Lock()
+			states[env.WorkDir] = st
+			mu.Unlock()
+			env.Setenv("NEMO_TEST_SOCK", st.sock)
+			return nil
+		},
+		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){
+			// cli runs the selected CLI against the scenario's server.
+			"cli": func(ts *testscript.TestScript, neg bool, args []string) {
+				sock := ts.Getenv("NEMO_TEST_SOCK")
+				err := ts.Exec(cliBin, append([]string{"-S", sock}, args...)...)
+				if neg {
+					if err == nil {
+						ts.Fatalf("unexpected success")
+					}
+					return
+				}
+				ts.Check(err)
+			},
+			// golden compares the last stdout, normalised, with the golden file.
+			"golden": func(ts *testscript.TestScript, neg bool, args []string) {
+				if len(args) != 1 {
+					ts.Fatalf("usage: golden NAME")
+				}
+				mu.Lock()
+				st := states[ts.Getenv("WORK")]
+				mu.Unlock()
+				got := st.norm.Normalize(ts.ReadFile("stdout"))
+				name := scenarioName(ts)
+				path := filepath.Join("testdata", "golden", name, args[0]+".txt")
+				if impl() == "rex" && *record {
+					ts.Check(os.MkdirAll(filepath.Dir(path), 0o755))
+					ts.Check(os.WriteFile(path, []byte(got), 0o644))
+					return
+				}
+				want, err := os.ReadFile(path)
+				if err != nil {
+					ts.Fatalf("no golden %s (record it with NEMO_IMPL=rex go test -record)", path)
+				}
+				if string(want) != got {
+					ts.Fatalf("output differs from the reference (%s):\n--- want\n%s\n--- got\n%s", path, want, got)
+				}
+			},
+		},
+	})
+}
+
+// scenarioName recovers the script's file name from its work directory
+// ("script-<name>").
+func scenarioName(ts *testscript.TestScript) string {
+	base := filepath.Base(ts.Getenv("WORK"))
+	return strings.TrimPrefix(base, "script-")
+}
+
+func waitSocket(path string) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return fmt.Errorf("server socket %s did not appear", path)
+}

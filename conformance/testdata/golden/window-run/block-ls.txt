@@ -1,0 +1,5 @@
+WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  OWNER
+1       ######  com.superlogical.terminal.shell  shell  placed     -
+2       ######  com.superlogical.terminal.shell  shell  placed     -
+3       ######  com.superlogical.terminal.shell  job    placed     -
+3       ######  com.superlogical.terminal.shell  side   placed     -

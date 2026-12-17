@@ -1,0 +1,12 @@
+{
+  "session_id": "<session:1>",
+  "initial_windows": [
+    {
+      "window_id": "<window:1>",
+      "block_ids": [
+        "<block:1>"
+      ],
+      "revision": 1
+    }
+  ]
+}

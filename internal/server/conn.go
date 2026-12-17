@@ -1,0 +1,218 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+	"github.com/coder/websocket"
+)
+
+// maxQueued bounds the outbound queue; a client that falls this far behind is
+// disconnected instead of growing server memory without limit.
+const maxQueued = 100_000
+
+// conn is one control connection (a client).
+type conn struct {
+	srv       *Server
+	ws        *websocket.Conn
+	id        string // client ID
+	principal Principal
+	info      proto.ClientInfo
+	connected time.Time
+
+	// mu guards the outbound queue and seq. It is a leaf lock: it may be
+	// taken while Server.mu is held, never the other way round.
+	mu     sync.Mutex
+	cond   *sync.Cond
+	queue  [][]byte
+	seq    int64
+	closed bool
+}
+
+func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
+	nc, _ := r.Context().Value(peerKey{}).(net.Conn)
+	principal, err := peerPrincipal(nc)
+	if err != nil {
+		http.Error(w, "unidentified peer", http.StatusForbidden)
+		return
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:       []string{proto.Subprotocol},
+		CompressionMode:    websocket.CompressionNoContextTakeover,
+		InsecureSkipVerify: true, // local socket: no browser origin to check (PROTO-WS-002)
+	})
+	if err != nil {
+		return
+	}
+	if ws.Subprotocol() != proto.Subprotocol {
+		ws.Close(websocket.StatusPolicyViolation, "unsupported subprotocol")
+		return
+	}
+	ws.SetReadLimit(proto.MaxMessageBytes)
+	c := &conn{srv: s, ws: ws, id: proto.NewID("client"), principal: principal, connected: time.Now()}
+	c.cond = sync.NewCond(&c.mu)
+	c.serve(r.Context())
+}
+
+func (c *conn) serve(ctx context.Context) {
+	// Handshake (PROTO-HELLO-001/002).
+	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	_, data, err := c.ws.Read(hctx)
+	cancel()
+	if err != nil {
+		c.ws.CloseNow()
+		return
+	}
+	var hello proto.Hello
+	if json.Unmarshal(data, &hello) != nil || hello.Type != "hello" {
+		c.ws.Close(websocket.StatusPolicyViolation, "expected hello")
+		return
+	}
+	c.info = hello.Client
+	rev := proto.APIRevision
+	if hello.APIRevision > 0 && hello.APIRevision < rev {
+		rev = hello.APIRevision
+	}
+	welcome, _ := json.Marshal(proto.Welcome{
+		Type: "welcome", Protocol: proto.Subprotocol,
+		Limits:            proto.Limits{MaxMessageBytes: proto.MaxMessageBytes},
+		Client:            proto.WelcomeClient{ID: c.id, ReconnectToken: proto.NewToken()},
+		APIRevision:       rev,
+		APIServerRevision: proto.APIRevision,
+	})
+	if err := c.ws.Write(ctx, websocket.MessageText, welcome); err != nil {
+		c.ws.CloseNow()
+		return
+	}
+
+	c.srv.mu.Lock()
+	if c.srv.stopping {
+		c.srv.mu.Unlock()
+		c.ws.Close(websocket.StatusGoingAway, "server stopping")
+		return
+	}
+	c.srv.conns[c] = true
+	c.srv.mu.Unlock()
+
+	writerDone := make(chan struct{})
+	go c.writeLoop(writerDone)
+	c.readLoop(ctx)
+
+	c.srv.detach(c)
+	c.mu.Lock()
+	c.closed = true
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	<-writerDone
+	c.ws.Close(websocket.StatusNormalClosure, "")
+	c.srv.maybeExitEmpty()
+}
+
+// readLoop handles requests one at a time, in order (SRV-DISPATCH-002).
+func (c *conn) readLoop(ctx context.Context) {
+	for {
+		typ, data, err := c.ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		if typ != websocket.MessageText {
+			c.ws.Close(websocket.StatusUnsupportedData, "binary messages are not used") // PROTO-WS-004
+			return
+		}
+		var m proto.Message
+		if err := json.Unmarshal(data, &m); err != nil || m.Type != "request" {
+			continue
+		}
+		// SRV-HS-002: the watermark is the last event sent before the request.
+		c.mu.Lock()
+		watermark := c.seq
+		c.mu.Unlock()
+		payload, perr := c.srv.dispatch(c, m.Method, m.Payload)
+		resp := proto.Message{Type: "response", ID: m.ID, Seq: proto.Int64(watermark)}
+		if perr != nil {
+			resp.Error = perr
+		} else {
+			b, err := json.Marshal(payload)
+			if err != nil {
+				resp.Error = proto.Errorf("internal", "encoding response: %v", err)
+			} else {
+				resp.Payload = b
+			}
+		}
+		b, _ := json.Marshal(resp)
+		c.enqueue(b)
+	}
+}
+
+func (c *conn) writeLoop(done chan struct{}) {
+	defer close(done)
+	for {
+		c.mu.Lock()
+		for len(c.queue) == 0 && !c.closed {
+			c.cond.Wait()
+		}
+		if len(c.queue) == 0 && c.closed {
+			c.mu.Unlock()
+			return
+		}
+		batch := c.queue
+		c.queue = nil
+		c.mu.Unlock()
+		for _, b := range batch {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err := c.ws.Write(ctx, websocket.MessageText, b)
+			cancel()
+			if err != nil {
+				c.closeNow()
+				return
+			}
+		}
+	}
+}
+
+func (c *conn) enqueue(b []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	if len(c.queue) >= maxQueued {
+		c.closed = true
+		go c.ws.Close(websocket.StatusPolicyViolation, "client too slow")
+	}
+	c.queue = append(c.queue, b)
+	c.cond.Signal()
+}
+
+// sendEvent assigns the next seq and queues an event (PROTO-EVT-001/002).
+func (c *conn) sendEvent(payload any) {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.seq++
+	msg, _ := json.Marshal(proto.Message{Type: "event", Seq: proto.Int64(c.seq), Payload: b})
+	c.mu.Unlock()
+	c.enqueue(msg)
+}
+
+func (c *conn) closeNow() {
+	c.mu.Lock()
+	c.closed = true
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	c.ws.CloseNow()
+}

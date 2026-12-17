@@ -1,0 +1,20 @@
+# covers: TREE-M-CREATE-001 TREE-M-LIST-001 TREE-M-DESTROY-001 TREE-LABEL-001
+# A session is created with a label, listed, and destroyed.
+
+cli ls
+golden empty
+
+cli new work --json
+stdout '"session_id": "session:'
+golden created
+
+cli ls
+stdout '^work +[0-9a-f]{6}$'
+golden listed
+
+cli kill work
+cli ls
+! stdout work
+
+! cli kill nosuch
+stderr 'not found'

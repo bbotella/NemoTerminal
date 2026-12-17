@@ -1,0 +1,21 @@
+# covers: TREE-M-WINDOW-001 TERM-RUN-001 TERM-EXIT-001 TERM-FORMAT-001
+# Windows open with labels; run --wait returns the command's status; output
+# can be captured.
+
+cli new work
+cli window new -s work Logs --json
+golden window-new
+cli window ls -s work
+stdout '^2 +Logs '
+golden window-ls
+
+! cli run -s work --label job --keep-open --wait -- sh -c 'echo out; exit 4'
+stderr 'exit status 4'
+
+cli capture -s work -b job --trim
+stdout '^out$'
+
+cli split -s work -b job --split=below --ratio 30 --label side -- /bin/sh
+cli block ls -s work
+stdout ' side +placed'
+golden block-ls

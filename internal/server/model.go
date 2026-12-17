@@ -1,0 +1,246 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
+)
+
+// Creator and flavor names of terminal blocks. They are protocol identifiers
+// that clients send and match on, so they keep the reference names
+// (constitution §4.3).
+const (
+	TerminalCreator     = "com.superlogical.terminal"
+	TerminalShellFlavor = "com.superlogical.terminal.shell"
+)
+
+// Session is one session (spec 006 model). All fields are guarded by
+// Server.mu.
+type Session struct {
+	ID       string
+	Label    string
+	Windows  []*Window
+	Active   string // active window ID
+	Revision int64
+	clients  map[*conn]bool
+	created  time.Time
+}
+
+// Window is one window (a tab). Phase 0 has exactly one tiled layer.
+type Window struct {
+	ID      string
+	Label   string
+	LayerID string
+	Root    *Node
+	Focused string // block ID
+	Zoomed  string // block ID, "" when not zoomed
+	sess    *Session
+}
+
+// Node is a layout node: either a leaf holding Block, or a split.
+type Node struct {
+	Block *Block
+
+	SplitID   string
+	Direction string // "horizontal" (side by side) or "vertical" (stacked)
+	Ratio     float64
+	Before    *Node
+	After     *Node
+
+	parent *Node
+}
+
+// Block is one pane. Phase 0 only has terminal blocks.
+type Block struct {
+	ID      string
+	Label   string
+	Creator string
+	Flavor  string
+	win     *Window
+	term    *termBlock
+	created time.Time
+}
+
+func newWindow(sess *Session, label string, root *Node) *Window {
+	w := &Window{ID: proto.NewID("window"), LayerID: proto.NewID("layer"), Root: root, sess: sess}
+	w.Label = label
+	if w.Label == "" {
+		w.Label = defaultWindowLabel(w.ID)
+	}
+	return w
+}
+
+// defaultWindowLabel implements TREE-LABEL-001: "Window " + the last 8 hex
+// characters of the window's UUID.
+func defaultWindowLabel(id string) string {
+	if len(id) < 8 {
+		return "Window"
+	}
+	return "Window " + id[len(id)-8:]
+}
+
+// leaves returns the blocks of a layout in order (before before after).
+func (n *Node) leaves(out []*Block) []*Block {
+	if n == nil {
+		return out
+	}
+	if n.Block != nil {
+		return append(out, n.Block)
+	}
+	out = n.Before.leaves(out)
+	return n.After.leaves(out)
+}
+
+// find returns the leaf node holding block id.
+func (n *Node) find(id string) *Node {
+	if n == nil {
+		return nil
+	}
+	if n.Block != nil {
+		if n.Block.ID == id {
+			return n
+		}
+		return nil
+	}
+	if f := n.Before.find(id); f != nil {
+		return f
+	}
+	return n.After.find(id)
+}
+
+// findSplit returns the split node with id.
+func (n *Node) findSplit(id string) *Node {
+	if n == nil || n.Block != nil {
+		return nil
+	}
+	if n.SplitID == id {
+		return n
+	}
+	if f := n.Before.findSplit(id); f != nil {
+		return f
+	}
+	return n.After.findSplit(id)
+}
+
+// blocks returns every block of the window in layout order.
+func (w *Window) blocks() []*Block { return w.Root.leaves(nil) }
+
+// rect is [x, y, w, h] in fractions of the layer.
+type rect [4]float64
+
+// LayoutNode is the wire form of a layout node.
+type LayoutNode struct {
+	Rect    rect       `json:"rect"`
+	BlockID string     `json:"block_id,omitempty"`
+	Split   *SplitNode `json:"split,omitempty"`
+}
+
+// SplitNode is the wire form of a split.
+type SplitNode struct {
+	SplitID   string     `json:"split_id"`
+	Direction string     `json:"direction"`
+	Ratio     float64    `json:"ratio"`
+	Before    LayoutNode `json:"before"`
+	After     LayoutNode `json:"after"`
+}
+
+// layoutJSON renders a node with its rect (TREE-RECT-001).
+func layoutJSON(n *Node, r rect) LayoutNode {
+	if n.Block != nil {
+		return LayoutNode{Rect: r, BlockID: n.Block.ID}
+	}
+	var before, after rect
+	if n.Direction == "horizontal" {
+		bw := r[2] * n.Ratio
+		before = rect{r[0], r[1], bw, r[3]}
+		after = rect{r[0] + bw, r[1], r[2] * (1 - n.Ratio), r[3]}
+	} else {
+		bh := r[3] * n.Ratio
+		before = rect{r[0], r[1], r[2], bh}
+		after = rect{r[0], r[1] + bh, r[2], r[3] * (1 - n.Ratio)}
+	}
+	return LayoutNode{Rect: r, Split: &SplitNode{
+		SplitID:   n.SplitID,
+		Direction: n.Direction,
+		Ratio:     n.Ratio,
+		Before:    layoutJSON(n.Before, before),
+		After:     layoutJSON(n.After, after),
+	}}
+}
+
+// BlockInfo is the block object of a view (TREE-M-VIEW-001); placement fields
+// are added by list_blocks and describe_block (TREE-M-BLOCKS-001).
+type BlockInfo struct {
+	BlockID     string `json:"block_id"`
+	Label       string `json:"label"`
+	CreatorName string `json:"creator_name"`
+	Flavor      string `json:"flavor"`
+	HostID      string `json:"host_id"`
+	Placement   string `json:"placement,omitempty"`
+	WindowID    string `json:"window_id,omitempty"`
+}
+
+func (s *Server) blockJSON(b *Block) BlockInfo {
+	return BlockInfo{BlockID: b.ID, Label: b.Label, CreatorName: b.Creator, Flavor: b.Flavor, HostID: s.hostID}
+}
+
+func (s *Server) placedBlockJSON(b *Block) BlockInfo {
+	i := s.blockJSON(b)
+	i.Placement = "placed"
+	i.WindowID = b.win.ID
+	return i
+}
+
+// View is the wire form of a session view.
+type View struct {
+	Revision       int64        `json:"revision"`
+	SessionID      string       `json:"session_id"`
+	Label          string       `json:"label"`
+	ActiveWindowID string       `json:"active_window_id"`
+	Windows        []WindowView `json:"windows"`
+}
+
+// WindowView is one window of a View.
+type WindowView struct {
+	WindowID           string      `json:"window_id"`
+	Label              string      `json:"label"`
+	FocusedBlockID     string      `json:"focused_block_id"`
+	ZoomedBlockID      string      `json:"zoomed_block_id,omitempty"`
+	TiledZoomedBlockID string      `json:"tiled_zoomed_block_id,omitempty"`
+	Layers             []LayerView `json:"layers"`
+}
+
+// LayerView is one layer of a window.
+type LayerView struct {
+	LayerID string      `json:"layer_id"`
+	Kind    string      `json:"kind"`
+	Bounds  rect        `json:"bounds"`
+	Layout  LayoutNode  `json:"layout"`
+	Blocks  []BlockInfo `json:"blocks"`
+}
+
+// viewJSON renders a session's view (TREE-M-VIEW-001).
+func (s *Server) viewJSON(sess *Session) View {
+	v := View{Revision: sess.Revision, SessionID: sess.ID, Label: sess.Label, ActiveWindowID: sess.Active, Windows: []WindowView{}}
+	for _, w := range sess.Windows {
+		blocks := []BlockInfo{}
+		for _, b := range w.blocks() {
+			blocks = append(blocks, s.blockJSON(b))
+		}
+		v.Windows = append(v.Windows, WindowView{
+			WindowID:           w.ID,
+			Label:              w.Label,
+			FocusedBlockID:     w.Focused,
+			ZoomedBlockID:      w.Zoomed,
+			TiledZoomedBlockID: w.Zoomed,
+			Layers: []LayerView{{
+				LayerID: w.LayerID, Kind: "tiled", Bounds: rect{0, 0, 1, 1},
+				Layout: layoutJSON(w.Root, rect{0, 0, 1, 1}), Blocks: blocks,
+			}},
+		})
+	}
+	return v
+}
