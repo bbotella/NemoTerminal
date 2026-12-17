@@ -342,7 +342,7 @@ func newBlockTypesCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{Use: "types", Short: "List the kinds of block the server can create", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				raw, err := c.CallRaw(ctx, "block_creator.list", map[string]any{})
+				raw, err := c.CallRaw(ctx, "block_creator.list", nil) // no payload, as the reference (CLI-FOCUS-001)
 				if err != nil {
 					return err
 				}

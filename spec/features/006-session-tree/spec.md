@@ -275,6 +275,16 @@ window, or more than one, makes every query in the request `not_found` or `ambig
 naming the window scope. A window scope on a request for `window` or `session` targets fails with
 `bad_request`.
 
+### TREE-M-RESOLVE-007: Refused combinations and the not-found reason
+Verification: unit, conformance
+Source: rex-observed. `target.resolve` refuses with `bad_request`: `client` together with any other kind
+(`client targets cannot be resolved together with sessions, windows, or blocks`); then, looking at the kinds
+in the order given, `session` with any `scope` object, even an empty one (`session target requests do not
+accept a scope`), and `window` with a window scope (`window target requests do not accept a window
+scope`). A query of a request that names several kinds and matches nothing is `not_found` with the reason
+`no A or B matched`, or `no A, B, or C matched` for three, the kinds in the order given; a request for one
+kind gives no reason. Scope failures and the default-target reasons keep their own reasons.
+
 ### TREE-M-RESOLVE-005: Ambiguity and where
 Verification: unit
 An `ambiguous` result carries `candidates`, the targets the query matched at the stage that decided it
@@ -377,6 +387,14 @@ picks the focused pane of that window to split, resolved with the session and wi
 `run`, `--split DIRECTION` makes it split a pane instead of opening a window, placed by `--ratio`, `-b` and
 `-w`; any of those three without `--split` is a usage error. `run` and `split` take `--label`; only they and `window new`
 take `--focus`.
+
+### CLI-FOCUS-001: Request fields as the reference sends them
+Verification: unit
+Source: rex-observed (requests compared through `tools/sockproxy`). `split` and `run --split` send `focus`
+in `session.new_split` only when it is true (the server's default is off); `window new` sends it in
+`session.new_window` only when it is false (the default is on), while `run` without `--split` always sends
+it. `block call` without ARGS sends `block.method` with no `args`; `block types` sends `block_creator.list`
+with no payload, and `config reload` sends `server.config_reload` with `{}`.
 
 ## Sessions without windows
 

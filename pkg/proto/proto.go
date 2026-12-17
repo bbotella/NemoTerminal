@@ -33,18 +33,32 @@ const (
 
 // ClientInfo describes a client in its hello (PROTO-HELLO-001).
 type ClientInfo struct {
-	Kind     string `json:"kind"`
-	Platform string `json:"platform"`
-	Name     string `json:"name"`
-	Version  string `json:"version"`
+	Kind     string `json:"kind,omitempty"`
+	Platform string `json:"platform,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Version  string `json:"version,omitempty"`
 	Label    string `json:"label,omitempty"`
 }
 
 // Hello is the first message a client sends.
 type Hello struct {
-	Type        string     `json:"type"` // "hello"
-	Client      ClientInfo `json:"client"`
-	APIRevision int        `json:"api_revision"`
+	Type string `json:"type"` // "hello"
+	// ReconnectToken, when set, asks to take back the client that the
+	// token was issued to (SRV-CLIENT-005). Any JSON value is accepted;
+	// only a string can match.
+	ReconnectToken json.RawMessage `json:"reconnect_token,omitempty"`
+	Client         ClientInfo      `json:"client"`
+	APIRevision    int             `json:"api_revision"`
+}
+
+// Token returns the hello's reconnect token, or "" when it has none or it
+// is not a string.
+func (h Hello) Token() string {
+	var s string
+	if json.Unmarshal(h.ReconnectToken, &s) != nil {
+		return ""
+	}
+	return s
 }
 
 // Welcome answers a hello (PROTO-HELLO-002).
@@ -66,6 +80,7 @@ type Limits struct {
 type WelcomeClient struct {
 	ID             string `json:"id"`
 	ReconnectToken string `json:"reconnect_token"`
+	Resumed        bool   `json:"resumed,omitempty"` // the hello took back an existing client (SRV-CLIENT-005)
 }
 
 // Message is any protocol message. Only the fields relevant to its Type are

@@ -780,7 +780,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	s.dropEmptyWindow(src, w, "")
 	srcRev := s.bump(src)
 	for _, b := range blocks {
-		b.owner = nil
+		b.owner, b.lostFrom = nil, nil
 		s.emit(src, "block_closed", o("block_id", b.ID))
 	}
 	// Join the destination.
@@ -794,7 +794,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	for _, b := range blocks {
 		s.emit(dst, "block_created", o("block_id", b.ID))
 		if c != nil && dst.clients[c] {
-			b.owner = c
+			b.owner, b.lostFrom = c, nil
 			s.emit(dst, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
 	}

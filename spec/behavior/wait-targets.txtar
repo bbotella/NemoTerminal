@@ -1,0 +1,47 @@
+# covers: EVT-WAIT-001 EVT-WAIT-002 EVT-WAIT-003 TREE-M-RESOLVE-007
+# wait follows blocks, windows and sessions: a window ends when it closes,
+# not when its program exits, a session when it is destroyed, and a block
+# that closes before its program exits is an error.
+
+cli new wt
+cli window new -s wt ww --keep-open -- true
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK wait ww --json &win&
+sleep 1s
+cli window close -s wt ww
+wait win
+golden window
+
+cli new gone
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK wait gone --json &sess&
+sleep 500ms
+cli kill gone
+wait sess
+golden session
+
+cli run -s wt --label closing -- sleep 30
+! exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK wait -s wt closing --json &blk&
+sleep 500ms
+cli block close -s wt closing
+wait blk
+golden block-closed
+stderr '^Error: block …[0-9a-f]{6} closed$'
+
+cli run -s wt --label sig --keep-open -- sh -c 'kill -9 $$'
+sleep 1s
+! cli wait -s wt sig --json
+golden signal
+stderr '^Error: signal: killed$'
+
+cli run -s wt --label ok --keep-open -- true
+sleep 1s
+cli wait --for 200ms -s wt ok --json
+golden ok
+
+! cli wait nope
+stderr '^Error: block, window, or session target "nope" not found: no block, window, or session matched$'
+! cli wait -s wt nope
+stderr '^Error: block or window target "nope" not found: no block or window matched$'
+! cli wait -s wt -w 1 nope
+stderr '^Error: block target "nope" not found$'
+! cli wait ''
+stderr 'target must not be empty'

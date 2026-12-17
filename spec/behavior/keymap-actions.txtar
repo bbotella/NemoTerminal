@@ -1,0 +1,22 @@
+# covers: CFG-KEYMAP-004 CFG-CLI-004
+# Block actions carry the shape and argument schemas of the reference, and
+# actions prints their titles and arguments.
+
+cli actions
+stdout '^NAME +TITLE +ARGS$'
+stdout '^com\.superlogical\.terminal\.clear +Clear Terminal$'
+stdout '^com\.superlogical\.terminal\.reset +Reset Terminal$'
+stdout '^com\.superlogical\.terminal\.resize +columns, rows, cell_height_px\?, cell_width_px\?$'
+stdout '^com\.superlogical\.terminal\.write +data$'
+stdout '^com\.superlogical\.terminal\.size +object$'
+stdout '^com\.superlogical\.terminal\.blob_read +id\?, max_bytes\?, offset\?$'
+stdout '^com\.superlogical\.terminal\.set_theme +background\?, cursor\?, foreground\?, palette\?, scheme\?$'
+stdout '^com\.superlogical\.terminal\.format +extra_charsets\?, .*, unwrap\?$'
+stdout '^com\.superlogical\.terminal\.program_resume_records +object$'
+
+cli api call client.keymap '{"server_actions":"all"}'
+stdout '\{"name":"com\.superlogical\.terminal\.clear","kind":"block","title":"Clear Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+"\}'
+stdout '\{"name":"com\.superlogical\.terminal\.reset","kind":"block","title":"Reset Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+"\}'
+stdout '\{"name":"com\.superlogical\.terminal\.write","kind":"block","description":"[^"]+","args":\{"type":"object","properties":\{"data":\{"type":"string"[^}]*\}\},"required":\["data"\],"additionalProperties":false\}\}'
+stdout '\{"name":"com\.superlogical\.terminal\.size","kind":"block","description":"[^"]+","args":\{"type":"object","additionalProperties":false\}\}'
+stdout '"name":"com\.superlogical\.terminal\.resize","kind":"block","description":"[^"]+","args":\{"type":"object","properties":\{.*?\},"required":\["columns","rows"\],"additionalProperties":false\}\}'

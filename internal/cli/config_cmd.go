@@ -134,7 +134,7 @@ func newConfigReloadCmd(g *globals) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				raw, err := c.CallRaw(ctx, "server.config_reload", nil)
+				raw, err := c.CallRaw(ctx, "server.config_reload", map[string]any{}) // CLI-FOCUS-001
 				if err != nil {
 					return err
 				}

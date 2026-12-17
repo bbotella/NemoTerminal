@@ -550,6 +550,32 @@ func splitLabel(cmd *cobra.Command, args []string) (string, []string) {
 	return "", nil
 }
 
+// newWindowRequest is the session.new_window request of `run` (fromRun)
+// or `window new`. `run` always sends "focus"; `window new` sends it only
+// to turn the focus off, as the default is on (CLI-FOCUS-001).
+func newWindowRequest(sid, label string, block map[string]any, focus, fromRun bool) map[string]any {
+	req := map[string]any{"session_id": sid, "layout": map[string]any{"block": block}}
+	if fromRun || !focus {
+		req["focus"] = focus
+	}
+	if label != "" {
+		req["window_label"] = label
+	}
+	return req
+}
+
+// newSplitRequest is the session.new_split request of `split` and
+// `run --split`. "focus" is sent only when true: the server's default is
+// off (CLI-FOCUS-001).
+func newSplitRequest(sid, anchor, direction, side string, ratio float64, block map[string]any, focus bool) map[string]any {
+	req := map[string]any{"session_id": sid, "anchor_id": anchor, "direction": direction, "side": side,
+		"ratio": ratio, "layout": map[string]any{"block": block}}
+	if focus {
+		req["focus"] = true
+	}
+	return req
+}
+
 // newWindow opens a window and optionally waits for its program.
 func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess, label string, argv []string, tl *terminalLaunch, asJSON, wait, printBlock bool) error {
 	sid, err := resolveSession(ctx, c, sess)
@@ -561,11 +587,7 @@ func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess
 	if err := attach(ctx, c, sid); err != nil {
 		return err
 	}
-	req := map[string]any{"session_id": sid, "layout": map[string]any{"block": tl.block(argv)}, "focus": tl.focus}
-	if label != "" {
-		req["window_label"] = label
-	}
-	raw, err := c.CallRaw(ctx, "session.new_window", req)
+	raw, err := c.CallRaw(ctx, "session.new_window", newWindowRequest(sid, label, tl.block(argv), tl.focus, printBlock))
 	if err != nil {
 		return err
 	}
@@ -594,9 +616,28 @@ func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess
 	return waitExit(c, out.BlockIDs[0], 0)
 }
 
-// waitExit waits for a block's child_exited event and turns the exit status
-// into the command's (run --wait, wait).
+// waitExit waits for a block's program to exit and turns its exit status
+// into the command's (run --wait, split --wait; EVT-WAIT-002).
 func waitExit(c *clientcore.Conn, blockID string, limit time.Duration) error {
+	_, err := waitFor(c, waitTarget{kind: "block", id: blockID}, limit)
+	return err
+}
+
+// waitTarget is what wait waits for: a block's program, a window or a
+// session.
+type waitTarget struct {
+	kind      string // block, window or session
+	id        string // the block, window or session ID
+	sessionID string // the session holding it
+}
+
+// waitFor reads events until the target ends, and returns the payload that
+// ended it with the command's result (EVT-WAIT-002, EVT-WAIT-003): a
+// block's child_exited gives its status, the block closing first is an
+// error; a window ends with window_closed and a session with
+// session_destroyed, and the destruction of the session holding a window
+// or block ends it too.
+func waitFor(c *clientcore.Conn, t waitTarget, limit time.Duration) (json.RawMessage, error) {
 	var timeout <-chan time.Time
 	if limit > 0 {
 		timeout = time.After(limit)
@@ -605,55 +646,107 @@ func waitExit(c *clientcore.Conn, blockID string, limit time.Duration) error {
 		select {
 		case ev, ok := <-c.Events():
 			if !ok {
-				return fmt.Errorf("connection closed while waiting")
+				return nil, fmt.Errorf("connection closed while waiting")
 			}
-			code, done := exitFromEvent(ev.Payload, blockID)
-			if done {
-				if code != 0 {
-					return exitErr(code, fmt.Errorf("exit status %d", code))
-				}
-				return nil
+			if payload, err, done := waitEvent(ev.Payload, t); done {
+				return payload, err
 			}
 		case <-timeout:
-			return fmt.Errorf("wait timed out after %s: context deadline exceeded", limit)
+			return nil, fmt.Errorf("wait timed out after %s: context deadline exceeded", limit)
 		}
 	}
 }
 
-func exitFromEvent(payload json.RawMessage, blockID string) (int, bool) {
+// waitEvent reports whether one event ends the wait for t, with the
+// payload to print and the result.
+func waitEvent(raw json.RawMessage, t waitTarget) (json.RawMessage, error, bool) {
 	var ev struct {
 		Type    string `json:"type"`
 		Payload struct {
-			Event struct {
+			SessionID string `json:"session_id"`
+			Event     struct {
 				Type    string `json:"type"`
 				Payload struct {
-					BlockID string `json:"block_id"`
-					Name    string `json:"name"`
-					Payload struct {
-						ExitCode int `json:"exit_code"`
-					} `json:"payload"`
+					BlockID  string          `json:"block_id"`
+					WindowID string          `json:"window_id"`
+					Name     string          `json:"name"`
+					Payload  json.RawMessage `json:"payload"`
 				} `json:"payload"`
 			} `json:"event"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(payload, &ev) != nil || ev.Type != "session_event" {
-		return 0, false
+	if json.Unmarshal(raw, &ev) != nil {
+		return nil, nil, false
+	}
+	var outer struct {
+		Payload json.RawMessage `json:"payload"`
+	}
+	_ = json.Unmarshal(raw, &outer)
+	if ev.Type == "session_destroyed" && (ev.Payload.SessionID == t.sessionID || (t.kind == "session" && ev.Payload.SessionID == t.id)) {
+		if t.kind == "block" {
+			return blockClosed(t.id)
+		}
+		return outer.Payload, nil, true
+	}
+	if ev.Type != "session_event" {
+		return nil, nil, false
 	}
 	e := ev.Payload.Event
-	if e.Payload.BlockID != blockID {
-		return 0, false
+	var inner struct {
+		Event struct {
+			Payload json.RawMessage `json:"payload"`
+		} `json:"event"`
 	}
-	switch {
-	case e.Type == "block_event" && e.Payload.Name == "child_exited":
-		code := e.Payload.Payload.ExitCode
-		if code < 0 {
-			code = 1
+	_ = json.Unmarshal(outer.Payload, &inner)
+	switch t.kind {
+	case "block":
+		if e.Payload.BlockID != t.id {
+			return nil, nil, false
 		}
-		return code, true
-	case e.Type == "block_closed":
-		return 0, true
+		switch {
+		case e.Type == "block_event" && e.Payload.Name == "child_exited":
+			return e.Payload.Payload, exitStatus(e.Payload.Payload), true
+		case e.Type == "block_closed":
+			return blockClosed(t.id)
+		}
+	case "window":
+		if e.Type == "window_closed" && e.Payload.WindowID == t.id {
+			return inner.Event.Payload, nil, true
+		}
 	}
-	return 0, false
+	return nil, nil, false
+}
+
+// blockClosed ends a wait whose block closed before its program exited.
+func blockClosed(id string) (json.RawMessage, error, bool) {
+	payload, _ := json.Marshal(map[string]string{"block_id": id})
+	return payload, exitErr(1, fmt.Errorf("block …%s closed", shortID(id))), true
+}
+
+// exitStatus turns an exit record ({exit_code, error?}) into the command's
+// result: 0 is success; a code is kept modulo 256, as shells do; a
+// negative one (a signal, or an unknown status) gives 1. The message is the
+// record's error, else "exit status N".
+func exitStatus(rec json.RawMessage) error {
+	var x struct {
+		ExitCode int    `json:"exit_code"`
+		Error    string `json:"error"`
+	}
+	_ = json.Unmarshal(rec, &x)
+	if x.ExitCode == 0 {
+		return nil
+	}
+	code := x.ExitCode
+	if code < 0 {
+		code = 1
+	} else if code %= 256; code == 0 {
+		return nil
+	}
+	msg := x.Error
+	if msg == "" {
+		msg = fmt.Sprintf("exit status %d", x.ExitCode)
+	}
+	return exitErr(code, errors.New(msg))
 }
 
 func newRunCmd(g *globals) *cobra.Command {
@@ -692,6 +785,16 @@ func newRunCmd(g *globals) *cobra.Command {
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
 	c.Flags().BoolVar(&wait, "wait", false, "wait for the command and exit with its status")
 	return c
+}
+
+// blockCallRequest is the block.method request of `block call`: without
+// ARGS it has no "args" (CLI-FOCUS-001).
+func blockCallRequest(t *target, method string, args map[string]any) map[string]any {
+	req := map[string]any{"session_id": t.SessionID, "block_id": t.BlockID, "method": method}
+	if args != nil {
+		req["args"] = args
+	}
+	return req
 }
 
 func newSplitCmd(g *globals) *cobra.Command {
@@ -748,10 +851,7 @@ func doSplit(cmd *cobra.Command, g *globals, sess, win, blk, dir string, ratio i
 		if err := attach(ctx, c, t.SessionID); err != nil {
 			return err
 		}
-		raw, err := c.CallRaw(ctx, "session.new_split", map[string]any{
-			"session_id": t.SessionID, "anchor_id": t.BlockID, "direction": direction, "side": side,
-			"ratio": r, "layout": map[string]any{"block": tl.block(argv)}, "focus": tl.focus,
-		})
+		raw, err := c.CallRaw(ctx, "session.new_split", newSplitRequest(t.SessionID, t.BlockID, direction, side, r, tl.block(argv), tl.focus))
 		if err != nil {
 			return err
 		}
@@ -919,7 +1019,7 @@ func newBlockCmd(g *globals) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			blk, _ := cmd.Flags().GetString("block")
 			// Checked before connecting, as the reference does (CLI-API-002).
-			var a any = map[string]any{}
+			var a map[string]any
 			if len(args) == 2 {
 				m, err := readArgsObject(cmd, args[1])
 				if err != nil {
@@ -928,9 +1028,7 @@ func newBlockCmd(g *globals) *cobra.Command {
 				a = m
 			}
 			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				raw, err := c.CallRaw(ctx, "block.method", map[string]any{
-					"session_id": t.SessionID, "block_id": t.BlockID, "method": args[0], "args": a,
-				})
+				raw, err := c.CallRaw(ctx, "block.method", blockCallRequest(t, args[0], a))
 				if err != nil {
 					return err
 				}
@@ -966,11 +1064,14 @@ func blockArgCmd(cmd *cobra.Command, g *globals, sess string, args []string, fn 
 // ---- automation -------------------------------------------------------------
 
 func newWaitCmd(g *globals) *cobra.Command {
-	var sess string
+	var sess, win string
 	var forDur time.Duration
 	var asJSON bool
-	c := &cobra.Command{Use: "wait TARGET", Short: "Wait for a pane's program to end", Args: cobra.ExactArgs(1),
+	c := &cobra.Command{Use: "wait TARGET", Short: "Wait for a pane's program, a window or a session to end", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return usageErr("target must not be empty")
+			}
 			ctx := context.Background()
 			c, err := g.dial(ctx, true)
 			if err != nil {
@@ -979,55 +1080,80 @@ func newWaitCmd(g *globals) *cobra.Command {
 			defer c.Close()
 			rctx, cancel := g.ctx(ctx)
 			defer cancel()
-			r, err := resolve(rctx, c, []string{"block", "window"}, args[0], sess)
+			t, err := resolveWaitTarget(rctx, c, sess, win, args[0])
 			if err != nil {
 				return err
 			}
-			if r.Status != "resolved" {
-				return r.failure("block or window")
-			}
-			t := r.Target
 			if err := attach(rctx, c, t.SessionID); err != nil {
 				return err
 			}
-			if t.BlockID == "" {
-				// A window waits on its focused block.
-				var view struct {
-					Windows []struct {
-						ID      string `json:"window_id"`
-						Focused string `json:"focused_block_id"`
-					} `json:"windows"`
-				}
-				if err := c.Call(rctx, "session.view", map[string]string{"session_id": t.SessionID}, &view); err != nil {
+			wt := waitTarget{kind: t.Kind, sessionID: t.SessionID}
+			switch t.Kind {
+			case "session":
+				wt.id = t.SessionID
+			case "window":
+				wt.id = t.WindowID
+				// The reference reads the view before it waits.
+				if err := c.Call(rctx, "session.view", map[string]string{"session_id": t.SessionID}, nil); err != nil {
 					return err
 				}
-				for _, w := range view.Windows {
-					if w.ID == t.WindowID {
-						t.BlockID = w.Focused
-					}
+			default:
+				wt.kind, wt.id = "block", t.BlockID
+				_ = c.Call(rctx, "session.describe_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil)
+				var proc struct {
+					LastExit json.RawMessage `json:"last_exit"`
+				}
+				if err := blockMethod(rctx, c, t, "process", map[string]any{}, &proc); err != nil {
+					return err
+				}
+				if len(proc.LastExit) > 0 && string(proc.LastExit) != "null" {
+					return waitResult(cmd, asJSON, proc.LastExit, exitStatus(proc.LastExit))
 				}
 			}
-			_ = c.Call(rctx, "session.describe_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil)
-			var proc struct {
-				LastExit *struct {
-					ExitCode int `json:"exit_code"`
-				} `json:"last_exit"`
-			}
-			if err := blockMethod(rctx, c, t, "process", map[string]any{}, &proc); err != nil {
+			payload, err := waitFor(c, wt, forDur)
+			if payload == nil {
 				return err
 			}
-			if proc.LastExit != nil {
-				if proc.LastExit.ExitCode != 0 {
-					return exitErr(proc.LastExit.ExitCode, fmt.Errorf("exit status %d", proc.LastExit.ExitCode))
-				}
-				return nil
-			}
-			return waitExit(c, t.BlockID, forDur)
+			return waitResult(cmd, asJSON, payload, err)
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
+	c.Flags().StringVarP(&win, "window", "w", "", "look for TARGET in window WINDOW")
 	c.Flags().DurationVar(&forDur, "for", 0, "stop waiting after DURATION")
-	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
+	c.Flags().BoolVar(&asJSON, "json", false, "write what ended the wait as one line of JSON")
 	return c
+}
+
+// resolveWaitTarget resolves wait's TARGET (EVT-WAIT-001): in window -w
+// it is a block; in session -s a block or a window; otherwise a block, a
+// window or a session.
+func resolveWaitTarget(ctx context.Context, c *clientcore.Conn, sess, win, q string) (*target, error) {
+	if win != "" {
+		return resolveBlockIn(ctx, c, sess, win, q)
+	}
+	kinds, what := []string{"block", "window", "session"}, "block, window, or session"
+	if sess != "" {
+		kinds, what = []string{"block", "window"}, "block or window"
+	}
+	r, err := resolve(ctx, c, kinds, q, sess)
+	if err != nil {
+		return nil, err
+	}
+	if r.Status != "resolved" {
+		return nil, r.failure(what)
+	}
+	return r.Target, nil
+}
+
+// waitResult prints the payload that ended a wait (with --json, as one
+// line) and returns the result.
+func waitResult(cmd *cobra.Command, asJSON bool, payload json.RawMessage, result error) error {
+	if asJSON {
+		var b bytes.Buffer
+		if json.Compact(&b, payload) == nil {
+			fmt.Fprintln(cmd.OutOrStdout(), b.String())
+		}
+	}
+	return result
 }
 
 func newEventsCmd(g *globals) *cobra.Command {

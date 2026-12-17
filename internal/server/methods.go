@@ -135,6 +135,9 @@ func (s *Server) releaseOwned(sess *Session, c *conn, reason string) {
 	for _, b := range sess.allBlocks() {
 		if b.owner == c {
 			b.owner = nil
+			if reason == "lost" {
+				b.lostFrom = c // given back if c returns (SRV-CLIENT-005)
+			}
 			released = released || b.win != nil
 			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", reason))
 		}
@@ -164,21 +167,59 @@ func (s *Server) loseClient(c *conn) bool {
 		return false
 	}
 	c.lostAt = time.Now()
+	c.lostGen++
+	gen := c.lostGen
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			s.emit(sess, "client_connection_changed", append(o("client_id", c.id, "principal", c.principal), c.connectionState()...))
 			s.releaseOwned(sess, c, "lost")
 		}
 	}
-	time.AfterFunc(s.cfg.LostClientTTL, func() { s.expireClient(c) })
+	time.AfterFunc(s.cfg.LostClientTTL, func() { s.expireClient(c, gen) })
 	return true
 }
 
-// expireClient removes a lost client: client_disconnected in each session
-// it was attached to, then client_left (SRV-CLIENT-004).
-func (s *Server) expireClient(c *conn) {
+// restoreClient brings a lost client back when a new connection takes it
+// over (SRV-CLIENT-005): each session it is attached to gets
+// client_connection_changed, then block_owner_changed with reason
+// "restore" for each block it lost whose ownership nobody changed since,
+// then one session_view_changed when one of those is placed. Its expiry
+// is cancelled. Called with s.mu held.
+func (s *Server) restoreClient(c *conn) {
+	c.lostAt = time.Time{}
+	c.lostGen++
+	for _, sess := range s.sessions {
+		if !sess.clients[c] {
+			continue
+		}
+		s.emit(sess, "client_connection_changed", append(o("client_id", c.id, "principal", c.principal), c.connectionState()...))
+		placed := false
+		for _, b := range sess.allBlocks() {
+			if b.lostFrom == c && b.owner == nil {
+				b.owner, b.lostFrom = c, nil
+				placed = placed || b.win != nil
+				s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "restore"))
+			}
+		}
+		if placed {
+			s.bump(sess)
+		}
+	}
+	for _, sess := range s.sessions {
+		for _, b := range sess.allBlocks() {
+			if b.lostFrom == c {
+				b.lostFrom = nil
+			}
+		}
+	}
+}
+
+// expireClient removes a client still lost since loss number gen:
+// client_disconnected in each session it was attached to, then
+// client_left (SRV-CLIENT-004).
+func (s *Server) expireClient(c *conn, gen int) {
 	s.mu.Lock()
-	if s.stopping || !s.conns[c] {
+	if s.stopping || !s.conns[c] || c.lostGen != gen || c.lostAt.IsZero() {
 		s.mu.Unlock()
 		return
 	}
@@ -303,7 +344,7 @@ func (s *Server) announceBlocks(sess *Session, c *conn, blocks []*Block) {
 	for _, b := range blocks {
 		s.emit(sess, "block_created", o("block_id", b.ID))
 		if c != nil && sess.clients[c] {
-			b.owner = c
+			b.owner, b.lostFrom = c, nil
 			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
 		s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))

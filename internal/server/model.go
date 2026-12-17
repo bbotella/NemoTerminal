@@ -66,6 +66,9 @@ type Block struct {
 	term    *termBlock
 	created time.Time
 	owner   *conn // the client that created it, until it disconnects
+	// lostFrom is the lost client that owned it, while nobody else has
+	// changed its ownership (SRV-CLIENT-005).
+	lostFrom *conn
 }
 
 func newWindow(sess *Session, label string, root *Node) *Window {

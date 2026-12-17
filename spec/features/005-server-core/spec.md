@@ -33,7 +33,8 @@ The principal is reported as `{"kind":"peer","transport":"unix","display":"uid N
 ### SRV-HS-001: Hello and welcome
 Verification: diff
 The server MUST implement PROTO-HELLO-001/002. The welcome's `client.id` is a fresh `client:` UUIDv7, and
-`reconnect_token` is 16 random bytes encoded as unpadded base64url (22 characters).
+`reconnect_token` is 16 random bytes encoded as unpadded base64url (22 characters); a hello that takes a
+client back gets that client's ID and `"resumed": true` (SRV-CLIENT-005).
 
 ### SRV-HS-002: Response watermark
 Verification: diff
@@ -131,7 +132,10 @@ dropped first, and an empty result removes the label (a missing `label` counts a
 64 bytes, not valid UTF-8, or holding a control character is refused with `bad_request`, and so is a
 request that names a `client_id`. A change, and only a change, sends `client_changed {"client":CLIENT}` to connections
 watching with `session.attach_all` scope `all`. A label given in the `hello` follows the same rules, but is
-repaired instead of refused: cut to 64 bytes, or dropped when otherwise invalid.
+repaired instead of refused: cut to 64 bytes, or dropped when otherwise invalid. The hello's `kind` is kept
+when it is `cli`, `app`, `agent` or `other`, and its `platform` when it is `macos`, `linux`, `windows`,
+`freebsd`, `ios`, `web` or `other` (compared exactly); any other non-empty value is reported as `other`.
+An empty `kind`, `platform`, `name` or `version` is left out of `info` (observed on Rex 1.0.1).
 
 ### SRV-CLIENT-004: Lost clients
 Verification: unit, conformance
@@ -148,8 +152,30 @@ Watchers of the whole server get nothing more. While lost, the client keeps its 
 default `app` client), and `client.perform` on it fails with `client_unavailable`, status 409, and the
 message `"LABEL" is waiting to reconnect` (or `NAME VERSION is waiting to reconnect` without a label).
 When the 60 seconds are up, each of its sessions gets `client_disconnected` and watchers get `client_left`,
-as for a client that closed, but with no ownership changes. Taking a lost client back with its
-`reconnect_token` is not implemented.
+as for a client that closed, but with no ownership changes. A new connection can take a lost client back
+before then (SRV-CLIENT-005).
+
+### SRV-CLIENT-005: Taking a client back
+Verification: unit, conformance
+Source: rex-observed (Rex 1.0.1; `rex forward new` sends the token after its connection drops). A hello
+may carry `reconnect_token`, the token of the last welcome the client was given. When a client the server
+still holds was given that token, lost or still connected, the new connection becomes that client: the
+welcome has the same `client.id`, a new `reconnect_token` and then `"resumed": true`, and the token shown
+is spent. Any other token (unknown, spent, not a string, or of a client that has left, including one that
+left at once on its drop or whose 60 seconds ran out) is ignored, and the connection is a new client, with
+no `resumed` in its welcome. The client keeps its ID, `principal`, `connected_at`, its sessions (whose
+events reach the new connection without a new `session.attach`, numbered from 1 there), its
+`session.attach_all` scope and its scripts; its `info` becomes the new hello's, repaired as in
+SRV-CLIENT-003, so a label set with `client.set_label` is lost unless the hello repeats it. Taking back a
+lost client ends its 60 seconds; each session it is attached to gets, in session order,
+`client_connection_changed {client_id, principal, connection_state: "connected"}`, then
+`block_owner_changed {block_id, owner, reason: "restore"}` for each block it lost on the drop that no one
+has taken or moved since, then one `session_view_changed` when one of those blocks is placed. Taking over
+a client that is still connected cuts its old connection without a close frame and changes nothing in its
+sessions: no event is sent, and it keeps its blocks. In both cases, when `info` changed, watchers with
+scope `all` then get `client_changed {client}`; nothing else is announced (no `client_joined`,
+`client_left`, `client_connected` or `client_disconnected`). None of these events is sent to the new
+connection itself.
 
 ### CLI-API-001: api describe
 Verification: conformance

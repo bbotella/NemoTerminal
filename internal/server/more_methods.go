@@ -9,6 +9,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -146,6 +147,21 @@ func (s *Server) mClientSetLabel(c *conn, payload json.RawMessage) (any, *proto.
 	return o(), nil
 }
 
+// The client kinds and platforms a hello keeps; any other non-empty value
+// is reported as "other" (SRV-CLIENT-003, observed).
+var (
+	helloKinds     = []string{"cli", "app", "agent", "other"}
+	helloPlatforms = []string{"macos", "linux", "windows", "freebsd", "ios", "web", "other"}
+)
+
+// knownOrOther returns v when it is empty or one of known, else "other".
+func knownOrOther(v string, known []string) string {
+	if v == "" || slices.Contains(known, v) {
+		return v
+	}
+	return "other"
+}
+
 // checkClientLabel returns why a label is refused, or "".
 func checkClientLabel(label string) string {
 	switch {
@@ -167,7 +183,8 @@ func checkClientLabel(label string) string {
 func repairHelloInfo(info proto.ClientInfo) proto.ClientInfo {
 	info.Name = cutBytes(info.Name, 256)
 	info.Version = cutBytes(info.Version, 256)
-	info.Kind = cutBytes(info.Kind, 256)
+	info.Kind = knownOrOther(info.Kind, helloKinds)
+	info.Platform = knownOrOther(info.Platform, helloPlatforms)
 	label := strings.TrimSpace(info.Label)
 	label = cutBytes(label, maxClientLabel)
 	if checkClientLabel(label) != "" {
@@ -279,15 +296,32 @@ func scopeWindow(sessions []*Session, q string) (*Window, string, []*Window) {
 // checkWindowScope refuses a window scope on requests for windows or
 // sessions, which cannot be inside a window (observed).
 func checkWindowScope(req resolveReq) *proto.Error {
-	if req.Scope == nil || req.Scope.Window == "" {
-		return nil
+	// The kinds are checked in the order given (TREE-M-RESOLVE-007).
+	if slices.Contains(req.Kinds, "client") && slices.ContainsFunc(req.Kinds, func(k string) bool { return k != "client" }) {
+		return proto.Errorf("bad_request", "client targets cannot be resolved together with sessions, windows, or blocks")
 	}
 	for _, k := range req.Kinds {
-		if k == "window" || k == "session" {
-			return proto.Errorf("bad_request", "a window scope cannot be used to find a %s", k)
+		switch {
+		case k == "session" && req.Scope != nil:
+			return proto.Errorf("bad_request", "session target requests do not accept a scope")
+		case k == "window" && req.Scope != nil && req.Scope.Window != "":
+			return proto.Errorf("bad_request", "window target requests do not accept a window scope")
 		}
 	}
 	return nil
+}
+
+// notMatchedReason is the reason of a query that matched nothing when the
+// request named several kinds: "no block, window, or session matched"
+// (TREE-M-RESOLVE-007).
+func notMatchedReason(kinds []string) string {
+	switch len(kinds) {
+	case 0, 1:
+		return ""
+	case 2:
+		return "no " + kinds[0] + " or " + kinds[1] + " matched"
+	}
+	return "no " + strings.Join(kinds[:len(kinds)-1], ", ") + ", or " + kinds[len(kinds)-1] + " matched"
 }
 
 func scopeStatusText(st string) string {

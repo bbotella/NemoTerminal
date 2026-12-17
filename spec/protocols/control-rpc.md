@@ -45,6 +45,8 @@ The first message from the client MUST be a `hello` object with these fields:
   - `name`: the client program's name, e.g. `rex` or `nemo`;
   - `version`: the client program's version string.
 - `api_revision`: an integer (required), the newest API revision the client speaks.
+- `reconnect_token`: optional, the token of an earlier welcome, to take that client back
+  (SRV-CLIENT-005). The reference sends it after `type`.
 
 `platform`, `name` and `version` are informational: the server MUST NOT reject a hello because of their
 values. Each client reports its own values; nemo's CLI reports `"name":"nemo"` and its own version and
@@ -63,7 +65,8 @@ The server MUST answer the hello with:
 ```
 `api_revision` is the revision both sides will use (the lower of the two). `api_server_revision` is the
 server's own newest revision. `client.id` identifies this connection as a client. `reconnect_token` lets
-the client resume its identity after reconnecting (see open question Q3).
+a later connection take this client back (SRV-CLIENT-005); a welcome that did so adds `"resumed": true` to
+`client`, after the token.
 
 ### PROTO-HELLO-003: Revision negotiation
 Verification: unit
@@ -140,6 +143,9 @@ code 1000. nemo's CLI MUST behave the same way, so that server-side client event
   on that connection when the request arrived (0 if none). This matches every observed trace; see
   PROTO-REQ-002 and PROTO-EVT-002.
 - **Q2:** Server-level event types and their envelopes.
-- **Q3:** Semantics of `reconnect_token`: lifetime, and what it restores.
+- **Q3 (closed):** Semantics of `reconnect_token`: settled by SRV-CLIENT-005
+  (`spec/features/005-server-core/spec.md`). A token works once, while the server still holds its client
+  (connected, or lost for up to 60 seconds); it restores the client's identity, sessions and the blocks it
+  lost.
 - **Q4:** Exact data-stream framing (`/api/data`, `rex.data.terminal.v1`). `rex block stream` is not
   implemented in Rex 1.0.1, so this needs a test client that uses `data.connect`.

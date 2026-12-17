@@ -1,0 +1,64 @@
+# covers: SRV-CLIENT-005 PROTO-HELLO-001 PROTO-HELLO-002 SRV-CLIENT-004
+# A client whose connection dropped takes itself back with its reconnect
+# token: same ID, its sessions and the blocks it lost, and a new token.
+
+cli new back
+cli ls -q
+stdoutvar SID
+cli block ls -s back -q
+stdoutvar ANCHOR
+
+ctl open watch
+ctl call watch session.attach '{"session_id":"'$SID'"}'
+ctl open all
+ctl call all session.attach_all '{"event_scope":"all"}'
+
+ctl open a '{"kind":"cli","platform":"test","name":"one","version":"1","label":"first"}'
+golden welcome-a
+! stdout resumed
+ctl call a session.attach '{"session_id":"'$SID'"}'
+ctl call a session.new_split '{"session_id":"'$SID'","anchor_id":"'$ANCHOR'","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sh","-c","sleep 600"]}}}}'
+sleep 500ms
+ctl events watch block_owner_changed
+stdout '"reason":"create"'
+
+ctl drop a
+sleep 500ms
+ctl events watch client_connection_changed block_owner_changed session_view_changed
+golden lost
+
+# The token takes the lost client back; the new hello's info replaces the old.
+ctl resume b a '{"kind":"cli","platform":"test","name":"two","version":"2"}'
+golden welcome-b
+stdout '"resumed": true'
+sleep 500ms
+ctl events watch client_connection_changed block_owner_changed session_view_changed client_connected client_disconnected
+golden restored
+ctl events all client_changed client_joined client_left
+golden changed
+ctl call b client.inspect '{"client_id":"'$a_ID'"}'
+stdout '"connection_state": "connected"'
+stdout '"name": "two"'
+! stdout '"label"'
+stdout '"session_ids": \['
+cli block ls -s back --json
+stdout '"owner": "'$a_ID'"'
+
+# The resumed connection hears its session without attaching again.
+cli session rename back back2
+sleep 300ms
+ctl events b session_label_changed
+stdout '"label":"back2"'
+
+# A spent token makes a new client.
+ctl resume c a
+! stdout resumed
+! stdout $a_ID
+
+# A token of a connected client takes it over and cuts the old connection.
+ctl resume d b '{"kind":"cli","platform":"test","name":"two","version":"2"}'
+stdout '"resumed": true'
+sleep 300ms
+! ctl call b server.status
+ctl events watch client_connection_changed block_owner_changed client_disconnected
+! stdout $a_ID

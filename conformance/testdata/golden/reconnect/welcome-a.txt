@@ -1,0 +1,13 @@
+{
+  "type": "welcome",
+  "protocol": "rex.control.v1",
+  "limits": {
+    "max_message_bytes": 1048576
+  },
+  "client": {
+    "id": "<client:1>",
+    "reconnect_token": "<token>"
+  },
+  "api_revision": 31,
+  "api_server_revision": 31
+}

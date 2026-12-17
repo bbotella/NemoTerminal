@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,5 +220,62 @@ func TestClientPerformAndSetScript(t *testing.T) {
 	pe := c.callErr("client.set_script", map[string]any{"scripts": []any{map[string]any{"name": "x", "source": `error("x")`}}})
 	if pe.Code != "bad_request" || !strings.HasPrefix(pe.Message, "client script request: x: x:1: x") {
 		t.Errorf("set_script error: %+v", pe)
+	}
+}
+
+// covers: CFG-KEYMAP-004
+func TestBlockActionShapes(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	var raw struct {
+		Actions []json.RawMessage `json:"actions"`
+	}
+	c.call("client.keymap", map[string]any{"server_actions": "all"}, &raw)
+	byName := map[string]string{}
+	var names []string
+	for _, a := range raw.Actions {
+		var h struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		}
+		_ = json.Unmarshal(a, &h)
+		if h.Kind != "block" {
+			continue
+		}
+		byName[h.Name] = string(a)
+		names = append(names, h.Name)
+	}
+	if !slices.IsSorted(names) || len(names) != len(implementedBlockMethods) {
+		t.Errorf("block actions %v, want the %d implemented methods sorted", names, len(implementedBlockMethods))
+	}
+	clear := byName[TerminalCreator+".clear"]
+	if !regexp.MustCompile(`^\{"name":"com\.superlogical\.terminal\.clear","kind":"block","title":"Clear Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+"\}$`).MatchString(clear) {
+		t.Errorf("clear action = %s", clear)
+	}
+	if want := `"args":{"type":"object","properties":{"cell_height_px":{"type":["null","integer"],"minimum":0,"maximum":4294967295},` +
+		`"cell_width_px":{"type":["null","integer"],"minimum":0,"maximum":4294967295},"columns":{"type":"integer","minimum":0,"maximum":4294967295},` +
+		`"rows":{"type":"integer","minimum":0,"maximum":4294967295}},"required":["columns","rows"],"additionalProperties":false}}`; !strings.HasSuffix(byName[TerminalCreator+".resize"], want) {
+		t.Errorf("resize action = %s", byName[TerminalCreator+".resize"])
+	}
+	if !regexp.MustCompile(`^\{"name":"com\.superlogical\.terminal\.size","kind":"block","description":"[^"]+","args":\{"type":"object","additionalProperties":false\}\}$`).MatchString(byName[TerminalCreator+".size"]) {
+		t.Errorf("size action = %s", byName[TerminalCreator+".size"])
+	}
+
+	// Bindings are checked against the schemas.
+	var km struct {
+		Diagnostics []struct {
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	c.call("client.keymap", map[string]any{"actions": []any{}, "overrides": []any{map[string]any{"name": "o", "bindings": []any{
+		map[string]any{"keys": []string{"cmd+r"}, "action": TerminalCreator + ".resize", "args": map[string]any{"columns": 80}},
+		map[string]any{"keys": []string{"cmd+w"}, "action": TerminalCreator + ".write", "args": map[string]any{"data": "x"}},
+	}}}}, &km)
+	var msgs []string
+	for _, d := range km.Diagnostics {
+		msgs = append(msgs, d.Message)
+	}
+	if !slices.Equal(msgs, []string{`arguments for "com.superlogical.terminal.resize": missing required property "rows"`}) {
+		t.Errorf("diagnostics %q", msgs)
 	}
 }

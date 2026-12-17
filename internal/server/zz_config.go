@@ -159,27 +159,45 @@ func (s *Server) mConfigReload(c *conn, _ json.RawMessage) (any, *proto.Error) {
 // ---- client.keymap ---------------------------------------------------------
 
 // implementedBlockMethods are the terminal block methods nemo answers, which
-// are offered as block actions (CFG-KEYMAP-001).
+// are offered as block actions (CFG-KEYMAP-004).
 var implementedBlockMethods = []string{"blob_read", "clear", "clipboard_read", "format", "input_mode", "modes", "ports",
-	"process", "program_status", "pwd", "reset", "resize", "set_theme", "size", "title", "write"}
+	"process", "program_resume_records", "program_status", "pwd", "reset", "resize", "set_theme", "size", "title", "write"}
 
-// blockActions lists the block actions of the terminal block type.
+// blockActions lists the block actions of the terminal block type, sorted
+// by name (CFG-KEYMAP-004). A method that offers actions of its own (clear
+// and reset) is listed through them: name, title, description, category
+// and keywords, and no arguments. Any other method is an action with its
+// description and its arguments' schema.
 func blockActions() []nlua.KeymapAction {
+	specs := map[string]blockMethodSpec{}
+	for _, m := range terminalMethods() {
+		specs[m.Name] = m
+	}
 	var out []nlua.KeymapAction
-	for _, m := range implementedBlockMethods {
-		a := nlua.KeymapAction{Name: TerminalCreator + "." + m, Kind: "block"}
-		if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", TerminalCreator, m+".json")); err == nil {
-			var spec struct {
-				Input map[string]any `json:"input_schema"`
+	for _, name := range implementedBlockMethods {
+		m, ok := specs[name]
+		if !ok {
+			continue
+		}
+		if len(m.Actions) > 0 {
+			for _, a := range m.Actions {
+				t := blockActionText[a.Name]
+				out = append(out, nlua.KeymapAction{Name: TerminalCreator + "." + a.Name, Kind: "block", Title: t.title,
+					Description: t.description, Category: a.Category, Keywords: t.keywords})
 			}
-			if json.Unmarshal(b, &spec) == nil && spec.Input != nil {
-				a.Args = spec.Input
-			} else {
-				a.Args = map[string]any{"type": "object"}
+			continue
+		}
+		args := nlua.Schema{"type": "object", "additionalProperties": false}
+		if len(m.Args) > 0 {
+			var sc map[string]any
+			if json.Unmarshal(m.Args, &sc) == nil {
+				args = nlua.Schema(sc)
 			}
 		}
-		out = append(out, a)
+		out = append(out, nlua.KeymapAction{Name: TerminalCreator + "." + name, Kind: "block",
+			Description: blockMethodDescriptions[name], Args: args})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 

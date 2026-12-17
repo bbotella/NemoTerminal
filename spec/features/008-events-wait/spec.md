@@ -42,17 +42,34 @@ session follow the server this way (LUA-EVT-003).
 
 ## Waiting
 
-### EVT-WAIT-001: `wait` on a finished program
+### EVT-WAIT-001: `wait` targets
 Verification: conformance
-`wait TARGET` resolves TARGET as a block or a window (a window means its focused block), attaches, and
-asks `block.method process`. If `last_exit` is set, it exits at once: 0 for success, otherwise the exit
-code, writing `Error: exit status N` to stderr.
+Source: rex-observed. `wait TARGET [-s SESSION] [-w WINDOW] [--for DURATION] [--json]` resolves TARGET as a
+block, a window or a session (`target.resolve` kinds `block`, `window`, `session`); with `-s` as a block or a
+window in that session; with `-w` as a block in that window (scoped by `-s` too when given). A failure
+names those kinds: `block, window, or session target "Q" not found: no block, window, or session matched`,
+`block or window target …` or `block target …`, exit 3. An empty TARGET is a usage error (exit 2,
+`target must not be empty`). It then attaches to the target's session. For a
+block it reads `session.describe_block` and `block.method process`: when `last_exit` is set, the wait is
+over at once with that record.
 
-### EVT-WAIT-002: `wait` on a running program
+### EVT-WAIT-002: Waiting for a program
 Verification: conformance
-Otherwise it waits for that block's `child_exited` event (or `block_closed`, which counts as 0) and exits
-as in EVT-WAIT-001. With `--for DURATION` it gives up after DURATION with exit 1 and
+Otherwise a block's wait ends with its `child_exited` event, whose payload is the record. A record with
+`exit_code` 0 is success; another code gives that code modulo 256, and a negative one (a signal) gives 1,
+each with `Error: ` and the record's `error` (else `exit status N`). When the block closes first, or its
+session is destroyed, the wait fails with exit 1 and `Error: block …XXXXXX closed` (the ID's last 6
+characters), the record being `{"block_id"}`. `run --wait` and `split --wait` end the same way, without
+`--json`. With `--for DURATION` it gives up after DURATION with exit 1 and
 `Error: wait timed out after DURATION: context deadline exceeded`. `--timeout` does not bound the wait.
+
+### EVT-WAIT-003: Waiting for a window or a session
+Verification: conformance
+Source: rex-observed. A window's wait reads `session.view` once attached and ends, with success, at its
+`window_closed`, whose payload is the record; the window's program exiting does not end it while the
+window stays. A session's wait ends at its `session_destroyed` (record `{"session_id"}`), and so does a
+window's when its session is destroyed first. With `--json`, `wait` prints the record that ended it as one
+line of JSON, whatever the outcome; nothing is printed on a timeout or a target error.
 
 ### EVT-RUN-001: `run`
 Verification: conformance
@@ -62,3 +79,5 @@ it then behaves as EVT-WAIT-002 for that block: exit status N gives exit N and `
 
 ## Changelog
 - 2026-12-17: first draft from the reference traces.
+- 2026-12-17: `wait` resolves sessions too, takes `-w`, waits for windows and sessions, prints the
+  record with `--json`, and fails when the block closes first (EVT-WAIT-001..003).

@@ -14,6 +14,11 @@
 // only its first N lines). `stdoutvar NAME` keeps the first line of the last
 // stdout in $NAME. $NEMO_TEST_CLI names the CLI binary, for scenarios that
 // run it in the background with `exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK ... &NAME&`.
+//
+// `ctl` drives raw control connections, for what no CLI command does (see
+// ctl_test.go): `ctl open NAME [CLIENT]`, `ctl resume NAME FROM [CLIENT]`,
+// `ctl call NAME METHOD [PAYLOAD]`, `ctl events NAME TYPE...`, `ctl drop NAME`
+// and `ctl close NAME`.
 package conformance
 
 import (
@@ -109,6 +114,7 @@ func TestScenarios(t *testing.T) {
 	serverBin, cliBin := binaries(t)
 	var mu sync.Mutex
 	states := map[string]*scriptState{}
+	ctls := newCtlSet()
 	testscript.Run(t, testscript.Params{
 		Dir:                 "../spec/behavior",
 		RequireExplicitExec: true,
@@ -162,6 +168,7 @@ func TestScenarios(t *testing.T) {
 			mu.Lock()
 			states[env.WorkDir] = st
 			mu.Unlock()
+			env.Defer(func() { ctls.closeAll(env.WorkDir) })
 			env.Setenv("NEMO_TEST_SOCK", st.sock)
 			env.Setenv("NEMO_TEST_CLI", cliBin)
 			return nil
@@ -179,6 +186,8 @@ func TestScenarios(t *testing.T) {
 				}
 				ts.Check(err)
 			},
+			// ctl drives raw control connections (ctl_test.go).
+			"ctl": ctls.cmd,
 			// sleep DURATION pauses the script.
 			"sleep": func(ts *testscript.TestScript, neg bool, args []string) {
 				if len(args) != 1 {

@@ -135,6 +135,18 @@ func TestClientSetLabel(t *testing.T) {
 	if r := repairHelloInfo(proto.ClientInfo{Label: "a\x01b"}); r.Label != "" {
 		t.Errorf("control character label kept as %q, want it dropped", r.Label)
 	}
+	for in, want := range map[[2]string][2]string{
+		{"cli", "macos"}: {"cli", "macos"}, {"agent", "linux"}: {"agent", "linux"}, {"app", "ios"}: {"app", "ios"},
+		{"web", "android"}: {"other", "other"}, {"CLI", "Linux"}: {"other", "other"}, {"", ""}: {"", ""},
+	} {
+		r := repairHelloInfo(proto.ClientInfo{Kind: in[0], Platform: in[1]})
+		if r.Kind != want[0] || r.Platform != want[1] {
+			t.Errorf("hello kind %q platform %q repaired to %q %q, want %q %q", in[0], in[1], r.Kind, r.Platform, want[0], want[1])
+		}
+	}
+	if b, _ := json.Marshal(repairHelloInfo(proto.ClientInfo{Label: "x"})); string(b) != `{"label":"x"}` {
+		t.Errorf("empty info fields written as %s, want them left out", b)
+	}
 }
 
 // covers: SRV-CREATOR-001
@@ -263,5 +275,43 @@ func TestResolveClients(t *testing.T) {
 	}
 	if out.Results[4].Reason == "" {
 		t.Errorf("default client with no app: want a reason")
+	}
+}
+
+// covers: TREE-M-RESOLVE-007
+func TestResolveRefusalsAndReasons(t *testing.T) {
+	ts := startServer(t, nil)
+	a := dial(t, ts)
+	a.createSession("rr", cmdBlock("/bin/sh", "-c", "exec sleep 600"))
+	for _, c := range []struct {
+		kinds []string
+		scope map[string]any
+		msg   string
+	}{
+		{[]string{"client", "block"}, nil, "client targets cannot be resolved together with sessions, windows, or blocks"},
+		{[]string{"session"}, map[string]any{}, "session target requests do not accept a scope"},
+		{[]string{"block", "session"}, map[string]any{"window": "1"}, "session target requests do not accept a scope"},
+		{[]string{"window", "session"}, map[string]any{"window": "1"}, "window target requests do not accept a window scope"},
+		{[]string{"block", "window"}, map[string]any{"window": "1"}, "window target requests do not accept a window scope"},
+	} {
+		req := map[string]any{"kinds": c.kinds, "queries": []string{"x"}}
+		if c.scope != nil {
+			req["scope"] = c.scope
+		}
+		if e := a.callErr("target.resolve", req); e.Code != "bad_request" || e.Message != c.msg {
+			t.Errorf("%v %v: %+v, want bad_request %q", c.kinds, c.scope, e, c.msg)
+		}
+	}
+	for kinds, want := range map[string]string{
+		"block":                "",
+		"block,window":         "no block or window matched",
+		"session,block":        "no session or block matched",
+		"block,window,session": "no block, window, or session matched",
+	} {
+		var out resolveReply
+		a.call("target.resolve", map[string]any{"kinds": strings.Split(kinds, ","), "queries": []string{"zzz"}}, &out)
+		if r := out.Results[0]; r.Status != "not_found" || r.Reason != want {
+			t.Errorf("%s: %+v, want not_found with reason %q", kinds, r, want)
+		}
 	}
 }

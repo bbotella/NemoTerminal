@@ -285,9 +285,22 @@ Verification: unit
 Verification: unit, conformance
 `client.keymap` answers `bindings` (each `{keys, action, args?, source, mode?}`, the top of each stack
 first), `diagnostics` (the last read's, then the keymap's own), `actions` (the config's actions with
-`kind: "lua"`, then the block actions nemo implements with `kind: "block"`; left out when
-`server_actions` is `"none"`), `modes` (`{name, exclusive, blocked?}`, by name) and `config`
+`kind: "lua"`, then the block actions nemo implements with `kind: "block"` as in CFG-KEYMAP-004; left out
+when `server_actions` is `"none"`), `modes` (`{name, exclusive, blocked?}`, by name) and `config`
 (`{path, exists, generation, instance_id, hash}`).
+
+### CFG-KEYMAP-004: Block actions
+Verification: unit, conformance
+Source: rex-observed. The block actions in `client.keymap` are those of the terminal block methods nemo
+answers, sorted by full name (`com.superlogical.terminal.METHOD`). A method that offers actions of its own
+(TREE-M-BLOCKS-002: `clear` and `reset`) appears through them, as `{name, kind: "block", title,
+description, category, keywords}` with the full name of the action and no `args`. Every other method is
+`{name, kind: "block", description, args}`, where `args` is the method's argument schema from
+`spec/api/blocks/` (an object schema with `additionalProperties: false`, with `properties` and `required`
+when it has arguments), its keywords written in the order `type`, `items`, `properties`, `required`,
+`additionalProperties`, `minimum`, `maximum`. Titles and categories are the reference's; descriptions and
+keywords are nemo's own words, and the argument schemas carry no descriptions. Bindings to block actions
+are checked against these schemas (CFG-KEYMAP-003).
 
 ### CFG-KEYMAP-002: Merging a client's keymap
 Verification: unit
@@ -344,7 +357,8 @@ exits 1 like `config check`.
 Verification: conformance
 `actions [--json]` lists the server's actions from `client.keymap {"server_actions":"all"}` as a
 `NAME TITLE ARGS` table, where ARGS lists required arguments then optional ones with `?`, each group
-sorted, or the schema's type when it has no properties. `-C` (client actions) fails: nemo has no app
+sorted, or the schema's type when it has no properties, and is empty for an action without `args` (so a
+block method reads `object` and the `clear` action `Clear Terminal` with no ARGS). `-C` (client actions) fails: nemo has no app
 clients.
 
 ## Open questions
@@ -358,3 +372,4 @@ clients.
 - 2026-12-17: Q1 settled: the per-call mistakes that stop the file (KEY-BIND-003) are what keep the
   previous keymap, closing DEV-016; `rex.unbind` and `rex.mode` argument errors (KEY-UNBIND-002,
   KEY-MODE-002).
+- 2026-12-17: block actions carry the reference's shape and the methods' argument schemas (CFG-KEYMAP-004).

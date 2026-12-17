@@ -1,0 +1,3 @@
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"client_connection_changed","payload":{"client_id":"<client:1>","connection_state":"lost","connection_lost_at":"<time>"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","previous":"<client:1>","reason":"lost"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":3}}}}

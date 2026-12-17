@@ -150,10 +150,11 @@ func TestServerRunListensOnRuntimeDir(t *testing.T) {
 
 // fakeConn records what one control connection did.
 type fakeConn struct {
-	hello   proto.Hello
-	methods []string
-	close   websocket.StatusCode
-	done    chan struct{}
+	hello    proto.Hello
+	methods  []string
+	payloads []json.RawMessage
+	close    websocket.StatusCode
+	done     chan struct{}
 }
 
 // fakeServer is a minimal control endpoint that records connections.
@@ -203,6 +204,7 @@ func startFakeServer(t *testing.T) *fakeServer {
 			var m proto.Message
 			_ = json.Unmarshal(data, &m)
 			fc.methods = append(fc.methods, m.Method)
+			fc.payloads = append(fc.payloads, m.Payload)
 			payload := json.RawMessage(`{}`)
 			if m.Method == "session.list" {
 				payload = json.RawMessage(`{"sessions":[]}`)

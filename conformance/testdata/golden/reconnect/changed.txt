@@ -1,0 +1,2 @@
+{"type":"client_joined","payload":{"client":{"client_id":"<client:1>","info":{"kind":"cli","platform":"other","name":"one","version": "<version>","label":"first"},"connected_at":"<time>","connection_state":"connected"}}}
+{"type":"client_changed","payload":{"client":{"client_id":"<client:1>","info":{"kind":"cli","platform":"other","name":"two","version": "<version>"},"connected_at":"<time>","connection_state":"connected","session_ids":["<session:1>"]}}}

@@ -413,6 +413,7 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	}
 	switch len(found) {
 	case 0:
+		res.Reason = notMatchedReason(req.Kinds)
 	case 1:
 		res.Status, res.Target = "resolved", found[0]
 	default:

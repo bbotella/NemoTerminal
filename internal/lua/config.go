@@ -634,8 +634,13 @@ func equalKeys(a, b []string) bool {
 // checkArgs does the small part of JSON Schema validation the keymap needs:
 // required properties, unknown properties and basic types.
 func checkArgs(schema, args any) string {
-	s, ok := schema.(map[string]any)
-	if !ok {
+	var s map[string]any
+	switch v := schema.(type) {
+	case Schema:
+		s = v
+	case map[string]any:
+		s = v
+	default:
 		return ""
 	}
 	a, _ := args.(map[string]any)

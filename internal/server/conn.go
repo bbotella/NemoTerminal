@@ -19,22 +19,35 @@ import (
 // disconnected instead of growing server memory without limit.
 const maxQueuedBytes = 64 << 20
 
-// conn is one control connection (a client).
+// conn is one client. Its identity (ID, principal, attachments, blocks)
+// outlives its control connection: a client whose connection drops is kept
+// as lost for a while (SRV-CLIENT-004), and a later connection that shows
+// its reconnect token takes it back with a new transport (SRV-CLIENT-005).
 type conn struct {
 	srv       *Server
-	ws        *websocket.Conn
 	id        string // client ID
 	principal Principal
-	info      proto.ClientInfo
+	info      proto.ClientInfo // under srv.mu once registered
 	connected time.Time
 	watch     string    // session.attach_all scope: "", "session" or "all" (under srv.mu)
 	scripts   bool      // it installed client scripts (under srv.mu)
 	lostAt    time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
+	lostGen   int       // counts losses, so that a stale expiry timer does nothing (under srv.mu)
+	token     string    // the reconnect token of the last welcome; "" once used (under srv.mu)
+	// handoff is set by a connection taking this client over while its
+	// current transport still runs; that transport's serve closes it once
+	// it no longer touches the transport (under srv.mu).
+	handoff chan struct{}
+	// ending is set while serve winds a transport down (loss or close), so
+	// a connection taking the client over waits for the outcome (under srv.mu).
+	ending chan struct{}
 
-	// mu guards the outbound queue and seq. It is a leaf lock: it may be
-	// taken while Server.mu is held, never the other way round.
+	// mu guards the transport: ws, the outbound queue and seq. It is a leaf
+	// lock: it may be taken while Server.mu is held, never the other way
+	// round.
 	mu          sync.Mutex
 	cond        *sync.Cond
+	ws          *websocket.Conn
 	queuedBytes int // bytes not yet written, including writeLoop's batch
 	pending     int // messages not yet written, including writeLoop's batch
 	queue       [][]byte
@@ -62,81 +75,195 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes)
-	c := &conn{srv: s, ws: ws, id: proto.NewID("client"), principal: principal, connected: time.Now()}
-	c.cond = sync.NewCond(&c.mu)
-	c.serve(r.Context())
+	s.handshake(r.Context(), ws, principal)
 }
 
-func (c *conn) serve(ctx context.Context) {
-	// Handshake (PROTO-HELLO-001/002).
+// handshake reads the hello, answers it and serves the connection
+// (PROTO-HELLO-001/002). A hello with the reconnect token of a client the
+// server still holds takes that client over (SRV-CLIENT-005).
+func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Principal) {
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	_, data, err := c.ws.Read(hctx)
+	_, data, err := ws.Read(hctx)
 	cancel()
 	if err != nil {
-		c.ws.CloseNow()
+		ws.CloseNow()
 		return
 	}
 	var hello proto.Hello
 	if json.Unmarshal(data, &hello) != nil || hello.Type != "hello" {
-		c.ws.Close(websocket.StatusPolicyViolation, "expected hello")
+		ws.Close(websocket.StatusPolicyViolation, "expected hello")
 		return
 	}
-	c.info = repairHelloInfo(hello.Client) // SRV-CLIENT-003
+	info := repairHelloInfo(hello.Client) // SRV-CLIENT-003
 	// The connection uses the lower of the two revisions; 0 is accepted
 	// and left out of the welcome (PROTO-HELLO-003, observed).
 	rev := min(max(hello.APIRevision, 0), proto.APIRevision)
-	welcome, _ := json.Marshal(proto.Welcome{
-		Type: "welcome", Protocol: proto.Subprotocol,
-		Limits:            proto.Limits{MaxMessageBytes: proto.MaxMessageBytes},
-		Client:            proto.WelcomeClient{ID: c.id, ReconnectToken: proto.NewToken()},
-		APIRevision:       rev,
-		APIServerRevision: proto.APIRevision,
-	})
-	if err := c.ws.Write(ctx, websocket.MessageText, welcome); err != nil {
-		c.ws.CloseNow()
+	token := proto.NewToken()
+	welcome := func(id string, resumed bool) []byte {
+		b, _ := json.Marshal(proto.Welcome{
+			Type: "welcome", Protocol: proto.Subprotocol,
+			Limits:            proto.Limits{MaxMessageBytes: proto.MaxMessageBytes},
+			Client:            proto.WelcomeClient{ID: id, ReconnectToken: token, Resumed: resumed},
+			APIRevision:       rev,
+			APIServerRevision: proto.APIRevision,
+		})
+		return b
+	}
+
+	if c, handled := s.takeOver(hello.Token(), ws, info, token); handled {
+		if c == nil {
+			ws.Close(websocket.StatusGoingAway, "server stopping")
+			return
+		}
+		// The welcome goes out before anything the new transport queued.
+		// A transport that fails here is a drop like any other: serve
+		// finds it broken and the client is lost again.
+		_ = ws.Write(ctx, websocket.MessageText, welcome(c.id, true))
+		c.serve(ctx, ws)
 		return
 	}
 
-	c.srv.mu.Lock()
-	if c.srv.stopping {
-		c.srv.mu.Unlock()
-		c.ws.Close(websocket.StatusGoingAway, "server stopping")
+	c := &conn{srv: s, id: proto.NewID("client"), principal: principal, connected: time.Now(), info: info, token: token, ws: ws}
+	c.cond = sync.NewCond(&c.mu)
+	if err := ws.Write(ctx, websocket.MessageText, welcome(c.id, false)); err != nil {
+		ws.CloseNow()
 		return
 	}
-	c.srv.conns[c] = true
-	c.srv.announceClient(c, true)
-	c.srv.mu.Unlock()
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		ws.Close(websocket.StatusGoingAway, "server stopping")
+		return
+	}
+	s.conns[c] = true
+	s.announceClient(c, true)
+	s.mu.Unlock()
+	c.serve(ctx, ws)
+}
 
+// takeOver gives the client holding token to a new connection with ws,
+// whose hello said info, and issues it newToken (SRV-CLIENT-005). It
+// reports false, changing nothing, when no client holds token, and a nil
+// client when the server stopped meanwhile. A connected
+// client's old transport is cut first, without a close frame; a lost one
+// comes back, telling its sessions and getting back the blocks it lost.
+func (s *Server) takeOver(token string, ws *websocket.Conn, info proto.ClientInfo, newToken string) (*conn, bool) {
+	if token == "" {
+		return nil, false
+	}
+	for {
+		s.mu.Lock()
+		var c *conn
+		for cl := range s.conns {
+			if cl.token == token {
+				c = cl
+				break
+			}
+		}
+		if s.stopping || c == nil {
+			s.mu.Unlock()
+			return nil, false
+		}
+		if ch := c.ending; ch != nil {
+			// Its transport is winding down: see whether it ends lost
+			// or gone, then look again.
+			s.mu.Unlock()
+			<-ch
+			continue
+		}
+		c.token = newToken // the old token is spent
+		if c.lostAt.IsZero() && c.handoff == nil {
+			ch := make(chan struct{})
+			c.handoff = ch
+			s.mu.Unlock()
+			c.closeNow()
+			<-ch
+			s.mu.Lock()
+			if s.stopping {
+				s.mu.Unlock()
+				return nil, true
+			}
+		}
+		// What the takeover announces is not sent on the new transport:
+		// it is installed afterwards.
+		if !c.lostAt.IsZero() {
+			s.restoreClient(c)
+		}
+		if c.info != info {
+			c.info = info
+			s.watchers(o("type", "client_changed", "payload", o("client", s.clientObj(c))), true, map[*conn]bool{c: true})
+		}
+		c.install(ws)
+		s.mu.Unlock()
+		return c, true
+	}
+}
+
+// install gives c a fresh transport. Called with srv.mu held, when no
+// other transport of c runs.
+func (c *conn) install(ws *websocket.Conn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cond == nil {
+		c.cond = sync.NewCond(&c.mu)
+	}
+	c.ws, c.queue, c.queuedBytes, c.pending, c.seq, c.closed = ws, nil, 0, 0, 0, false
+}
+
+// serve runs the transport ws of c until it ends, then settles what the
+// end means for the client: lost, gone, or handed over to a newer
+// connection.
+func (c *conn) serve(ctx context.Context, ws *websocket.Conn) {
 	writerDone := make(chan struct{})
-	go c.writeLoop(writerDone)
-	dropped := c.readLoop(ctx)
-
-	if dropped && c.srv.loseClient(c) {
-		// The client stays listed as lost for a while (SRV-CLIENT-004).
+	go c.writeLoop(ws, writerDone)
+	dropped := c.readLoop(ctx, ws)
+	stopWriter := func() {
 		c.mu.Lock()
 		c.closed = true
 		c.cond.Broadcast()
 		c.mu.Unlock()
 		<-writerDone
-		c.ws.CloseNow()
+	}
+
+	s := c.srv
+	s.mu.Lock()
+	if ch := c.handoff; ch != nil {
+		// A newer connection took the client over (SRV-CLIENT-005).
+		c.handoff = nil
+		s.mu.Unlock()
+		stopWriter()
+		ws.CloseNow()
+		close(ch)
 		return
 	}
-	c.srv.detach(c)
-	c.mu.Lock()
-	c.closed = true
-	c.cond.Broadcast()
-	c.mu.Unlock()
-	<-writerDone
-	c.ws.Close(websocket.StatusNormalClosure, "")
-	c.srv.maybeExitEmpty()
+	ending := make(chan struct{})
+	c.ending = ending
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		c.ending = nil
+		s.mu.Unlock()
+		close(ending)
+	}()
+
+	if dropped && s.loseClient(c) {
+		// The client stays listed as lost for a while (SRV-CLIENT-004).
+		stopWriter()
+		ws.CloseNow()
+		return
+	}
+	s.detach(c)
+	stopWriter()
+	ws.Close(websocket.StatusNormalClosure, "")
+	s.maybeExitEmpty()
 }
 
 // readLoop handles requests one at a time, in order (SRV-DISPATCH-002). It
 // reports whether the connection dropped without the peer closing it: no
 // close frame came, and the server did not close it either.
-func (c *conn) readLoop(ctx context.Context) (dropped bool) {
+func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) {
 	for {
-		typ, data, err := c.ws.Read(ctx)
+		typ, data, err := ws.Read(ctx)
 		if err != nil {
 			if websocket.CloseStatus(err) != -1 || ctx.Err() != nil {
 				return false
@@ -147,7 +274,7 @@ func (c *conn) readLoop(ctx context.Context) (dropped bool) {
 			return !byServer
 		}
 		if typ != websocket.MessageText {
-			c.ws.Close(websocket.StatusUnsupportedData, "binary messages are not used") // PROTO-WS-004
+			ws.Close(websocket.StatusUnsupportedData, "binary messages are not used") // PROTO-WS-004
 			return false
 		}
 		var m proto.Message
@@ -181,7 +308,7 @@ func (c *conn) readLoop(ctx context.Context) (dropped bool) {
 	}
 }
 
-func (c *conn) writeLoop(done chan struct{}) {
+func (c *conn) writeLoop(ws *websocket.Conn, done chan struct{}) {
 	defer close(done)
 	for {
 		c.mu.Lock()
@@ -197,7 +324,7 @@ func (c *conn) writeLoop(done chan struct{}) {
 		c.mu.Unlock()
 		for _, b := range batch {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			err := c.ws.Write(ctx, websocket.MessageText, b)
+			err := ws.Write(ctx, websocket.MessageText, b)
 			cancel()
 			if err != nil {
 				c.closeNow()
@@ -257,10 +384,14 @@ func (c *conn) sendEvent(payload any) {
 	c.enqueueLocked(msg)
 }
 
+// closeNow cuts the current transport without a close frame.
 func (c *conn) closeNow() {
 	c.mu.Lock()
 	c.closed = true
 	c.cond.Broadcast()
+	ws := c.ws
 	c.mu.Unlock()
-	c.ws.CloseNow()
+	if ws != nil {
+		ws.CloseNow()
+	}
 }
