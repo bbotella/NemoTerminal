@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,5 +200,53 @@ func TestResumeOwnerExit(t *testing.T) {
 	_ = json.Unmarshal(evs[len(evs)-1].Payload, &p)
 	if p.Payload.Reason != "owner_exited" || len(p.Payload.Records) != 0 {
 		t.Fatalf("event = %s", evs[len(evs)-1].Raw)
+	}
+}
+
+// covers: RESUME-SRV-004
+func TestShellLineQuoting(t *testing.T) {
+	argv := []string{"/bin/prog", "it's", `back\slash`, "$HOME", ""}
+	if got, want := shellLine("posix", argv), `'/bin/prog' 'it'\''s' 'back\slash' '$HOME' ''`; got != want {
+		t.Errorf("posix = %s, want %s", got, want)
+	}
+	if got, want := shellLine("fish", argv), `'/bin/prog' 'it\'s' 'back\\slash' '$HOME' ''`; got != want {
+		t.Errorf("fish = %s, want %s", got, want)
+	}
+	// Round trip through a real POSIX shell.
+	out, err := exec.Command("/bin/sh", "-c", "printf '%s|' "+shellLine("posix", argv[1:])).Output()
+	if err != nil || string(out) != `it's|back\slash|$HOME||` {
+		t.Errorf("sh printed %q, %v", out, err)
+	}
+}
+
+// detectPolicy names sleep as a detected program and trusts it.
+type detectPolicy struct{ fakePolicy }
+
+func (detectPolicy) Detect(in ResumeInput) (ResumeDecision, bool) {
+	if len(in.Launch) > 0 && filepath.Base(in.Launch[0]) == "sleep" {
+		return ResumeDecision{Trusted: true, Rule: "sleep", Command: in.Launch}, true
+	}
+	return ResumeDecision{}, false
+}
+
+// covers: RESUME-SRV-005
+func TestResumeDetected(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	ts := startServer(t, func(c *Config) { c.ResumePolicy = detectPolicy{} })
+	c := dial(t, ts)
+	cr := c.createSession("det", &layout{Block: &blockSpec{Label: "shell"}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	if r := c.resumeRecords(sid, bid); len(r.Records) != 0 {
+		t.Fatalf("records before = %+v", r)
+	}
+	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "write",
+		"args": map[string]any{"data": "sleep 30\r"}}, nil)
+	var raw json.RawMessage
+	waitFor(t, 5*time.Second, "a detected record", func() bool {
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "program_resume_records"}, &raw)
+		return strings.Contains(string(raw), `"source":"detected"`)
+	})
+	if !strings.Contains(string(raw), `"command":["sleep","30"]`) || !strings.Contains(string(raw), `"trusted":true`) {
+		t.Errorf("record = %s", raw)
 	}
 }
