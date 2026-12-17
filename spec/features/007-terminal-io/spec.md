@@ -60,9 +60,11 @@ is nemo's)
 A pane's program talks to the server's emulator, not to the terminal the server was started from, so
 variables describing that outer terminal are left out of the child environment: `TERM`, `COLORTERM`,
 `COLORFGBG`, `TERMINFO`, `STY`, `WINDOW`, `WINDOWID`, `SCREENDIR`, `CONEMUANSI`, and every variable
-whose name starts with `TERM_`, `TERMINAL_`, `TERMINFO_`, `LC_TERMINAL`, `GHOSTTY_`, `KITTY_`, `WEZTERM_`,
+whose name starts with `TERM_`, `TERMINAL_`, `LC_TERMINAL`, `GHOSTTY_`, `KITTY_`, `WEZTERM_`,
 `ITERM`, `KONSOLE_`, `ALACRITTY_`, `WT_`, `VTE_`, `VSCODE_`, `WARP_`, `HYPER_`, `TABBY_`, `CONEMU`,
-`TMUX`, `ZELLIJ` or `STY_`. Other variables (`EDITOR`, `PATH`, `WINDOW_X`, …) are passed on.
+`TMUX`, `ZELLIJ` or `STY_`. Other variables (`EDITOR`, `PATH`, `WINDOW_X`, …) are passed on. `TERMINFO_DIRS` is passed on too, though
+the reference drops it (DEV-046): it is the account's search path, and the pane's `TERM` is chosen with it
+(TI-FIND-001), so a pane must find the entry where the choice found it.
 
 ### TERM-ENV-003: TERM_PROGRAM
 Verification: unit
@@ -73,7 +75,7 @@ version. The `terminal.program` and `terminal.program_version` settings (CFG-SET
 `TERM_PROGRAM_VERSION` out; `terminal.program = false` leaves out both; `terminal.program_version`
 alone replaces the version and keeps the name. The values in force are those of the configuration the
 server last read successfully, when the pane starts (a reload does not change running panes). A
-client's `env` option cannot replace either variable.
+client's `env` option cannot set either variable, also when the setting leaves them out.
 
 ### TERM-VT-001: Terminal state
 Verification: unit

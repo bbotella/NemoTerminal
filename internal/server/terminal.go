@@ -320,7 +320,8 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 
 func reservedEnv(k string) bool {
 	switch k {
-	case "REX_BLOCK", "NEMO_BLOCK", "REX_SESSION", "NEMO_SESSION", "REX_SERVER", "NEMO_SERVER", resume.EnvToken:
+	case "REX_BLOCK", "NEMO_BLOCK", "REX_SESSION", "NEMO_SESSION", "REX_SERVER", "NEMO_SERVER", resume.EnvToken,
+		"TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION":
 		return true
 	}
 	return false

@@ -8,14 +8,16 @@ import "strings"
 // outerTerminalVar reports whether an environment variable describes the
 // terminal the server was started from rather than the pane's own terminal:
 // such variables are left out of a pane's environment (TERM-ENV-002). The
-// families are those the reference removes (observed).
+// families are those the reference removes (observed), except that
+// TERMINFO_DIRS is kept: it is the account's own search path, and the
+// pane's TERM is chosen with it (TI-FIND-001).
 func outerTerminalVar(k string) bool {
 	switch k {
 	case "TERM", "COLORTERM", "COLORFGBG", "STY", "WINDOW", "WINDOWID", "SCREENDIR", "CONEMUANSI", "TERMINFO":
 		return true
 	}
 	for _, p := range []string{
-		"TERM_", "TERMINAL_", "TERMINFO_", "LC_TERMINAL",
+		"TERM_", "TERMINAL_", "LC_TERMINAL",
 		"GHOSTTY_", "KITTY_", "WEZTERM_", "ITERM", "KONSOLE_", "ALACRITTY_", "WT_", "VTE_",
 		"VSCODE_", "WARP_", "HYPER_", "TABBY_", "CONEMU", "TMUX", "ZELLIJ", "STY_",
 	} {
