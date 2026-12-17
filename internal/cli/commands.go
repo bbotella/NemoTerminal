@@ -1119,7 +1119,7 @@ func newWaitCmd(g *globals) *cobra.Command {
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().StringVarP(&win, "window", "w", "", "look for TARGET in window WINDOW")
 	c.Flags().DurationVar(&forDur, "for", 0, "stop waiting after DURATION")
-	c.Flags().BoolVar(&asJSON, "json", false, "write what ended the wait as one line of JSON")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the record that finished the wait, as JSON")
 	return c
 }
 

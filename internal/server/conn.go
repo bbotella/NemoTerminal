@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -155,7 +156,7 @@ func (s *Server) takeOver(token string, ws *websocket.Conn, info proto.ClientInf
 		s.mu.Lock()
 		var c *conn
 		for cl := range s.conns {
-			if cl.token == token {
+			if cl.token != "" && subtle.ConstantTimeCompare([]byte(cl.token), []byte(token)) == 1 {
 				c = cl
 				break
 			}
