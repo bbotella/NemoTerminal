@@ -6,7 +6,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/bbotella/NemoTerminal/internal/ghostty"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +32,9 @@ func newGhosttyCmd(g *globals) *cobra.Command {
 			if runtime.GOOS != "darwin" {
 				return fmt.Errorf("nemo ghostty needs Ghostty's AppleScript support, which is macOS only")
 			}
-			return runGhostty(cmd, g, sess, once)
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return runGhostty(ctx, cmd.ErrOrStderr(), g, sess, once, ghostty.OSAScript{})
 		},
 	}
 	c.Flags().StringVarP(&sess, "session", "s", "", "show session SESSION")
@@ -37,9 +42,10 @@ func newGhosttyCmd(g *globals) *cobra.Command {
 	return c
 }
 
-func runGhostty(cmd *cobra.Command, g *globals, sessFlag string, once bool) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+// runGhostty mirrors a session through scripter until ctx ends, the session
+// is destroyed or the connection closes; with once it mirrors once and
+// returns (GHOSTTY-FOLLOW-001). Sync errors while following go to errw.
+func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string, once bool, scripter ghostty.Scripter) error {
 	rctx, cancel := context.WithTimeout(ctx, g.timeout)
 	c, err := g.dial(rctx, true)
 	if err != nil {
@@ -61,7 +67,7 @@ func runGhostty(cmd *cobra.Command, g *globals, sessFlag string, once bool) erro
 	if err != nil {
 		return err
 	}
-	gh := ghostty.Ghostty{S: ghostty.OSAScript{}}
+	gh := ghostty.Ghostty{S: scripter}
 	vctx, vcancel := context.WithTimeout(ctx, g.timeout)
 	_, err = gh.Version(vctx)
 	vcancel()
@@ -105,15 +111,20 @@ func runGhostty(cmd *cobra.Command, g *globals, sessFlag string, once bool) erro
 			case "session_destroyed":
 				return nil
 			case "session_view_changed":
-				var raw json.RawMessage
 				vctx, vcancel := context.WithTimeout(ctx, g.timeout)
 				raw, err := c.CallRaw(vctx, "session.view", map[string]string{"session_id": sid})
 				vcancel()
+				var pe *proto.Error
+				if errors.As(err, &pe) && pe.Code == "session_not_found" {
+					// Destroyed: its view changes can come before
+					// session_destroyed.
+					return nil
+				}
 				if err != nil {
 					return err
 				}
 				if err := sync(raw); err != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), "nemo ghostty:", err)
+					fmt.Fprintln(errw, "nemo ghostty:", err)
 				}
 			}
 		}

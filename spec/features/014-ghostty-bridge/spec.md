@@ -16,21 +16,32 @@ selected tab.
 
 ### GHOSTTY-MIRROR-002: Growing
 Verification: unit
-After every `session_view_changed`, the bridge re-reads the view. A new window becomes a new tab. A new
-block in a known tab splits the surface of the neighbour it was split from (the last block of the
-`before` side, or the first of the `after` side), towards the new block's side. Re-reading an unchanged
-view issues no Ghostty commands.
+After every `session_view_changed`, the bridge re-reads the view. It only acts on session windows whose
+split tree changed since it last mirrored them; a change of ratios alone does not count. A new window
+becomes a new tab. In a known tab, every new subtree whose sibling is a single shown block is added by
+splitting that block's surface towards the new subtree's side, and the subtree is then built as in
+GHOSTTY-MIRROR-001. Ghostty can only split one surface, not a group of them, so when a new subtree's
+sibling is itself a split (for example a block split off to the right of a stacked pair), the bridge
+opens a new tab with the whole tree and then closes the old tab; the rebuilt tab ends up last in the tab
+bar. Re-reading an unchanged view issues no Ghostty commands.
 
 ### GHOSTTY-CLOSE-001: Closing
 Verification: conformance
 A block that closes ends its attach (EXIT), and Ghostty closes the surface because the surface command
-ends (`wait after command` false). Closing a Ghostty surface only ends that attach; the block keeps
-running (ARCH-ATTACH-001).
+ends (`wait after command` false). The bridge forgets blocks and windows that are no longer in the view.
+Closing a Ghostty surface, tab or window only ends those attaches; the blocks keep running
+(ARCH-ATTACH-001). Before it changes anything in Ghostty, the bridge lists Ghostty's windows, tabs and
+terminals and forgets those that are gone. A block or session window whose surface or tab the user closed
+is shown again the next time the split tree of its session window changes, or when `nemo ghostty` starts
+again; until then it stays hidden. When the bridge's Ghostty window is gone, the next tab it needs opens a
+new window.
 
 ### GHOSTTY-FOLLOW-001: Lifetime
 Verification: conformance
 The bridge follows the session until the session is destroyed, the connection ends or it is
-interrupted. `--once` mirrors the current layout and exits.
+interrupted, and then exits 0 (1 when the connection ends). A destroyed session can report view changes
+before it reports its destruction; when re-reading the view finds no such session, the bridge exits as if
+the session had been destroyed. `--once` mirrors the current layout and exits.
 
 ### GHOSTTY-PERM-001: Permissions
 Verification: manual
@@ -40,3 +51,5 @@ naming System Settings > Privacy & Security > Automation, after `--timeout`.
 
 ## Changelog
 - 2026-12-17: first draft.
+- 2026-12-17: review 4ac0351: only changed trees are mirrored; group splits rebuild the tab; closing in
+  Ghostty detaches until the session window's tree changes.

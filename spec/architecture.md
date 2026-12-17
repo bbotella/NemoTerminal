@@ -74,7 +74,7 @@ showed MUST keep running on the server.
 | `pkg/clientcore` | Connection, target resolution, keymap engine, actions. **No server imports.** | proto |
 | `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore |
 | `internal/attach` | Single-pane relay | clientcore |
-| `internal/ghostty` | AppleScript bridge (darwin build tag) | clientcore |
+| `internal/ghostty` | AppleScript bridge; builds on every platform, `nemo ghostty` refuses to run off macOS | clientcore |
 
 ## Spikes before feature specs are finalised
 | ID | Question | Settled by |

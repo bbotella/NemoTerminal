@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // View is the part of a session view (TREE-M-VIEW-001) the bridge uses.
@@ -74,16 +75,47 @@ func ParseView(raw []byte) (View, error) {
 	return v, err
 }
 
+// shape describes a split tree without its ratios: two trees with the same
+// shape show the same blocks in the same arrangement.
+func (n *Node) shape(b *strings.Builder) {
+	switch {
+	case n == nil:
+		b.WriteString("-")
+	case n.Split == nil:
+		b.WriteString(n.BlockID)
+	default:
+		b.WriteString("(" + n.Split.Direction + " ")
+		n.Split.Before.shape(b)
+		b.WriteString(" ")
+		n.Split.After.shape(b)
+		b.WriteString(")")
+	}
+}
+
+func (n *Node) leaves(out []string) []string {
+	switch {
+	case n == nil:
+	case n.Split == nil:
+		out = append(out, n.BlockID)
+	default:
+		out = n.Split.After.leaves(n.Split.Before.leaves(out))
+	}
+	return out
+}
+
 // Bridge mirrors one session into one Ghostty window (GHOSTTY-MIRROR-001).
+// It remembers what it created and, before changing anything, checks it
+// against what Ghostty still has (GHOSTTY-CLOSE-001).
 type Bridge struct {
 	G Ghostty
 	// Attach returns what the surface for a block runs (nemo attach).
 	Attach func(blockID string) Surface
 
-	window string            // Ghostty window ID
-	tabs   map[string]string // Rex window ID -> Ghostty tab ID
+	window string            // Ghostty window ID ("" when there is none)
+	tabs   map[string]string // session window ID -> Ghostty tab ID
 	terms  map[string]string // block ID -> Ghostty terminal ID
-	active string            // last Rex window made the selected tab
+	shapes map[string]string // session window ID -> shape last mirrored
+	active string            // session window last made the selected tab
 }
 
 // Terminal returns the Ghostty terminal showing a block.
@@ -92,48 +124,151 @@ func (b *Bridge) Terminal(blockID string) (string, bool) {
 	return t, ok
 }
 
-// Sync brings Ghostty in line with a view: new windows become tabs and new
-// blocks become splits (GHOSTTY-MIRROR-001/002). Closed blocks need nothing:
-// their attach ends and Ghostty closes the surface (GHOSTTY-CLOSE-001).
+// Tab returns the Ghostty tab showing a session window.
+func (b *Bridge) Tab(windowID string) (string, bool) {
+	t, ok := b.tabs[windowID]
+	return t, ok
+}
+
+// Sync brings Ghostty in line with a view (GHOSTTY-MIRROR-001/002). Only
+// session windows whose split tree changed since the last Sync are touched:
+// a new one becomes a tab, a changed one grows by splits, or is rebuilt as a
+// new tab when splitting cannot reproduce its tree. A surface, tab or window
+// the user closed in Ghostty is forgotten and shown again the next time its
+// session window's tree changes (GHOSTTY-CLOSE-001).
 func (b *Bridge) Sync(ctx context.Context, v View) error {
 	if b.tabs == nil {
-		b.tabs, b.terms = map[string]string{}, map[string]string{}
+		b.tabs, b.terms, b.shapes = map[string]string{}, map[string]string{}, map[string]string{}
 	}
+	roots := map[string]*Node{}
+	shapes := map[string]string{}
+	blocks := map[string]bool{}
+	work := false
 	for _, w := range v.Windows {
 		root := w.tiled()
 		if root == nil {
 			continue
 		}
-		if _, ok := b.tabs[w.WindowID]; !ok {
-			first := root.firstLeaf()
-			var tab, term string
-			var err error
-			if b.window == "" {
-				b.window, tab, term, err = b.G.NewWindow(ctx, b.Attach(first))
-			} else {
-				tab, term, err = b.G.NewTab(ctx, b.window, b.Attach(first))
-			}
-			if err != nil {
-				return fmt.Errorf("opening a tab for %s: %w", w.WindowID, err)
-			}
-			b.tabs[w.WindowID] = tab
-			b.terms[first] = term
-			if err := b.build(ctx, root, term); err != nil {
-				return err
-			}
-			continue
+		var sb strings.Builder
+		root.shape(&sb)
+		roots[w.WindowID], shapes[w.WindowID] = root, sb.String()
+		for _, id := range root.leaves(nil) {
+			blocks[id] = true
 		}
-		if err := b.grow(ctx, root); err != nil {
-			return err
+		if b.shapes[w.WindowID] != shapes[w.WindowID] {
+			work = true
 		}
 	}
+	// Forget what the server no longer has. Ghostty closes those surfaces
+	// itself when their attach ends.
+	for id := range b.terms {
+		if !blocks[id] {
+			delete(b.terms, id)
+		}
+	}
+	for id := range b.shapes {
+		if roots[id] == nil {
+			delete(b.shapes, id)
+			delete(b.tabs, id)
+		}
+	}
+	if _, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
+		work = true
+	}
+	if !work {
+		return nil
+	}
+	// Forget what the user closed in Ghostty.
+	if b.window != "" {
+		st, err := b.G.List(ctx)
+		if err != nil {
+			return fmt.Errorf("listing Ghostty windows: %w", err)
+		}
+		b.prune(st)
+	}
+	for _, w := range v.Windows {
+		root := roots[w.WindowID]
+		if root == nil || b.shapes[w.WindowID] == shapes[w.WindowID] {
+			continue
+		}
+		if err := b.syncWindow(ctx, w.WindowID, root); err != nil {
+			// Retry this window at the next Sync, after a new listing.
+			delete(b.shapes, w.WindowID)
+			return err
+		}
+		b.shapes[w.WindowID] = shapes[w.WindowID]
+	}
 	if tab, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
-		b.active = v.ActiveWindowID
 		if err := b.G.SelectTab(ctx, b.window, tab); err != nil {
 			return err
 		}
+		b.active = v.ActiveWindowID
 	}
 	return nil
+}
+
+// prune drops the window, tabs and terminals Ghostty no longer has.
+func (b *Bridge) prune(st State) {
+	if !st.Windows[b.window] {
+		b.window = ""
+	}
+	for id, tab := range b.tabs {
+		if w, ok := st.Tabs[tab]; !ok || w != b.window {
+			delete(b.tabs, id)
+			if b.active == id {
+				b.active = ""
+			}
+		}
+	}
+	for id, term := range b.terms {
+		if _, ok := st.Terms[term]; !ok {
+			delete(b.terms, id)
+		}
+	}
+}
+
+// syncWindow mirrors one session window whose tree changed.
+func (b *Bridge) syncWindow(ctx context.Context, id string, root *Node) error {
+	tab, ok := b.tabs[id]
+	if !ok {
+		return b.newTab(ctx, id, root)
+	}
+	if b.knownIn(root) > 0 && b.growable(root) {
+		return b.grow(ctx, root)
+	}
+	// Splits cannot reproduce the tree: open the tab again, then close the
+	// old one (closing it first could close the window with it).
+	for _, blk := range root.leaves(nil) {
+		delete(b.terms, blk)
+	}
+	if err := b.newTab(ctx, id, root); err != nil {
+		return err
+	}
+	return b.G.CloseTab(ctx, b.window, tab)
+}
+
+// newTab opens a tab (and the window, when there is none) for a session
+// window and builds its tree.
+func (b *Bridge) newTab(ctx context.Context, id string, root *Node) error {
+	first := root.firstLeaf()
+	var tab, term string
+	var err error
+	if b.window == "" {
+		var win string
+		win, tab, term, err = b.G.NewWindow(ctx, b.Attach(first))
+		if err == nil {
+			b.window = win
+		}
+	} else {
+		tab, term, err = b.G.NewTab(ctx, b.window, b.Attach(first))
+	}
+	if err != nil {
+		return fmt.Errorf("opening a tab for %s: %w", id, err)
+	}
+	b.tabs[id] = tab
+	b.terms[first] = term
+	b.active = "" // the new tab took the selection
+	return b.build(ctx, root, term)
 }
 
 func direction(split string, before bool) Direction {
@@ -166,40 +301,61 @@ func (b *Bridge) build(ctx context.Context, n *Node, term string) error {
 	return b.build(ctx, n.Split.After, t2)
 }
 
-// grow adds the blocks of a known tab that have no terminal yet, splitting
-// the neighbour they were split from.
+// knownIn counts the blocks of a subtree that have a terminal.
+func (b *Bridge) knownIn(n *Node) int {
+	k := 0
+	for _, blk := range n.leaves(nil) {
+		if _, ok := b.terms[blk]; ok {
+			k++
+		}
+	}
+	return k
+}
+
+// growable reports whether splitting terminals turns what Ghostty shows of
+// a tree (its known blocks) into the whole tree. That holds when every
+// subtree with no terminal is the sibling of a single known block: Ghostty
+// splits one terminal, never a group of them.
+func (b *Bridge) growable(n *Node) bool {
+	if n == nil || n.Split == nil {
+		return true
+	}
+	s := n.Split
+	kb, ka := b.knownIn(s.Before), b.knownIn(s.After)
+	switch {
+	case kb == 0:
+		return s.After != nil && s.After.Split == nil
+	case ka == 0:
+		return s.Before != nil && s.Before.Split == nil
+	}
+	return b.growable(s.Before) && b.growable(s.After)
+}
+
+// grow adds the blocks that have no terminal yet to a tree that growable
+// accepted, splitting the single block each new subtree sits next to.
 func (b *Bridge) grow(ctx context.Context, n *Node) error {
 	if n == nil || n.Split == nil {
 		return nil
 	}
 	s := n.Split
-	_, beforeKnown := b.terms[s.Before.firstLeaf()]
-	_, afterKnown := b.terms[s.After.firstLeaf()]
+	kb, ka := b.knownIn(s.Before), b.knownIn(s.After)
 	switch {
-	case beforeKnown && !afterKnown:
-		anchor := b.terms[s.Before.lastLeaf()]
-		if anchor == "" {
-			anchor = b.terms[s.Before.firstLeaf()]
-		}
+	case kb > 0 && ka == 0:
 		first := s.After.firstLeaf()
-		t, err := b.G.Split(ctx, anchor, direction(s.Direction, false), b.Attach(first))
+		t, err := b.G.Split(ctx, b.terms[s.Before.BlockID], direction(s.Direction, false), b.Attach(first))
 		if err != nil {
-			return err
+			return fmt.Errorf("splitting for %s: %w", first, err)
 		}
 		b.terms[first] = t
-		if err := b.build(ctx, s.After, t); err != nil {
-			return err
-		}
-	case afterKnown && !beforeKnown:
+		return b.build(ctx, s.After, t)
+	case ka > 0 && kb == 0:
 		first := s.Before.firstLeaf()
-		t, err := b.G.Split(ctx, b.terms[s.After.firstLeaf()], direction(s.Direction, true), b.Attach(first))
+		t, err := b.G.Split(ctx, b.terms[s.After.BlockID], direction(s.Direction, true), b.Attach(first))
 		if err != nil {
-			return err
+			return fmt.Errorf("splitting for %s: %w", first, err)
 		}
 		b.terms[first] = t
-		if err := b.build(ctx, s.Before, t); err != nil {
-			return err
-		}
+		return b.build(ctx, s.Before, t)
 	}
 	if err := b.grow(ctx, s.Before); err != nil {
 		return err

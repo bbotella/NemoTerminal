@@ -6,47 +6,60 @@ package ghostty
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// fake records scripts and answers with numbered IDs.
-type fake struct {
-	scripts []string
-	n       int
-}
-
-func (f *fake) Run(_ context.Context, s string) (string, error) {
-	f.scripts = append(f.scripts, s)
-	f.n++
-	switch {
-	case strings.Contains(s, "new window"):
-		return fmt.Sprintf("W%d\tT%d\tS%d", f.n, f.n, f.n), nil
-	case strings.Contains(s, "new tab"):
-		return fmt.Sprintf("T%d\tS%d", f.n, f.n), nil
-	case strings.Contains(s, "split terminal"):
-		return fmt.Sprintf("S%d", f.n), nil
-	}
-	return "", nil
-}
-
-var reSplit = regexp.MustCompile(`split terminal id "(S\d+)" direction (\w+)`)
-
-func (f *fake) splits() []string {
-	var out []string
-	for _, s := range f.scripts {
-		if m := reSplit.FindStringSubmatch(s); m != nil {
-			out = append(out, m[1]+" "+m[2])
-		}
-	}
-	return out
-}
-
-func newBridge(f *fake) *Bridge {
+func newBridge(f *Fake) *Bridge {
 	return &Bridge{G: Ghostty{S: f}, Attach: func(id string) Surface {
 		return Surface{Command: []string{"/usr/local/bin/nemo", "attach", "-b", id}}
 	}}
+}
+
+// doSync parses a view and syncs it, returning the commands it issued.
+func doSync(t *testing.T, f *Fake, b *Bridge, view string) string {
+	t.Helper()
+	before := len(f.Commands())
+	v, err := ParseView([]byte(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Sync(context.Background(), v); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(f.Commands()[before:], ",")
+}
+
+// oneWindow is a view with one session window w holding layout.
+func oneWindow(layout string) string {
+	return windows("", "w", layout)
+}
+
+// windows is a view of session windows given as id, layout pairs.
+func windows(active string, pairs ...string) string {
+	var ws []string
+	for i := 0; i < len(pairs); i += 2 {
+		ws = append(ws, fmt.Sprintf(`{"window_id":%q,"layers":[{"kind":"tiled","layout":%s}]}`, pairs[i], pairs[i+1]))
+	}
+	return fmt.Sprintf(`{"session_id":"session:1","active_window_id":%q,"windows":[%s]}`, active, strings.Join(ws, ","))
+}
+
+func leaf(id string) string { return fmt.Sprintf(`{"block_id":%q}`, id) }
+
+func split(dir, before, after string) string {
+	return fmt.Sprintf(`{"split":{"direction":%q,"ratio":0.5,"before":%s,"after":%s}}`, dir, before, after)
+}
+
+func wantTerms(t *testing.T, b *Bridge, want map[string]string) {
+	t.Helper()
+	for blk, term := range want {
+		got, ok := b.Terminal(blk)
+		if term == "" && ok {
+			t.Errorf("block %s still mapped to %s", blk, got)
+		} else if term != "" && got != term {
+			t.Errorf("block %s on %q, want %s", blk, got, term)
+		}
+	}
 }
 
 const viewJSON = `{"session_id":"session:1","active_window_id":"window:2","windows":[
@@ -57,54 +70,147 @@ const viewJSON = `{"session_id":"session:1","active_window_id":"window:2","windo
 
 // covers: GHOSTTY-MIRROR-001
 func TestMirrorBuildsLayout(t *testing.T) {
-	f := &fake{}
+	f := &Fake{}
 	b := newBridge(f)
-	v, err := ParseView([]byte(viewJSON))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Sync(context.Background(), v); err != nil {
-		t.Fatal(err)
-	}
 	// a is the window's first surface (S1); b splits right of a; c splits
 	// below b; d is a new tab; window:2 becomes the selected tab.
-	if got, want := strings.Join(f.splits(), ","), "S1 right,S2 down"; got != want {
-		t.Fatalf("splits = %s, want %s", got, want)
+	got := doSync(t, f, b, viewJSON)
+	if want := "window,split S1 right,split S2 down,tab W1,select T2"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
 	}
-	for blk, term := range map[string]string{"a": "S1", "b": "S2", "c": "S3", "d": "S4"} {
-		if got, _ := b.Terminal(blk); got != term {
-			t.Errorf("block %s on %q, want %s", blk, got, term)
-		}
-	}
-	last := f.scripts[len(f.scripts)-1]
-	if !strings.Contains(last, `select tab (tab id "T4" of window id "W1")`) {
-		t.Errorf("last script %q does not select the active tab", last)
-	}
-	if !strings.Contains(f.scripts[0], `set command of cfg to "/usr/local/bin/nemo attach -b a"`) {
-		t.Errorf("first surface command wrong: %s", f.scripts[0])
+	wantTerms(t, b, map[string]string{"a": "S1", "b": "S2", "c": "S3", "d": "S4"})
+	if !strings.Contains(f.Scripts()[0], `set command of cfg to "/usr/local/bin/nemo attach -b a"`) {
+		t.Errorf("first surface command wrong: %s", f.Scripts()[0])
 	}
 }
 
 // covers: GHOSTTY-MIRROR-002
 func TestMirrorGrowsNewSplit(t *testing.T) {
-	f := &fake{}
+	f := &Fake{}
 	b := newBridge(f)
-	v, _ := ParseView([]byte(`{"windows":[{"window_id":"w","layers":[{"kind":"tiled","layout":{"block_id":"a"}}]}]}`))
-	if err := b.Sync(context.Background(), v); err != nil {
-		t.Fatal(err)
-	}
+	doSync(t, f, b, oneWindow(leaf("a")))
 	// a was split above: the new block is before it.
-	v, _ = ParseView([]byte(`{"windows":[{"window_id":"w","layers":[{"kind":"tiled","layout":{"split":{"direction":"vertical","ratio":0.3,"before":{"block_id":"n"},"after":{"block_id":"a"}}}}]}]}`))
-	if err := b.Sync(context.Background(), v); err != nil {
+	v := oneWindow(split("vertical", leaf("n"), leaf("a")))
+	if got, want := doSync(t, f, b, v), "list,split S1 up"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+	// Re-reading an unchanged view issues no commands, nor does a change of
+	// ratios alone.
+	if got := doSync(t, f, b, v); got != "" {
+		t.Fatalf("unchanged view ran %s", got)
+	}
+	if got := doSync(t, f, b, strings.Replace(v, "0.5", "0.2", 1)); got != "" {
+		t.Fatalf("ratio change ran %s", got)
+	}
+}
+
+// covers: GHOSTTY-MIRROR-002
+func TestMirrorRebuildsGroupSplit(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, oneWindow(split("vertical", leaf("a"), leaf("b"))))
+	// c is split right of the group a/b. Splitting b would give a/(b|c), so
+	// the tab is opened again with (a/b)|c and the old tab closed.
+	got := doSync(t, f, b, oneWindow(split("horizontal", split("vertical", leaf("a"), leaf("b")), leaf("c"))))
+	if want := "list,tab W1,split S3 right,split S3 down,close T1"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+	wantTerms(t, b, map[string]string{"a": "S3", "b": "S5", "c": "S4"})
+	if tab, _ := b.Tab("w"); tab != "T2" {
+		t.Errorf("tab = %s, want T2", tab)
+	}
+}
+
+// covers: GHOSTTY-CLOSE-001
+func TestCloseBlockForgotten(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, windows("", "w", split("horizontal", leaf("a"), leaf("b")), "x", leaf("c")))
+	// b closes on the server and window x goes away: nothing to do in
+	// Ghostty (the surfaces close when their attach ends), and the bridge
+	// forgets them.
+	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list" {
+		t.Fatalf("commands = %s, want list", got)
+	}
+	wantTerms(t, b, map[string]string{"a": "S1", "b": "", "c": ""})
+	if _, ok := b.Tab("x"); ok {
+		t.Error("tab of the closed window is still known")
+	}
+}
+
+// covers: GHOSTTY-CLOSE-001
+func TestUserClosedSurface(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	v := oneWindow(split("horizontal", leaf("a"), leaf("b")))
+	doSync(t, f, b, v)
+	f.CloseTerminal("S2") // the user closes b's surface; b keeps running
+	if got := doSync(t, f, b, v); got != "" {
+		t.Fatalf("unchanged view ran %s", got)
+	}
+	// The window's tree changes (c is split below b): b is shown again.
+	got := doSync(t, f, b, oneWindow(split("horizontal", leaf("a"), split("vertical", leaf("b"), leaf("c")))))
+	if want := "list,split S1 right,split S3 down"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+	wantTerms(t, b, map[string]string{"a": "S1", "b": "S3", "c": "S4"})
+}
+
+// covers: GHOSTTY-CLOSE-001
+func TestUserClosedWindow(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, windows("", "w1", leaf("a"), "w2", leaf("b")))
+	f.CloseWindow("W1")
+	// w2 changes: the bridge notices the window is gone and opens a new one
+	// for w2. w1 did not change, so it stays hidden.
+	got := doSync(t, f, b, windows("", "w1", leaf("a"), "w2", split("horizontal", leaf("b"), leaf("c"))))
+	if want := "list,window,split S3 right"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+	if _, ok := b.Tab("w1"); ok {
+		t.Error("tab of w1 is still known")
+	}
+	wantTerms(t, b, map[string]string{"a": "", "b": "S3", "c": "S4"})
+	// Now w1 changes too: it becomes a tab of the new window.
+	got = doSync(t, f, b, windows("w1", "w1", split("horizontal", leaf("a"), leaf("d")), "w2", split("horizontal", leaf("b"), leaf("c"))))
+	if want := "list,tab W2,split S5 right,select T4"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+}
+
+// covers: GHOSTTY-CLOSE-001
+func TestUserClosedTab(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, oneWindow(split("vertical", leaf("a"), leaf("b"))))
+	f.CloseTerminal("S1")
+	f.CloseTerminal("S2") // the last surface of the tab: the tab and window close
+	got := doSync(t, f, b, oneWindow(split("vertical", leaf("a"), split("horizontal", leaf("b"), leaf("c")))))
+	if want := "list,window,split S3 down,split S4 right"; got != want {
+		t.Fatalf("commands = %s, want %s", got, want)
+	}
+}
+
+// covers: GHOSTTY-MIRROR-001
+func TestList(t *testing.T) {
+	f := &Fake{}
+	g := Ghostty{S: f}
+	if _, _, _, err := g.NewWindow(context.Background(), Surface{Command: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(f.splits(), ","); got != "S1 up" {
-		t.Fatalf("splits = %s, want S1 up", got)
+	if _, err := g.Split(context.Background(), "S1", Right, Surface{Command: []string{"y"}}); err != nil {
+		t.Fatal(err)
 	}
-	// A second Sync with nothing new issues no commands.
-	n := len(f.scripts)
-	if err := b.Sync(context.Background(), v); err != nil || len(f.scripts) != n {
-		t.Fatalf("idempotent sync ran %d scripts (err %v)", len(f.scripts)-n, err)
+	st, err := g.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Windows["W1"] || st.Tabs["T1"] != "W1" || st.Terms["S1"] != "T1" || st.Terms["S2"] != "T1" || len(st.Terms) != 2 {
+		t.Fatalf("state = %+v", st)
+	}
+	if !strings.Contains(f.Scripts()[2], "repeat with s in terminals of t") {
+		t.Errorf("list script = %s", f.Scripts()[2])
 	}
 }
 

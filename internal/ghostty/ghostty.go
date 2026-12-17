@@ -142,6 +142,52 @@ func (g Ghostty) SelectTab(ctx context.Context, win, tab string) error {
 	return err
 }
 
+// CloseTab closes a tab and the terminals in it.
+func (g Ghostty) CloseTab(ctx context.Context, win, tab string) error {
+	_, err := g.S.Run(ctx, tell(fmt.Sprintf("\tclose tab (tab id %s of window id %s)\n", quote(tab), quote(win))))
+	return err
+}
+
+// State is what Ghostty has: its windows, tabs and terminals by ID.
+type State struct {
+	Windows map[string]bool   // window IDs
+	Tabs    map[string]string // tab ID -> window ID
+	Terms   map[string]string // terminal ID -> tab ID
+}
+
+// listScript prints one "window<TAB>tab<TAB>terminal" line per terminal.
+const listScript = "\tset out to \"\"\n" +
+	"\trepeat with w in windows\n" +
+	"\t\trepeat with t in tabs of w\n" +
+	"\t\t\trepeat with s in terminals of t\n" +
+	"\t\t\t\tset out to out & (id of w) & \"\\t\" & (id of t) & \"\\t\" & (id of s) & \"\\n\"\n" +
+	"\t\t\tend repeat\n" +
+	"\t\tend repeat\n" +
+	"\tend repeat\n" +
+	"\treturn out\n"
+
+// List returns the windows, tabs and terminals Ghostty has now.
+func (g Ghostty) List(ctx context.Context) (State, error) {
+	st := State{Windows: map[string]bool{}, Tabs: map[string]string{}, Terms: map[string]string{}}
+	out, err := g.S.Run(ctx, tell(listScript))
+	if err != nil {
+		return st, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 3 {
+			return st, fmt.Errorf("unexpected listing line %q", line)
+		}
+		st.Windows[f[0]] = true
+		st.Tabs[f[1]] = f[0]
+		st.Terms[f[2]] = f[1]
+	}
+	return st, nil
+}
+
 // Version returns Ghostty's version; it fails when scripting is unavailable.
 func (g Ghostty) Version(ctx context.Context) (string, error) {
 	return g.S.Run(ctx, tell("\treturn version\n"))
