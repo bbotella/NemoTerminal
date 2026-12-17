@@ -1,6 +1,6 @@
 # 011: program status in the server
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated. The protocol itself is
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated. The protocol itself is
 `protocols/osc7501.md`, implemented by `internal/osc/status`; this feature connects it to terminal blocks.
 
 ### STATUS-WIRE-001: Feeding the store

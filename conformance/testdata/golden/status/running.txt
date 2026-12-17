@@ -1,0 +1,1 @@
+{"records":[{"state":"working","progress":40,"app":"demo","effective_app":"demo","msg":"Hello","updated_at":"<time>","owner":{"pid":<pid>,"name":"bash"}},{"id":"a","state":"done","effective_app":"demo","title":"A","updated_at":"<time>","owner":{"pid":<pid>,"name":"bash"}}]}

@@ -991,11 +991,20 @@ func newBlockCmd(g *globals) *cobra.Command {
 						return exitErr(exitUsage, fmt.Errorf("invalid ARGS_JSON: %w", err))
 					}
 				}
-				var out any
-				if err := blockMethod(ctx, c, t, args[0], a, &out); err != nil {
+				raw, err := c.CallRaw(ctx, "block.method", map[string]any{
+					"session_id": t.SessionID, "block_id": t.BlockID, "method": args[0], "args": a,
+				})
+				if err != nil {
 					return err
 				}
-				return printJSON(cmd.OutOrStdout(), out)
+				// Compact and in server key order, as the reference prints.
+				var b bytes.Buffer
+				if err := json.Compact(&b, raw); err != nil {
+					return err
+				}
+				b.WriteByte('\n')
+				_, err = cmd.OutOrStdout().Write(b.Bytes())
+				return err
 			})
 		}}
 	call.Flags().StringP("block", "b", "", "act on pane BLOCK")

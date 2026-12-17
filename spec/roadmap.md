@@ -29,7 +29,7 @@ The validation infrastructure is built first, so every later feature starts by w
 - [ ] **009-persistence**: snapshot store and restore of the tree, labels, cwd and scrollback policy.
 - [ ] **010-resume**: OSC 7577 integration, resume rules (`resume.*` settings, `rex.match.*`), and safe
   relaunch.
-- [ ] **011-status**: OSC 7501 integration, so that status shows in `ls`, inspect output and events.
+- [x] **011-status**: OSC 7501 integration, so that status shows in `ls`, inspect output and events.
 
 ## M3: daily driver inside Ghostty (Option B)
 - [ ] **012-config-lua**: `init.lua` loading, `rex.bind`/`unbind`, sequences, modes, `rex.action`,

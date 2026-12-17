@@ -14,7 +14,7 @@ func TestNormalize(t *testing.T) {
 "host_id": "588889f0-9169-43ad-8025-3c57ecc86295", "path": "/tmp/work123/x.sock"}
 work   776ea4`
 	want := `{"session_id": "<session:1>", "other": "<session:1>",
-"block": "<block:1>", "at": "<time>", "pid": <pid>,
+"block": "<block:1>", "at": "<time>", "pid":<pid>,
 "host_id": "<uuid:1>", "path": "$WORK/x.sock"}
 work   ######`
 	if got := n.Normalize(in); got != want {

@@ -1,0 +1,15 @@
+# covers: STATUS-WIRE-001, STATUS-EVT-001, STATUS-EVT-002, STATUS-METHOD-001
+# OSC 7501 reports become program status records; records that are not
+# final are dropped when the program exits.
+
+cli new st
+cli run -s st --label stat --keep-open -- sh -c 'printf "\033]7501;state=working:app=demo:msg=SGVsbG8=:progress=40\033\\"; sleep 0.3; printf "\033]7501;state=done:id=a:title=QQ==\007"; sleep 0.3; printf "\033]7501;?\033\\"; sleep 30'
+sleep 1500ms
+cli block call program_status -s st -b stat
+golden running
+
+cli block close -s st stat
+cli run -s st --label quick --keep-open -- sh -c 'printf "\033]7501;state=working:app=x\033\\"; printf "\033]7501;state=error:id=e:msg=Ym9vbQ==\033\\"; exit 0'
+sleep 1s
+cli block call program_status -s st -b quick
+golden after-exit

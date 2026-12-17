@@ -55,9 +55,13 @@ type termBlock struct {
 	inputs     chan writeReq // to writeLoop, which owns PTY writes
 
 	// outMu orders VT updates with data stream subscribers (data.go).
-	outMu     sync.Mutex
-	subs      map[*subscriber]bool
-	outDone   bool
+	outMu   sync.Mutex
+	subs    map[*subscriber]bool
+	outDone bool
+	pending []func() // queued by OSC handlers under outMu (status.go)
+
+	statusMu  sync.Mutex
+	status    *statusState
 	closeOnce sync.Once
 	killOnce  sync.Once
 	// fdMu guards raw uses of the PTY descriptor (ioctls) against close, so
@@ -112,6 +116,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	t.vt = vt.New(vt.Options{
 		Cols: 80, Rows: 24,
 		Replies: replyWriter{t},
+		OSC:     t.statusHandlers(),
 	})
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	if err != nil {
@@ -240,6 +245,7 @@ func (t *termBlock) readLoop() {
 			_, _ = t.vt.Write(buf[:n])
 			t.fanout(buf[:n])
 			t.outMu.Unlock()
+			t.runPending()
 		}
 		if err != nil {
 			return
@@ -278,6 +284,8 @@ func (t *termBlock) waitLoop() {
 	t.lastExit = info
 	t.mu.Unlock()
 	t.endOutput()
+	t.runPending()
+	t.statusOnExit()
 	t.srv.onChildExit(t.block, info)
 }
 
