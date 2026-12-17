@@ -44,6 +44,9 @@ type ResumePolicy interface {
 	// Detect decides for a program that did not report; false means no
 	// rule names it.
 	Detect(ResumeInput) (ResumeDecision, bool)
+	// Recheck judges a saved command (in Reported) against the rules in
+	// force now, at restart (RESUME-SRV-006).
+	Recheck(ResumeInput) ResumeDecision
 }
 
 // trustNothing is the policy when none is configured.
@@ -53,6 +56,9 @@ func (trustNothing) Evaluate(in ResumeInput) ResumeDecision {
 	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
 }
 func (trustNothing) Detect(ResumeInput) (ResumeDecision, bool) { return ResumeDecision{}, false }
+func (trustNothing) Recheck(in ResumeInput) ResumeDecision {
+	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
+}
 
 // ownerGrace is how long a record outlives its owner (observed: about 2 s),
 // so that a program that ended just before the server did still resumes.
@@ -103,6 +109,7 @@ func (t *termBlock) handleResume(payload []byte) {
 		meta = t.inspectOwner(rep.Pid, rep.Argv, rep.Cwd)
 	}
 	st.mu.Lock()
+	_, watched := st.meta[rep.Pid]
 	out = st.store.Apply(rep, out)
 	switch {
 	case out == resume.Accepted && meta != nil:
@@ -121,8 +128,8 @@ func (t *termBlock) handleResume(payload []byte) {
 		reason = "clear"
 	}
 	t.emitResume(reason)
-	if meta != nil {
-		go t.watchOwner(rep.Pid)
+	if meta != nil && !watched {
+		go t.watchOwner(rep.Pid) // one watcher per owner, however often it reports
 	}
 	t.srv.requestSave()
 }
@@ -140,7 +147,10 @@ func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resume
 		root = t.cmd.Process.Pid
 	}
 	parent := procParent(pid)
-	m.wrapped = parent > 0 && !isShell(procInfo(parent, "").Name) && procInfo(parent, "").Path != p.Path && parent != root
+	if parent > 0 && parent != root {
+		pp := procInfo(parent, "")
+		m.wrapped = !isShell(pp.Name) && pp.Path != p.Path
+	}
 	m.depth = 64
 	for d, q := 0, pid; q > 1 && d < 64; d, q = d+1, procParent(q) {
 		if q == root {
@@ -335,6 +345,9 @@ func (t *termBlock) persistResume() []persist.ResumeRecord {
 		pr := persist.ResumeRecord{Pid: r.Pid, Time: r.Time, Argv: r.Argv, Cwd: r.Cwd, UID: r.UID, InFlight: r.InFlight}
 		if m := st.meta[r.Pid]; m != nil {
 			pr.OwnerName, pr.Launch, pr.ProgramPath, pr.Wrapped, pr.Depth = m.ownerName, m.launch, m.programPath, m.wrapped, m.depth
+			if m.decision.Trusted {
+				pr.Command = m.decision.Command
+			}
 		}
 		out = append(out, pr)
 	}
@@ -372,10 +385,14 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 		}
 		in := ResumeInput{Reported: r.Argv, Launch: r.Launch, ProgramPath: r.ProgramPath, Cwd: r.Cwd, Home: home, Wrapped: r.Wrapped}
 		var d ResumeDecision
-		if r.Detected {
+		switch {
+		case r.Detected:
 			d, _ = s.policy().Detect(in)
-		} else {
-			d = s.policy().Evaluate(in)
+		case len(r.Command) > 0:
+			// The command trusted when saved, judged by today's rules.
+			d = s.policy().Recheck(ResumeInput{Reported: r.Command, Cwd: r.Cwd, Home: home})
+		default:
+			continue // not trusted when saved: never resumed
 		}
 		if !d.Trusted || len(d.Command) == 0 {
 			continue

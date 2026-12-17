@@ -72,3 +72,16 @@ func TestServerStopDiscard(t *testing.T) {
 		t.Fatal("saved sessions kept when no server runs")
 	}
 }
+
+// covers: OPS-ENV-001
+func TestNemoEnvWinsOverRex(t *testing.T) {
+	t.Setenv("NEMO_STATE_DIR", "/nemo/state")
+	t.Setenv("REX_STATE_DIR", "/rex/state")
+	if got := env("STATE_DIR"); got != "/nemo/state" {
+		t.Errorf("env(STATE_DIR) = %q, want the NEMO_ value", got)
+	}
+	t.Setenv("NEMO_STATE_DIR", "")
+	if got := env("STATE_DIR"); got != "/rex/state" {
+		t.Errorf("env(STATE_DIR) = %q, want the REX_ fallback", got)
+	}
+}

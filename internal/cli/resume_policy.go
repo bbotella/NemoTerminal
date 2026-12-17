@@ -35,6 +35,10 @@ func (p rulesPolicy) Evaluate(in server.ResumeInput) server.ResumeDecision {
 	return fromDecision(p.r.Evaluate(toInput(in)))
 }
 
+func (p rulesPolicy) Recheck(in server.ResumeInput) server.ResumeDecision {
+	return fromDecision(p.r.Recheck(toInput(in)))
+}
+
 func (p rulesPolicy) Detect(in server.ResumeInput) (server.ResumeDecision, bool) {
 	d, ok := p.r.Detect(toInput(in))
 	return fromDecision(d), ok

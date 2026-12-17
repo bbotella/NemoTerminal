@@ -87,6 +87,8 @@ type ResumeRecord struct {
 	Wrapped     bool     `json:"wrapped,omitempty"`
 	Depth       int      `json:"depth,omitempty"`
 	Detected    bool     `json:"detected,omitempty"`
+	// Command is the command trusted when saved; empty when untrusted.
+	Command []string `json:"command,omitempty"`
 }
 
 // Dir is where one server keeps its snapshot below a state directory:

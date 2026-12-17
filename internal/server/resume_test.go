@@ -27,6 +27,7 @@ func (fakePolicy) Evaluate(in ResumeInput) ResumeDecision {
 	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
 }
 func (fakePolicy) Detect(ResumeInput) (ResumeDecision, bool) { return ResumeDecision{}, false }
+func (p fakePolicy) Recheck(in ResumeInput) ResumeDecision   { return p.Evaluate(in) }
 
 // resumeFixture writes fakeprog, which reports itself (OSC 7577, signed with
 // the pane's token) and records each start in a marker file.
@@ -248,5 +249,46 @@ func TestResumeDetected(t *testing.T) {
 	})
 	if !strings.Contains(string(raw), `"command":["sleep","30"]`) || !strings.Contains(string(raw), `"trusted":true`) {
 		t.Errorf("record = %s", raw)
+	}
+}
+
+// refusingPolicy trusted fakeprog once, but today's rules refuse it.
+type refusingPolicy struct{ fakePolicy }
+
+func (refusingPolicy) Recheck(in ResumeInput) ResumeDecision {
+	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
+}
+
+// covers: RESUME-SRV-006
+func TestResumeRecheckedAtRestart(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := shortDir(t)
+	prog, marker := resumeFixture(t, dir)
+	ep := "unix://" + filepath.Join(dir, "s.sock")
+	rec := persist.ResumeRecord{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(),
+		Command: []string{prog, "x"}}
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
+			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
+			Resume: []persist.ResumeRecord{rec},
+		}}}}}}}
+	if err := persist.Save(persist.Dir(filepath.Join(dir, "state"), ep), snap); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{Listen: filepath.Join(dir, "s.sock"), StateDir: filepath.Join(dir, "state"),
+		Version: "test", Restore: true, ResumePolicy: refusingPolicy{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	time.Sleep(1500 * time.Millisecond)
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("a command today's rules refuse was resumed: %s", b)
 	}
 }
