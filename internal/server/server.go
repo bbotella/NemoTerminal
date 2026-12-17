@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/google/uuid"
@@ -37,6 +38,9 @@ type Config struct {
 	StateDir string
 	// ConfigPath is the init.lua path ("" for none).
 	ConfigPath string
+	// Restore restores saved sessions at start and saves them while
+	// running; false (as with --restore=false) does neither (PERSIST-OFF-001).
+	Restore bool
 	// ExitEmpty stops the server when it has no sessions and no
 	// connections (SRV-LIFE-002).
 	ExitEmpty bool
@@ -60,8 +64,15 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions []*Session
-	conns    map[*conn]bool
-	stopping bool
+
+	// Session restore (snapshot.go).
+	snapDir    string
+	saveCh     chan struct{}
+	saveMu     sync.Mutex
+	generation int64
+	finalSave  bool
+	conns      map[*conn]bool
+	stopping   bool
 
 	ln       net.Listener
 	httpSrv  *http.Server
@@ -95,6 +106,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	if s.hostID, err = loadHostID(cfg.StateDir); err != nil {
 		return nil, err
+	}
+	if cfg.Restore && cfg.StateDir != "" {
+		s.snapDir = persist.Dir(cfg.StateDir, s.endpoint.String())
+		s.saveCh = make(chan struct{}, 1)
 	}
 	var conf []byte
 	if cfg.ConfigPath != "" {
@@ -200,6 +215,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		case <-s.stopped:
 		}
 	}()
+	s.restoreSessions()
 	s.log.Info("nemo server ready", "endpoint", s.endpoint.String(), "instance_id", s.instanceID)
 	err := srv.Serve(&peerListener{Listener: s.ln, uid: os.Getuid(), log: s.log})
 	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
@@ -226,6 +242,13 @@ func (s *Server) Stop() {
 			conns = append(conns, c)
 		}
 		httpSrv, ln := s.httpSrv, s.ln
+		s.finalSave = true
+		s.mu.Unlock()
+		// The final snapshot is taken before programs end, since ending
+		// them closes their blocks (PERSIST-SAVE-001).
+		s.saveSnapshot()
+		s.mu.Lock()
+		s.finalSave = false
 		s.mu.Unlock()
 		// Closing the listener also ends a Serve that has not set httpSrv.
 		if ln != nil {

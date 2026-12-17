@@ -1,0 +1,213 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"errors"
+	"os"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/persist"
+)
+
+// Session restore (feature 009). The tree, IDs, labels, layout and each
+// block's directory are saved; programs are not, and a restored block starts
+// the user's shell in the saved directory (PERSIST-RESTORE-001).
+
+const (
+	saveDelay      = 300 * time.Millisecond
+	generationStep = 1_000_000_000 // revision base per restore (PERSIST-RESTORE-002)
+)
+
+// restoreSessions rebuilds the saved sessions. Called by Serve before it
+// accepts connections.
+func (s *Server) restoreSessions() {
+	if s.snapDir == "" {
+		return
+	}
+	snap, err := persist.Load(s.snapDir)
+	if err != nil {
+		// A newer format is refused and never overwritten (PERSIST-FORMAT-002).
+		s.log.Error("saved sessions not restored", "err", err)
+		if errors.Is(err, persist.ErrNewerFormat) {
+			s.snapDir = ""
+		}
+		return
+	}
+	s.mu.Lock()
+	s.generation = 1
+	if snap != nil {
+		s.generation = snap.Generation + 1
+		for _, ps := range snap.Sessions {
+			if sess := s.restoreSession(ps); sess != nil {
+				s.sessions = append(s.sessions, sess)
+			}
+		}
+	}
+	n := len(s.sessions)
+	s.mu.Unlock()
+	if snap != nil {
+		s.log.Info("restored saved sessions", "sessions", n, "generation", s.generation)
+	}
+	s.requestSave()
+	go s.saveLoop()
+}
+
+// restoreSession rebuilds one session. Called with s.mu held.
+func (s *Server) restoreSession(ps persist.Session) *Session {
+	sess := &Session{ID: ps.ID, Label: ps.Label, Active: ps.Active, clients: map[*conn]bool{},
+		created: ps.Created, Revision: s.generation * generationStep}
+	for _, pw := range ps.Windows {
+		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed, sess: sess}
+		w.Root = s.restoreNode(pw.Root, nil, w, sess)
+		if w.Root == nil {
+			continue
+		}
+		sess.Windows = append(sess.Windows, w)
+	}
+	if len(sess.Windows) == 0 {
+		return nil
+	}
+	if findWindow(sess, sess.Active) == nil {
+		sess.Active = sess.Windows[0].ID
+	}
+	return sess
+}
+
+func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Session) *Node {
+	if pn == nil {
+		return nil
+	}
+	n := &Node{parent: parent}
+	if pb := pn.Block; pb != nil {
+		b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: time.Now()}
+		opts := TerminalOptions{}
+		if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
+			opts.Cwd = pb.Cwd
+		}
+		if err := s.startTerminal(b, sess, opts); err != nil {
+			s.log.Error("restoring a block", "block", b.ID, "err", err)
+			return nil
+		}
+		if pb.Cols > 0 && pb.Rows > 0 {
+			b.term.resize(pb.Cols, pb.Rows)
+		}
+		n.Block = b
+		return n
+	}
+	n.SplitID, n.Direction, n.Ratio = pn.SplitID, pn.Direction, pn.Ratio
+	n.Before = s.restoreNode(pn.Before, n, w, sess)
+	n.After = s.restoreNode(pn.After, n, w, sess)
+	switch {
+	case n.Before == nil && n.After == nil:
+		return nil
+	case n.Before == nil:
+		n.After.parent = parent
+		return n.After
+	case n.After == nil:
+		n.Before.parent = parent
+		return n.Before
+	}
+	return n
+}
+
+// requestSave asks the save loop for a snapshot soon. Safe with s.mu held.
+func (s *Server) requestSave() {
+	if s.saveCh == nil {
+		return
+	}
+	select {
+	case s.saveCh <- struct{}{}:
+	default:
+	}
+}
+
+// saveLoop writes a snapshot shortly after changes (PERSIST-SAVE-001).
+func (s *Server) saveLoop() {
+	for {
+		select {
+		case <-s.stopped:
+			return
+		case <-s.saveCh:
+		}
+		select {
+		case <-s.stopped:
+			return
+		case <-time.After(saveDelay):
+		}
+		s.saveSnapshot()
+	}
+}
+
+// saveSnapshot writes the current state unless the server is stopping (the
+// final snapshot is written by Stop before programs end).
+func (s *Server) saveSnapshot() {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	s.mu.Lock()
+	if s.snapDir == "" || s.stopping && !s.finalSave {
+		s.mu.Unlock()
+		return
+	}
+	snap := &persist.Snapshot{Generation: s.generation, SavedAt: time.Now()}
+	type pending struct {
+		pb *persist.Block
+		t  *termBlock
+	}
+	var cwds []pending
+	var node func(n *Node) *persist.Node
+	node = func(n *Node) *persist.Node {
+		if n == nil {
+			return nil
+		}
+		if b := n.Block; b != nil {
+			pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor}
+			if b.term != nil {
+				pb.Cols, pb.Rows = b.term.vt.Size()
+				cwds = append(cwds, pending{pb, b.term})
+			}
+			return &persist.Node{Block: pb}
+		}
+		return &persist.Node{SplitID: n.SplitID, Direction: n.Direction, Ratio: n.Ratio, Before: node(n.Before), After: node(n.After)}
+	}
+	for _, sess := range s.sessions {
+		ps := persist.Session{ID: sess.ID, Label: sess.Label, Active: sess.Active, Created: sess.created}
+		for _, w := range sess.Windows {
+			ps.Windows = append(ps.Windows, persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
+				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)})
+		}
+		snap.Sessions = append(snap.Sessions, ps)
+	}
+	dir := s.snapDir
+	s.mu.Unlock()
+	// Directories are read without the lock: it can take a process lookup.
+	for _, p := range cwds {
+		p.pb.Cwd = p.t.cwd()
+	}
+	if err := persist.Save(dir, snap); err != nil {
+		s.log.Error("saving sessions", "err", err)
+	}
+}
+
+// cwd is the directory a restored block starts in: the foreground
+// process's, else the program's, else where it started.
+func (t *termBlock) cwd() string {
+	if fg := t.foreground(); fg > 0 {
+		if p := procInfo(fg, ""); p.Cwd != "" {
+			return p.Cwd
+		}
+	}
+	t.mu.Lock()
+	exited := t.exited
+	t.mu.Unlock()
+	if !exited && t.cmd != nil && t.cmd.Process != nil {
+		if p := procInfo(t.cmd.Process.Pid, ""); p.Cwd != "" {
+			return p.Cwd
+		}
+	}
+	if t.cmd != nil {
+		return t.cmd.Dir
+	}
+	return ""
+}

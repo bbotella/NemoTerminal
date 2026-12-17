@@ -1,0 +1,151 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package persist is the versioned on-disk snapshot of a server's sessions
+// (feature 009). It knows nothing about the server: it reads and writes
+// plain structures.
+package persist
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Version is the snapshot format this build writes. A snapshot with a
+// higher version is refused, never overwritten (PERSIST-FORMAT-002).
+const Version = 1
+
+// ErrNewerFormat means the snapshot was written by a newer nemo.
+var ErrNewerFormat = errors.New("saved sessions use a newer format")
+
+// Snapshot is everything restored at start (PERSIST-SAVE-001).
+type Snapshot struct {
+	Version    int       `json:"version"`
+	Generation int64     `json:"generation"` // starts done with this state
+	SavedAt    time.Time `json:"saved_at"`
+	Sessions   []Session `json:"sessions"`
+}
+
+type Session struct {
+	ID      string    `json:"id"`
+	Label   string    `json:"label"`
+	Active  string    `json:"active_window_id,omitempty"`
+	Created time.Time `json:"created"`
+	Windows []Window  `json:"windows"`
+}
+
+type Window struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	LayerID string `json:"layer_id"`
+	Focused string `json:"focused_block_id,omitempty"`
+	Zoomed  string `json:"zoomed_block_id,omitempty"`
+	Root    *Node  `json:"root"`
+}
+
+// Node is a leaf (Block set) or a split.
+type Node struct {
+	Block     *Block  `json:"block,omitempty"`
+	SplitID   string  `json:"split_id,omitempty"`
+	Direction string  `json:"direction,omitempty"`
+	Ratio     float64 `json:"ratio,omitempty"`
+	Before    *Node   `json:"before,omitempty"`
+	After     *Node   `json:"after,omitempty"`
+}
+
+type Block struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Creator string `json:"creator"`
+	Flavor  string `json:"flavor"`
+	Cwd     string `json:"cwd,omitempty"` // the process's directory when saved
+	Cols    int    `json:"cols,omitempty"`
+	Rows    int    `json:"rows,omitempty"`
+}
+
+// Dir is where one server keeps its snapshot below a state directory:
+// servers/<sha256 of the endpoint>, so servers can share a state directory
+// and a client can find it from the endpoint alone (PERSIST-PATH-001).
+func Dir(stateDir, endpoint string) string {
+	sum := sha256.Sum256([]byte(endpoint))
+	return filepath.Join(stateDir, "servers", hex.EncodeToString(sum[:]))
+}
+
+func file(dir string) string { return filepath.Join(dir, "snapshot.json") }
+
+// Save writes the snapshot atomically with mode 0600 in a 0700 directory
+// (PERSIST-SAVE-002).
+func Save(dir string, s *Snapshot) error {
+	s.Version = Version
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if _, err := Load(dir); errors.Is(err, ErrNewerFormat) {
+		return err
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".snapshot-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), file(dir))
+}
+
+// Load reads the snapshot. A missing snapshot gives (nil, nil).
+func Load(dir string) (*Snapshot, error) {
+	b, err := os.ReadFile(file(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var head struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return nil, fmt.Errorf("reading saved sessions: %w", err)
+	}
+	if head.Version > Version {
+		return nil, fmt.Errorf("%w (version %d; this nemo reads up to %d)", ErrNewerFormat, head.Version, Version)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, fmt.Errorf("reading saved sessions: %w", err)
+	}
+	return &s, nil
+}
+
+// Discard deletes the saved sessions (PERSIST-DISCARD-001).
+func Discard(dir string) error {
+	err := os.Remove(file(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}

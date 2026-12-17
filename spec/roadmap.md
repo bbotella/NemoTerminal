@@ -26,7 +26,7 @@ The validation infrastructure is built first, so every later feature starts by w
 - [x] **008-events-wait**: the event bus with gap-free `seq`; `events --json`; `wait`; `run --wait`.
 
 ## M2: survives restarts
-- [ ] **009-persistence**: snapshot store and restore of the tree, labels, cwd and scrollback policy.
+- [x] **009-persistence**: snapshot store and restore of the tree, labels, cwd and scrollback policy.
 - [ ] **010-resume**: OSC 7577 integration, resume rules (`resume.*` settings, `rex.match.*`), and safe
   relaunch.
 - [x] **011-status**: OSC 7501 integration, so that status shows in `ls`, inspect output and events.

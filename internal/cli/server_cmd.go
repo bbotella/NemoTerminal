@@ -11,8 +11,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/internal/server"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
 )
 
@@ -46,7 +49,7 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			level := slog.LevelInfo
 			_ = level.UnmarshalText([]byte(logLevel))
 			srv, err := server.New(server.Config{
-				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty,
+				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
 				Version: Version, Commit: Commit, BuiltAt: built,
 				Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})),
 			})
@@ -75,22 +78,64 @@ func newServerRunCmd(g *globals) *cobra.Command {
 }
 
 func newServerStopCmd(g *globals) *cobra.Command {
-	return &cobra.Command{
+	var discard bool
+	var stateDir string
+	c := &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the local server",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			conn, err := g.dial(cmd.Context(), false)
+			ep, _, err := g.endpoint()
+			if err != nil {
+				return err
+			}
+			// --discard deletes the saved sessions once the server has
+			// stopped, or right away when none runs (PERSIST-DISCARD-001).
+			discardSaved := func() error {
+				if !discard {
+					return nil
+				}
+				dir := stateDir
+				if dir == "" {
+					dir = defaultStateDir()
+				}
+				return persist.Discard(persist.Dir(dir, ep.String()))
+			}
+			ctx, cancel := g.ctx(cmd.Context())
+			defer cancel()
+			conn, err := g.dial(ctx, false)
 			if err != nil {
 				var ue *unreachable
 				if errors.As(err, &ue) {
 					fmt.Fprintln(cmd.OutOrStdout(), "No server is running.")
-					return nil
+					return discardSaved()
 				}
 				return err
 			}
-			defer conn.Close()
-			return conn.Call(cmd.Context(), "server.stop", nil, nil)
+			err = conn.Call(ctx, "server.stop", nil, nil)
+			if err != nil {
+				conn.Close()
+				return err
+			}
+			// Wait for the server to go away before deleting its state.
+			select {
+			case <-conn.Done():
+			case <-ctx.Done():
+			}
+			conn.Close()
+			for i := 0; i < 100; i++ {
+				if c2, err := clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version)); err == nil {
+					c2.Close()
+					time.Sleep(50 * time.Millisecond)
+					continue
+				}
+				break
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "nemo server stopped.")
+			return discardSaved()
 		},
 	}
+	c.Flags().BoolVar(&discard, "discard", false, "delete the saved sessions once the server has stopped")
+	c.Flags().StringVar(&stateDir, "state-dir", "", "find the saved sessions for --discard below DIR")
+	return c
 }
