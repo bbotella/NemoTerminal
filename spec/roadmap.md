@@ -44,10 +44,10 @@ The validation infrastructure is built first, so every later feature starts by w
   handles, from the docs (Rex 1.0.1 lacks them: re-verify when it ships them); actions run concurrently, each in its own coroutine.
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
-- [x] **018-terminfo**: `nemo terminfo status|setup|remove|show`, nemo's own `xterm-rex` entry, and the TERM
-  a new pane gets.
 - [x] **017-layout-ops**: `move`, `swap`, `focus` (blocks, windows, directions), `window move`, `session move`,
   and the matching control methods.
+- [x] **018-terminfo**: `nemo terminfo status|setup|remove|show`, nemo's own `xterm-rex` entry, and the TERM
+  a new pane gets.
 
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
