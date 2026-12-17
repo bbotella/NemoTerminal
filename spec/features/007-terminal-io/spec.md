@@ -190,8 +190,10 @@ that differs from its default, by number) and `extra_tabstops` (`CSI 3 g`, then 
 the first column, then `CSI H`). After the rows: `extra_scrolling_region` (`CSI T;B r`, only when it is not the
 whole screen), `extra_pwd` (`OSC 7;PWD ST` when a directory was reported), `extra_cursor` (`CSI Y;X H`),
 `extra_style` (the cursor's style as in TERM-FORMAT-006), `extra_hyperlink` (the OSC 8 in effect, if any) and
-`extra_charsets` (`ESC ( X ESC ) X`, plus G2 and G3 when designated and SO when G1 is invoked, only when a set
-other than ASCII is designated). Source: observed. `extra_keyboard`, `extra_kitty_keyboard` and
+`extra_charsets` (`ESC ( X`, `ESC ) X`, `ESC * X`, `ESC + X` for each of G0 to G3 that the program designated
+since the last reset, ASCII included; then SO, `ESC n` or `ESC o` when G1, G2 or G3 is invoked into GL, and
+`ESC ~` or `ESC |` when G1 or G3 is invoked into GR). Source: observed (`vt-extras`); the reference also writes
+a NUL before the ST of `extra_pwd`, which nemo leaves out. `extra_keyboard`, `extra_kitty_keyboard` and
 `extra_protection` are accepted and add nothing: nemo's emulator does not keep that state.
 
 ### TERM-FORMAT-008: Bounded rendering

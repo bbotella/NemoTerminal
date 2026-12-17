@@ -31,8 +31,9 @@ type Emulator struct {
 	scrs [2]Screen
 	scr  *Screen
 
-	// Character sets
-	charsets [4]CharSet
+	// Character sets, and which of them a program designated (nemo patch).
+	charsets   [4]CharSet
+	designated [4]bool
 
 	// log is the logger to use.
 	logger Logger
@@ -98,6 +99,7 @@ func NewEmulator(w, h int) *Emulator {
 	t.scrs[1] = *NewScreen(0, 0) // sized when first used: most programs never switch to it
 	t.scrs[1].SetScrollback(nil)
 	t.scr = &t.scrs[0]
+	t.gr = 2 // GR starts as G2, as after RIS (nemo patch)
 	t.scrs[0].cb = &t.cb
 	t.scrs[1].cb = &t.cb
 	t.parser = ansi.NewParser()

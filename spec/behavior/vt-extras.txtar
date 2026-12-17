@@ -1,0 +1,33 @@
+# covers: TERM-FORMAT-007
+# The vt format's extras for the state after the rows: the scrolling region,
+# the reported directory, the cursor, its style and the character sets. Each
+# set a program designated is designated again, ASCII included, and SO is
+# added when G1 is invoked.
+
+cli new work
+
+# All of them at once; G0 is the DEC special graphics set, G1 is ASCII.
+cli run -s work --label all --keep-open -- sh -c 'printf "\033[2;3r\033]7;file://h/x\033\\\\\033(0\033[1;32mS\033[2;5H"; exec sleep 600'
+sleep 1s
+cli block call -s work -b all format '{"format":"vt","extra_scrolling_region":true,"extra_cursor":true,"extra_style":true,"extra_charsets":true}'
+golden all
+# The reference's library writes a NUL between the directory and the ST
+# (a libghostty-vt bug); nemo leaves it out.
+cli block call -s work -b all format '{"format":"vt","extra_pwd":true}'
+[impl:rex] stdout '\\u001b\]7;file://h/x\\u0000\\u001b\\\\"}$'
+[!impl:rex] stdout '\\u001b\]7;file://h/x\\u001b\\\\"}$'
+
+# Only G1 designated, then invoked with SO.
+cli run -s work --label g1 --keep-open -- sh -c 'printf "\033)0x"; exec sleep 600'
+cli run -s work --label so --keep-open -- sh -c 'printf "\033)0\016x"; exec sleep 600'
+cli run -s work --label g2 --keep-open -- sh -c 'printf "\033*0\033+Ax"; exec sleep 600'
+cli run -s work --label back --keep-open -- sh -c 'printf "\033(0\033(Bx"; exec sleep 600'
+sleep 1s
+cli block call -s work -b g1 format '{"format":"vt","extra_charsets":true}'
+golden g1
+cli block call -s work -b so format '{"format":"vt","extra_charsets":true}'
+golden so
+cli block call -s work -b g2 format '{"format":"vt","extra_charsets":true}'
+golden g2
+cli block call -s work -b back format '{"format":"vt","extra_charsets":true}'
+golden back

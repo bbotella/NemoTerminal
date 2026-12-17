@@ -278,7 +278,10 @@ func (g *ghosttyTerm) Format(o FormatOptions) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	lw := &limitWriter{b: &b, limit: limit}
+	// libghostty-vt 1.1.0 writes the directory of the pwd extra with its
+	// C string terminator, a NUL before the ST; no other output of the vt
+	// format holds a NUL (cells and OSC 8 URIs cannot), so drop them.
+	lw := &limitWriter{b: &b, limit: limit, dropNUL: o.Format == FormatVT && o.Extras&ExtraPwd != 0}
 	_, err = f.WriteTo(lw)
 	f.Close()
 	g.mu.Unlock()
@@ -292,19 +295,26 @@ func (g *ghosttyTerm) Format(o FormatOptions) (string, error) {
 }
 
 // limitWriter fails once more than limit bytes are written to it, which
-// stops the formatter early.
+// stops the formatter early. With dropNUL it leaves out NUL bytes, which do
+// not count towards the limit.
 type limitWriter struct {
-	b     *strings.Builder
-	limit int
-	over  bool
+	b       *strings.Builder
+	limit   int
+	over    bool
+	dropNUL bool
 }
 
 func (w *limitWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	if w.dropNUL && bytes.IndexByte(p, 0) >= 0 {
+		p = bytes.ReplaceAll(p, []byte{0}, nil)
+	}
 	if w.b.Len()+len(p) > w.limit {
 		w.over = true
 		return 0, ErrTooLarge
 	}
-	return w.b.Write(p)
+	w.b.Write(p)
+	return n, nil
 }
 
 // SetTheme sets the default colors and palette (TERM-THEME-001).

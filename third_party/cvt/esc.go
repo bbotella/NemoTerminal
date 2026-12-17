@@ -34,9 +34,10 @@ func (e *Emulator) fullReset() {
 	// XXX: Do we reset all modes here? Investigate.
 	e.resetModes()
 
-	e.gl, e.gr = 0, 1
+	e.gl, e.gr = 0, 2 // GR is G2 (nemo patch)
 	e.gsingle = 0
 	e.charsets = [4]CharSet{}
+	e.designated = [4]bool{}
 	e.atPhantom = false
 	e.grapheme = e.grapheme[:0]
 	e.lastChar = 0

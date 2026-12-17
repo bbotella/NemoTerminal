@@ -109,15 +109,33 @@ func TestVTFormat(t *testing.T) {
 
 // covers: TERM-FORMAT-007
 func TestVTExtras(t *testing.T) {
-	knownGap(t, 2, "stray NUL in OSC 7; G1 not re-designated")
 	term := newTerm(t, 20, 3, "\x1b[?2004h\x1b[?1h\x1b[4h\x1b[2;3r\x1b(0\x1b[1;32mS\x1b[2;5H")
 	got := format(t, term, FormatOptions{Format: FormatVT, Pwd: "file://h/x",
 		Extras: ExtraModes | ExtraScrollingRegion | ExtraPwd | ExtraCursor | ExtraStyle | ExtraCharsets | ExtraTabstops})
 	want := "\x1b[4h\x1b[?1h\x1b[?2004h" + "\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[H" +
 		"\x1b[0m\x1b[1m\x1b[38;5;2mS\x1b[0m\r\n\r\n" +
-		"\x1b[2;3r" + "\x1b]7;file://h/x\x1b\\" + "\x1b[2;5H" + "\x1b[0m\x1b[1m\x1b[38;5;2m" + "\x1b(0\x1b)B"
+		"\x1b[2;3r" + "\x1b]7;file://h/x\x1b\\" + "\x1b[2;5H" + "\x1b[0m\x1b[1m\x1b[38;5;2m" + "\x1b(0"
 	if got != want {
 		t.Fatalf("extras =\n%q\nwant\n%q", got, want)
+	}
+	// The charsets extra re-designates each set a program designated,
+	// ASCII included, and invokes the sets in GL and GR that are not G0
+	// and G2, as the reference does (spec/behavior/vt-extras.txtar).
+	for in, want := range map[string]string{
+		"x":                "",
+		"\x1b)0x":          "\x1b)0",
+		"\x1b)0\x0ex":      "│\x1b)0\x0e", // SO invokes G1, the special graphics
+		"\x1b*0\x1b+Ax":    "\x1b*0\x1b+A",
+		"\x1b(0\x1b(Bx":    "\x1b(B",
+		"\x1b(0\x1bcx":     "",
+		"\x1bn\x1b|x":      "\x1bn\x1b|",
+		"\x1bo\x1b~\x1b}x": "\x1bo",
+	} {
+		term := newTerm(t, 5, 1, in)
+		got := format(t, term, FormatOptions{Format: FormatVT, Extras: ExtraCharsets})
+		if got, _ = strings.CutPrefix(got, "x"); got != want {
+			t.Errorf("charsets after %q = %q, want %q", in, got, want)
+		}
 	}
 	pal := format(t, term, FormatOptions{Format: FormatVT, Extras: ExtraPalette})
 	if !strings.HasPrefix(pal, "\x1b]4;0;rgb:1d/1f/21\x1b\\\x1b]4;1;rgb:cc/66/66\x1b\\") ||

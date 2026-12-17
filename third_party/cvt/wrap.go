@@ -22,6 +22,9 @@ package cvt
 //   - ED 2 erases the screen without moving it into the scrollback, ED 3
 //     erases only the scrollback, and RIS erases the scrollback too.
 //   - Entering the alternate screen leaves the cursor where it was.
+//   - SO and SI are handled (they were registered with the C1 controls and
+//     never reached), GR starts as G2, and the emulator records which
+//     character sets a program designated (Charsets in nemo.go).
 //   - A printed space is told apart from an empty cell (nemo.go), which
 //     also exposes state for nemo's capture formats.
 //   - The scrollback stores its lines packed (packed.go): a line's text as

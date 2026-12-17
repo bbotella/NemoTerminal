@@ -131,10 +131,17 @@ switch to the tag (step 6 below); until then they hold for the libghostty-vt eng
    history a page at a time, so a 50-line limit keeps 100. The 64 MiB byte limit also binds sooner than
    in cvt, because the library stores every cell of a row: at 80 columns, 64 MiB holds about 96,000
    rows, a little under TERM-VT-001's 100,000. The reference shares this behaviour.
-2. **Engine and bug: vt extras** (`TestVTExtras`). The OSC 7 that the pwd extra writes carries a stray
-   NUL byte before its terminator. That is a libghostty-vt 1.1.0 formatter bug, seen with the
-   library's own API too; to be reported upstream. Also, the charsets extra does not re-designate G1 when
-   it is the default.
+2. **Closed: vt extras** (`TestVTExtras`; `spec/behavior/vt-extras.txtar`, recorded against Rex 1.0.1).
+   - The OSC 7 that the pwd extra writes carries a NUL before its ST. The cause is in libghostty-vt
+     1.1.0: the terminal stores the directory with its C string terminator and the formatter writes it
+     whole. The reference writes the same NUL. The adapter drops NUL bytes from vt output when the pwd
+     extra is asked for (no other vt output can hold one), so nemo writes `OSC 7;PWD ST` on both
+     engines; the scenario checks each side. An upstream report is drafted, not yet filed.
+   - Charsets: the reference agrees with libghostty-vt. It re-designates each of G0 to G3 that the
+     program designated since the last reset, ASCII included, and nothing else (`ESC ( 0` alone, not
+     `ESC ( 0 ESC ) B`), then SO, `ESC n` or `ESC o` for GL and `ESC ~` or `ESC |` for GR. cvt now
+     records which sets were designated and writes the same. Two cvt bugs came to light: SO and SI were
+     never handled (upstream registered them among the C1 controls), and GR started as G0; both fixed.
 3. **Closed: growing the height** (`TestReflowHeightUsesScrollback`). The reference agrees with
    libghostty-vt (`spec/behavior/resize-height.txtar`, recorded against Rex 1.0.1): growing the height
    brings rows back from the scrollback only when the cursor is on the bottom row; with the cursor

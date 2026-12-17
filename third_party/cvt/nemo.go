@@ -84,11 +84,13 @@ func (e *Emulator) CursorPen() uv.Style { return e.scr.cursorPen() }
 func (e *Emulator) CursorLink() uv.Link { return e.scr.cursorLink() }
 
 // Charsets returns the designation of G0 to G3 ('B' for ASCII, '0' for the
-// special graphics set, 'A' for the UK set) and the sets invoked into GL and
-// GR.
+// special graphics set, 'A' for the UK set, 0 for a set no program
+// designated since the last reset) and the sets invoked into GL and GR.
 func (e *Emulator) Charsets() (g [4]byte, gl, gr int) {
 	for i, cs := range e.charsets {
 		switch {
+		case !e.designated[i]:
+			g[i] = 0
 		case cs == nil:
 			g[i] = 'B'
 		case len(cs) == len(UK) && cs['$'] == UK['$']:

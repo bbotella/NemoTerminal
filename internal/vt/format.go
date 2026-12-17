@@ -1002,19 +1002,16 @@ func (t *cvtTerm) vtExtras(o FormatOptions) (head, tail string) {
 		}
 	}
 	if x&ExtraCharsets != 0 {
-		g, gl, _ := t.e.Charsets()
-		if g != [4]byte{'B', 'B', 'B', 'B'} || gl != 0 {
-			b.WriteString("\x1b(" + string(g[0]) + "\x1b)" + string(g[1]))
-			if g[2] != 'B' {
-				b.WriteString("\x1b*" + string(g[2]))
-			}
-			if g[3] != 'B' {
-				b.WriteString("\x1b+" + string(g[3]))
-			}
-			if gl == 1 {
-				b.WriteByte(0x0e)
+		// Each set a program designated, ASCII included, then the sets
+		// invoked into GL and GR when they are not the defaults (G0, G2).
+		g, gl, gr := t.e.Charsets()
+		for i, c := range g {
+			if c != 0 {
+				b.WriteString("\x1b" + "()*+"[i:i+1] + string(c))
 			}
 		}
+		b.WriteString([]string{"", "\x0e", "\x1bn", "\x1bo"}[gl&3])
+		b.WriteString([]string{"", "\x1b~", "", "\x1b|"}[gr&3])
 	}
 	return head, b.String()
 }
