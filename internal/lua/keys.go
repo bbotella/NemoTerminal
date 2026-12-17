@@ -208,11 +208,25 @@ func canonicalKeyName(k string) (string, error) {
 		return k, nil
 	}
 	l := strings.ToLower(k)
-	if len(l) == 1 && l[0] > ' ' && l[0] < 0x7f {
+	if len(l) == 1 && l[0] > ' ' && l[0] < 0x7f && !strings.ContainsRune(shiftedSymbols, rune(l[0])) {
 		return l, nil
 	}
 	if namedKeys[l] {
 		return l, nil
 	}
-	return "", fmt.Errorf("unknown key %q", l)
+	if a, ok := keyAliases[l]; ok {
+		return a, nil
+	}
+	return "", fmt.Errorf("unknown key %q", k)
+}
+
+// shiftedSymbols are the characters typed with shift on a US layout. They
+// are not key names: write the key and shift instead, as `shift+5` for
+// "%" (KEY-NOTATION-002, observed). "+" and ">" stay, as the reference
+// accepts them.
+const shiftedSymbols = "!@#$%^&*()_{}|:\"<?~"
+
+// keyAliases are other spellings the reference accepts for a key.
+var keyAliases = map[string]string{
+	"plus": "+", "bracketleft": "[", "bracketright": "]", "page_up": "pageup", "page_down": "pagedown",
 }

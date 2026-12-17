@@ -66,6 +66,14 @@ with a W3C `KeyboardEvent.code` name, kept as written (`ctrl+[KeyA]`). Errors: `
 for an unknown modifier), `unknown physical key "[NAME]"`, `invalid key binding "KEY"` (an empty part, as
 in `cmd+`).
 
+### KEY-NOTATION-002: Key names the reference refuses or renames
+Verification: unit
+Source: rex-observed. A single character that needs shift on a US layout (`! @ # $ % ^ & * ( ) _ { } | : " < ? ~`)
+is not a key name and is refused with `unknown key "C"`: the key is written with its unshifted name and
+`shift+` (so `shift+5`, not `%`). `+` and `>` are accepted. The names `plus`, `bracketleft`,
+`bracketright`, `page_up` and `page_down` are accepted as `+`, `[`, `]`, `pageup` and `pagedown`. An
+unknown key is quoted as written, case kept.
+
 ### KEY-SEQ-001: Sequences
 Verification: unit
 Keys joined by `>`, with optional spaces around it, form a sequence of any length (`ctrl+x>ctrl+k>s`).

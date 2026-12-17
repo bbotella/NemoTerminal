@@ -62,3 +62,26 @@ func TestParseKey(t *testing.T) {
 		}
 	}
 }
+
+// covers: KEY-NOTATION-002
+func TestKeyNamesRefusedOrRenamed(t *testing.T) {
+	for _, in := range []string{"%", "ctrl+%", "!", "?", "~", "_", "(", "{", "|", ":", "\"", "<"} {
+		if _, err := ParseKey(in); err == nil {
+			t.Errorf("ParseKey(%q) accepted a shifted symbol", in)
+		}
+	}
+	for in, want := range map[string]string{"plus": "+", "ctrl+bracketleft": "ctrl+[", "bracketright": "]",
+		"page_up": "pageup", "PAGE_DOWN": "pagedown", "shift+5": "shift+5", ">": ">", "+": "+"} {
+		p, err := ParseKey(in)
+		if err != nil {
+			t.Errorf("ParseKey(%q): %v", in, err)
+			continue
+		}
+		if got := p.Display(); got != want {
+			t.Errorf("ParseKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if _, err := ParseKey("KeyQ"); err == nil || err.Error() != `unknown key "KeyQ"` {
+		t.Errorf("ParseKey(KeyQ) error = %v, want the name quoted as written", err)
+	}
+}
