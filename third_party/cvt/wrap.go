@@ -32,7 +32,12 @@ package cvt
 //     its line limit, the scrollback has a limit on the memory its lines
 //     take (SetMaxBytes), past which the oldest lines go. The reflow reads
 //     lines packed and packs the rows it lays out as it goes; a line that
-//     fits keeps its packed form.
+//     fits keeps its packed form. The memory limit counts each style and
+//     hyperlink the lines share once, while any kept line holds it.
+//   - The parser's buffer for a sequence's payload (OSC, DCS, APC, ...)
+//     starts at 4 KiB and grows as a payload needs it, up to the same
+//     4 MiB as before, instead of taking 4 MiB for every emulator up front
+//     (emulator.go, growData).
 //
 // Changed files carry a notice that points here.
 

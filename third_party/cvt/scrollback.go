@@ -29,7 +29,10 @@ type Scrollback struct {
 	maxLines int
 	// bytes is the memory the lines take (packedRow.size); oldest lines
 	// are dropped to keep it within maxBytes (nemo patch).
+	// bytes is what the kept lines take: each row's own size, plus
+	// penBytes, the pens they hold, each counted once (nemo patch).
 	bytes, maxBytes int
+	penBytes        int
 	sink            func(uv.Line)
 	pk              packer
 }
@@ -81,9 +84,10 @@ func (s *Scrollback) pushRow(line uv.Line, used int, wrap Wrap) {
 // require.
 func (s *Scrollback) add(r packedRow, wrap Wrap) {
 	size := r.size()
-	for s.n > 0 && (s.n >= s.maxLines || s.bytes+size > s.maxBytes) {
+	for s.n > 0 && (s.n >= s.maxLines || s.bytes+size+newPenBytes(&r) > s.maxBytes) {
 		s.dropOldest()
 	}
+	s.hold(&r)
 	if s.n == len(s.rows) {
 		s.grow()
 	}
@@ -93,9 +97,53 @@ func (s *Scrollback) add(r packedRow, wrap Wrap) {
 	s.bytes += size
 }
 
+// hold counts r's pens as held by one more row; a pen no row held before
+// adds what it takes to the byte count (TERM-VT-001: the limit covers the
+// styles and links rows share, each once).
+func (s *Scrollback) hold(r *packedRow) {
+	if r.x == nil {
+		return
+	}
+	for _, p := range r.x.pens {
+		if p.refs++; p.refs == 1 {
+			b := p.bytes()
+			s.penBytes += b
+			s.bytes += b
+		}
+	}
+}
+
+// release undoes hold for a row leaving the buffer.
+func (s *Scrollback) release(r *packedRow) {
+	if r.x == nil {
+		return
+	}
+	for _, p := range r.x.pens {
+		if p.refs--; p.refs == 0 {
+			b := p.bytes()
+			s.penBytes -= b
+			s.bytes -= b
+		}
+	}
+}
+
+// newPenBytes is what r's pens that no kept row holds yet would add.
+func newPenBytes(r *packedRow) int {
+	n := 0
+	if r.x != nil {
+		for _, p := range r.x.pens {
+			if p.refs == 0 {
+				n += p.bytes()
+			}
+		}
+	}
+	return n
+}
+
 // dropOldest removes the oldest line.
 func (s *Scrollback) dropOldest() {
 	s.bytes -= s.rows[s.head].size()
+	s.release(&s.rows[s.head])
 	s.rows[s.head] = packedRow{}
 	s.head++
 	if s.head == len(s.rows) {
@@ -284,7 +332,16 @@ func (s *Scrollback) setRows(rows []packedRow, wraps []Wrap) {
 		drop := len(rows) - s.maxLines
 		rows, wraps = rows[drop:], wraps[drop:]
 	}
-	s.rows, s.wraps, s.head, s.n, s.bytes = rows, wraps, 0, len(rows), 0
+	// The new rows take their pens before the old ones let theirs go, so
+	// a pen both hold is never counted out and in again.
+	for i := range rows {
+		s.hold(&rows[i])
+	}
+	for i := 0; i < s.n; i++ {
+		s.release(&s.rows[s.index(i)])
+	}
+	s.rows, s.wraps, s.head, s.n = rows, wraps, 0, len(rows)
+	s.bytes = s.penBytes
 	for i := range rows {
 		s.bytes += rows[i].size()
 	}
@@ -391,8 +448,11 @@ func (s *Scrollback) Clear() {
 		return
 	}
 	// The room stays allocated; the lines are let go.
+	for i := 0; i < s.n; i++ {
+		s.release(&s.rows[s.index(i)])
+	}
 	clear(s.rows)
-	s.head, s.n, s.bytes = 0, 0, 0
+	s.head, s.n, s.bytes, s.penBytes = 0, 0, 0, 0
 }
 
 // CellAt returns the cell at the given position in the scrollback buffer.

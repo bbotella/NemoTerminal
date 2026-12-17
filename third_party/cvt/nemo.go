@@ -174,8 +174,22 @@ func (e *Emulator) CheckState() error {
 			return fmt.Errorf("scrollback has %d wrap states and %d lines in room for %d", len(sb.wraps), sb.n, len(sb.rows))
 		}
 		size := 0
+		holders := map[*pen]int32{}
 		for i := range sb.n {
-			size += sb.row(i).size()
+			r := sb.row(i)
+			size += r.size()
+			if r.x != nil {
+				for _, p := range r.x.pens {
+					if holders[p]++; holders[p] == 1 {
+						size += p.bytes()
+					}
+				}
+			}
+		}
+		for p, n := range holders {
+			if p.refs != n {
+				return fmt.Errorf("a pen held by %d lines counts %d", n, p.refs)
+			}
 		}
 		if size != sb.bytes {
 			return fmt.Errorf("scrollback counts %d bytes, its lines take %d", sb.bytes, size)

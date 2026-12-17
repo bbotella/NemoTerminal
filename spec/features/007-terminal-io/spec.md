@@ -83,8 +83,8 @@ Every byte the process writes MUST be fed, in order, to the block's VT emulator 
 keeps the screen, the alternate screen and the scrollback (up to 64 MiB of text, at least 100,000
 lines). Replies the emulator generates (DA, DSR, …) MUST be written back to the PTY. The scrollback keeps
 the newest 100,000 rows, and drops older rows sooner when the rows it keeps would take more than 64 MiB
-(67108864 bytes), counting their text, cell widths, styles and hyperlinks and a fixed header per row
-(nemo-choice): rows that average under about 600 bytes, as rows of up to a few hundred columns do, all fit.
+(67108864 bytes), counting their text, cell widths, style runs and a fixed header per row, and each style and hyperlink
+(with its URL and parameters) once while any kept row uses it (nemo-choice): rows that average under about 600 bytes, as rows of up to a few hundred columns do, all fit.
 A soft-wrapped line is bounded the same way, row by row, however long it is. Rows are stored compactly: a
 row of plain text takes about its length in bytes plus a header, and styles are stored once per run of
 cells that share them.

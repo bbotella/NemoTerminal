@@ -13,8 +13,9 @@ import (
 )
 
 // startProfiles starts a CPU profile into cpu and arranges a heap profile
-// into mem, when they are named; the returned func ends them. SIGUSR1
-// writes the heap profile at once, while the server holds its data. These are
+// into mem, when they are named; the returned func ends the CPU profile
+// and writes the heap profile. SIGUSR1 also writes the heap profile, at
+// once, while the server still holds its data. These are
 // hidden server run flags, for measuring the server (tools/bench).
 func startProfiles(cpu, mem string) (func(), error) {
 	var cf *os.File
@@ -50,6 +51,9 @@ func startProfiles(cpu, mem string) (func(), error) {
 		if cf != nil {
 			pprof.StopCPUProfile()
 			cf.Close()
+		}
+		if mem != "" {
+			writeHeap()
 		}
 	}, nil
 }

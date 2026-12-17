@@ -57,8 +57,23 @@ const noPen = 0xffff
 // pen is a style together with a hyperlink. For a printed space without
 // a hyperlink, link is empty: the text says it was printed.
 type pen struct {
+	penKey
+	// refs counts the scrollback rows holding the pen, which the
+	// scrollback's byte count charges once while any does (see
+	// Scrollback.hold). Only the scrollback, under the emulator's lock,
+	// touches it.
+	refs int32
+}
+
+// penKey is what makes pens equal, and the packer's interning key.
+type penKey struct {
 	style uv.Style
 	link  uv.Link
+}
+
+// bytes is what a pen takes: itself and its link's text.
+func (p *pen) bytes() int {
+	return int(unsafe.Sizeof(pen{})) + len(p.link.URL) + len(p.link.Params)
 }
 
 const (
@@ -97,6 +112,9 @@ func (r *packedRow) len() int {
 	return len(r.text)
 }
 
+// size is what the row takes, apart from the pens it shares with others
+// (counted once each by the scrollback, Scrollback.hold).
+//
 // size estimates the memory the row takes, its header included. It is what
 // the scrollback's byte limit counts.
 func (r *packedRow) size() int {
@@ -276,7 +294,7 @@ type packer struct {
 	meta  []byte
 	runs  []styleRun
 	pens  []*pen
-	known map[pen]*pen
+	known map[penKey]*pen
 	// last is the pens of the last row packed with any, which the next row
 	// shares when it uses the same ones.
 	last []*pen
@@ -434,7 +452,7 @@ func (pk *packer) find(s *uv.Style, l *uv.Link) *pen {
 			return q
 		}
 	}
-	return pk.intern(pen{*s, *l})
+	return pk.intern(penKey{*s, *l})
 }
 
 var zeroStyle uv.Style
@@ -460,16 +478,16 @@ func sameStyle(a, b *uv.Style) bool {
 // intern returns the pen equal to p that the packer knows, adding it if
 // there is none. Once the packer knows maxPens pens it forgets them: rows
 // keep theirs, and new rows make new ones.
-func (pk *packer) intern(p pen) *pen {
-	if q, ok := pk.known[p]; ok {
+func (pk *packer) intern(k penKey) *pen {
+	if q, ok := pk.known[k]; ok {
 		return q
 	}
 	if pk.known == nil || len(pk.known) >= maxPens {
-		pk.known = make(map[pen]*pen)
+		pk.known = make(map[penKey]*pen)
 		pk.last = nil
 	}
-	q := &p
-	pk.known[p] = q
+	q := &pen{penKey: k}
+	pk.known[k] = q
 	return q
 }
 
