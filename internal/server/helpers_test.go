@@ -26,7 +26,7 @@ import (
 func TestMain(m *testing.M) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_") {
+		if strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_") || k == "OSC7577_TOKEN" {
 			os.Unsetenv(k)
 		}
 	}

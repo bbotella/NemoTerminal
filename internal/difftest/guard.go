@@ -52,7 +52,7 @@ func CheckIsolated(path string) error {
 func CleanEnv(env []string) []string {
 	var out []string
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "REX_") || strings.HasPrefix(kv, "NEMO_") {
+		if strings.HasPrefix(kv, "REX_") || strings.HasPrefix(kv, "NEMO_") || strings.HasPrefix(kv, "OSC7577_TOKEN=") {
 			continue
 		}
 		out = append(out, kv)

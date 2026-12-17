@@ -170,6 +170,7 @@ func checkClientLabel(label string) string {
 func repairHelloInfo(info proto.ClientInfo) proto.ClientInfo {
 	info.Name = cutBytes(info.Name, 256)
 	info.Version = cutBytes(info.Version, 256)
+	info.Kind = cutBytes(info.Kind, 256)
 	label := strings.TrimSpace(info.Label)
 	label = cutBytes(label, maxClientLabel)
 	if checkClientLabel(label) != "" {
