@@ -40,7 +40,7 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if label == "" {
 		label = "shell" // TREE-LABEL-001
 	}
-	b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: req.Flavor, created: time.Now()}
+	b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: req.Options.Ephemeral}
 	if err := s.startTerminal(b, sess, req.Options); err != nil {
 		return nil, creationError(req.Flavor, err)
 	}

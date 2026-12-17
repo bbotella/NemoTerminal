@@ -191,7 +191,7 @@ func TestExecSessionBlockOption(t *testing.T) {
 	}
 }
 
-// covers: LUA-EXEC-006, TREE-DETACHED-001
+// covers: LUA-EXEC-006, TREE-DETACHED-001, TREE-DETACHED-003
 func TestExecSessionHiddenTerminal(t *testing.T) {
 	fakeHome(t, "/bin/sh")
 	ts, _ := startConfigServer(t, execSessionLua)
@@ -271,6 +271,16 @@ func TestExecSessionHiddenTerminal(t *testing.T) {
 	if placement != "detached" {
 		t.Errorf("hidden terminal placement %q", placement)
 	}
+	// The server knows it as ephemeral, so snapshots leave it out.
+	ts.srv.mu.Lock()
+	for _, sess := range ts.srv.sessions {
+		for _, b := range sess.Detached {
+			if b.Label == "exec.session" && !b.ephemeral {
+				t.Errorf("hidden terminal %s is not marked ephemeral", b.ID)
+			}
+		}
+	}
+	ts.srv.mu.Unlock()
 	select {
 	case r := <-done:
 		if !r.TimedOut || r.Code != -1 || r.OK {

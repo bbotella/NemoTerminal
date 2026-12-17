@@ -69,6 +69,9 @@ type Block struct {
 	// lostFrom is the lost client that owned it, while nobody else has
 	// changed its ownership (SRV-CLIENT-005).
 	lostFrom *conn
+	// ephemeral blocks are left out of snapshots (TREE-DETACHED-003).
+	// Only the creating request can set it; a label cannot.
+	ephemeral bool
 }
 
 func newWindow(sess *Session, label string, root *Node) *Window {

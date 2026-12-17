@@ -294,14 +294,19 @@ func TestDetachedOwnerRelease(t *testing.T) {
 	}
 }
 
-// covers: PERSIST-RESTORE-004, PERSIST-RESTORE-005
+// covers: PERSIST-RESTORE-004, PERSIST-RESTORE-005, TREE-DETACHED-003
 func TestRestoreEmptyAndDetached(t *testing.T) {
 	dir := shortDir(t)
 	ts, stop := runServer(t, dir, true)
 	c := dial(t, ts)
 	cr := c.createSession("keep", cmdBlock("/bin/sh"))
 	det := newBlock(c, cr.SessionID, "det", nil)
-	newBlock(c, cr.SessionID, ExecSessionLabel, nil) // a rex.exec.session run: not restored
+	// The label rex.exec.session uses means nothing by itself: restored.
+	named := newBlock(c, cr.SessionID, "exec.session", nil)
+	// A marked block is not restored, whatever it is renamed to.
+	eph := newBlock(c, cr.SessionID, "exec.session", map[string]any{"ephemeral": true})
+	c.call("session.set_block_label", map[string]any{"session_id": cr.SessionID, "block_id": eph, "label": "renamed"}, nil)
+	newBlock(c, cr.SessionID, "tmp", map[string]any{"ephemeral": true, "command": []string{"/bin/sh"}})
 	c.call("session.close_window", map[string]any{"session_id": cr.SessionID, "window_id": cr.InitialWindows[0].WindowID}, nil)
 	var bare createResp
 	c.call("session.create", map[string]any{"label": "bare"}, &bare)
@@ -326,7 +331,8 @@ func TestRestoreEmptyAndDetached(t *testing.T) {
 		Blocks []BlockInfo `json:"blocks"`
 	}
 	_ = json.Unmarshal(lb, &blocks)
-	if len(blocks.Blocks) != 1 || blocks.Blocks[0].BlockID != det || blocks.Blocks[0].Placement != "detached" || blocks.Blocks[0].Label != "det" {
+	if len(blocks.Blocks) != 2 || blocks.Blocks[0].BlockID != det || blocks.Blocks[0].Placement != "detached" || blocks.Blocks[0].Label != "det" ||
+		blocks.Blocks[1].BlockID != named || blocks.Blocks[1].Label != "exec.session" {
 		t.Errorf("restored blocks = %s", lb)
 	}
 	var view map[string]any

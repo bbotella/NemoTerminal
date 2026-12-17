@@ -136,7 +136,7 @@ func TestExecSessionRun(t *testing.T) {
 		t.Errorf("new_block %v", nb)
 	}
 	opts := nb["options"].(map[string]any)
-	if !reflect.DeepEqual(opts["exit"], map[string]any{"on_completion": false}) || opts["interactive"] != nil || opts["cwd"] != nil {
+	if !reflect.DeepEqual(opts["exit"], map[string]any{"on_completion": false}) || opts["interactive"] != nil || opts["cwd"] != nil || opts["ephemeral"] != true {
 		t.Errorf("options %v", opts)
 	}
 	want := []string{"/bin/sh", "-c", sessionExecScript, "nemo-exec", "PAGER=cat", "GIT_PAGER=cat", "-A", "B=2", "--", "git", "log"}

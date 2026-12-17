@@ -314,7 +314,8 @@ Source: rex-docs for the effect (not yet observed, see LUA-EXEC-003); nemo-choic
 Verification: unit, conformance
 The command runs in the user's login shell environment: the terminal is created with
 `session.new_block` (TREE-DETACHED-001), flavor `com.superlogical.terminal.shell`, label `exec.session`,
-`exit.on_completion` false, `interactive` from the option, and a `command` that the shell runs after its
+`exit.on_completion` false, `ephemeral` true (TREE-DETACHED-003, so it is never saved), `interactive`
+from the option, and a `command` that the shell runs after its
 login (and, with `interactive`, interactive) startup files, so the command finds programs on the `PATH`
 those files set; with a login shell that TERM-SHELL-001 does not hand commands to (the csh family, for
 instance), the command starts directly and no startup file is read. That command is `/bin/sh -c SCRIPT nemo-exec` followed by the variable changes
@@ -365,4 +366,6 @@ than 64 MiB. Scripts run by `nemo do` keep `os.exit`.
 - 2026-12-17: LUA-EXEC-003..006, `rex.exec.session` from the docs (closes DEV-013); LUA-BLOCK-001..004,
   block handles from the docs; LUA-CALL-003, block methods by their full name (observed).
 - 2026-12-17: LUA-ACTION-005, config actions run concurrently; LUA-ACTION-004 no longer serialises runs (closes DEV-014).
+- 2026-12-17: LUA-EXEC-005, the hidden terminal is marked `ephemeral` (TREE-DETACHED-003) instead of being
+  known by its label.
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.

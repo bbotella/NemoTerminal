@@ -25,8 +25,9 @@ import (
 const (
 	// sessionExecTimeout is the default time the command has to exit.
 	sessionExecTimeout = 10 * time.Second
-	// sessionExecLabel labels the hidden terminal (nemo-choice).
-	sessionExecLabel = "exec.session" // must equal server.ExecSessionLabel (left out of snapshots)
+	// sessionExecLabel labels the hidden terminal, for people listing
+	// blocks (nemo-choice). The server knows it by the ephemeral option.
+	sessionExecLabel = "exec.session"
 	// sessionExecPage is the most text one format or blob_read reply asks for.
 	sessionExecPage = 983040
 	// sessionExecPoll bounds the wait between two looks at the command.
@@ -130,6 +131,9 @@ func (x *sessionExecRunner) run(sessionID string, argv []string, o sessionExecOp
 	options := map[string]any{
 		"command": o.command(argv),
 		"exit":    map[string]any{"on_completion": false},
+		// Never saved, so a crash does not bring it back as a stray shell
+		// (TREE-DETACHED-003).
+		"ephemeral": true,
 	}
 	if o.interactive {
 		options["interactive"] = true

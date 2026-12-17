@@ -7,7 +7,8 @@ Verification: conformance
 A terminal block runs `options.command` (argv) through the user's shell (TERM-SHELL-001) or, when it is
 absent, that shell itself as a login shell (`argv[0]` starting with `-`). The shell is `$SHELL`, or
 `/bin/sh` when that is unset. The process starts in its own session with a controlling PTY, in
-`options.cwd` or the user's home directory. The initial size is 80×24 until a client sets one.
+`options.cwd` or the user's home directory. The initial size is 80×24 until a client sets one. The
+nemo-only option `ephemeral` does not change how the process starts (TREE-DETACHED-003).
 
 ### TERM-SHELL-001: Shell options
 Verification: unit

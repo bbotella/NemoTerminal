@@ -86,6 +86,8 @@ screen as well). Environment, shell history and modes are not saved.
 ### PERSIST-RESTORE-005: Hidden command terminals
 Verification: unit
 Source: nemo-choice
-A detached block labeled `exec.session` (the terminal `rex.exec.session` runs a command in, LUA-EXEC-003)
-lives for one call only. It MUST be left out of snapshots, so that after a crash it does not come back as
-a stray shell.
+A detached block created with the `ephemeral` option (TREE-DETACHED-003), such as the terminal
+`rex.exec.session` runs a command in (LUA-EXEC-005), lives for one task only. It MUST be left out of
+snapshots, so that after a crash it does not come back as a stray shell. Only the option decides: a block
+that merely carries the label `exec.session` is saved and restored like any other, and a marked block
+stays out of snapshots after it is renamed.

@@ -39,6 +39,10 @@ type TerminalOptions struct {
 	Exit        *struct {
 		OnCompletion *bool `json:"on_completion,omitempty"`
 	} `json:"exit,omitempty"`
+	// Ephemeral (nemo-only, honoured by session.new_block) marks a block
+	// that lives for one task, such as a rex.exec.session run: it is never
+	// saved (TREE-DETACHED-003, PERSIST-RESTORE-005).
+	Ephemeral bool `json:"ephemeral,omitempty"`
 }
 
 // ExitInfo describes how the program ended (TERM-EXIT-001).

@@ -444,3 +444,14 @@ owner disconnects emit their usual block events but change no view: the revision
 `not_found` (`block ID not found in any window`). `session.move_block` with a detached `block_id` places it
 beside the anchor as a move would, takes it out of the detached list, and bumps the revision once.
 `session.destroy` ends detached blocks with the others.
+
+### TREE-DETACHED-003: Ephemeral blocks
+Verification: unit
+Source: nemo-choice. `session.new_block` also takes the terminal option `ephemeral` (boolean, default
+false), which the reference does not have. `true` marks the new block as one that serves a single task,
+as the terminal of `rex.exec.session` does (LUA-EXEC-005): the block behaves like any detached block,
+but while it is detached it is never written to a snapshot (PERSIST-RESTORE-005). The mark is kept on the
+block by the server and only the creating request can set it; neither the label nor a rename sets or
+clears it, and nothing reports it. Layout requests (`session.create`, `session.new_window`,
+`session.new_split`) ignore the option, and `block_creator.list` leaves it out of `options_schema`, which
+keeps listing only the options shared with the reference.
