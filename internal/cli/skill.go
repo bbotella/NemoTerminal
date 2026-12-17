@@ -17,12 +17,12 @@ import (
 func newSkillCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
-		Short: "Set up coding agents to use nemo",
-		Long: `Set up coding agents such as Claude Code and Codex to use nemo.
+		Short: "Teach coding agents how to drive nemo",
+		Long: `Manage the nemo integration of AI coding agents (Claude Code, Codex, OpenCode, Pi).
 
-Each agent gets a skill, which points it at the guide built into this nemo, and, where the agent
-supports one, a hook that tells it at the start of a session which nemo pane it runs in. Every
-subcommand can be run again safely.`,
+The integration has two parts: a skill file that tells the agent where to find nemo's usage guide,
+and, for agents with hook support, a session-start hook that tells the agent which pane it lives in.
+All subcommands are idempotent.`,
 	}
 	cmd.AddCommand(newSkillStatusCmd(g), newSkillSetupCmd(g), newSkillRemoveCmd(g), newSkillShowCmd(g))
 	return cmd
@@ -114,13 +114,17 @@ func newSkillStatusCmd(g *globals) *cobra.Command {
 	var project, asJSON bool
 	c := &cobra.Command{
 		Use:   "status",
-		Short: "Report whether nemo's skill and hooks are installed",
-		Long: `Report, for each agent nemo knows, whether the agent was found on this machine and whether
-nemo's skill and hook are installed in it. Nothing is changed.
+		Short: "Show the integration state of each agent",
+		Long: `List every supported agent, whether it seems installed here, and the state of nemo's skill
+and hook for it. This command only reads.
 
-States: current (installed and up to date), outdated (installed by an older nemo or edited since),
-missing, foreign (something else with the same name), unreadable, unsupported (the agent cannot
-hold that item here).`,
+Item states:
+  current      present and matching this nemo
+  outdated     present but from another nemo version, or modified
+  missing      not present
+  foreign      a file with nemo's name that nemo did not write
+  unreadable   nemo failed to read the file
+  unsupported  this agent has no place for the item in this scope`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sc, err := newSkillScope(project)
@@ -152,13 +156,13 @@ hold that item here).`,
 			}
 			if hint {
 				fmt.Fprintln(w)
-				fmt.Fprintln(w, `Run "nemo skill setup" to install or update the skill.`)
+				fmt.Fprintln(w, `"nemo skill setup" installs it or brings it up to date.`)
 			}
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&project, "project", false, "report on the current repository instead of your account")
-	c.Flags().BoolVar(&asJSON, "json", false, "print the report as JSON")
+	c.Flags().BoolVar(&project, "project", false, "look at this repository's agent settings, not the per-user ones")
+	c.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	return c
 }
 
@@ -224,12 +228,12 @@ func finishPlan(g *globals, sc skillScope, p *skillPlan, asJSON bool) error {
 		for _, s := range p.Steps {
 			if p.Action == "install" && s.Kind == "hook" && s.Harnesses[0] == "codex" && (s.Change == chCreated || s.Change == chUpdated) {
 				fmt.Fprintln(w)
-				fmt.Fprintln(w, "Codex runs a new or changed hook only after you approve it: use /hooks in Codex.")
+				fmt.Fprintln(w, "Codex asks for approval of hook changes; approve the nemo hook with /hooks in Codex.")
 			}
 		}
 		if p.Action == "install" && !p.DryRun && len(failed) == 0 {
 			fmt.Fprintln(w)
-			fmt.Fprintln(w, "Start a new agent session inside nemo to use it.")
+			fmt.Fprintln(w, "Agents pick this up in their next session started in a nemo pane.")
 		}
 	}
 	if len(failed) > 0 {
@@ -259,20 +263,22 @@ func newSkillSetupCmd(g *globals) *cobra.Command {
 	var project, dryRun, force, naming, asJSON bool
 	c := &cobra.Command{
 		Use:   "setup",
-		Short: "Install nemo's skill and hooks into agents",
-		Long: `Install nemo's skill and hook into the agents found on this machine, or into the agents named
-with --agent. When no agent is found, only the skill is written, into ~/.agents/skills, which most
-agents read.
+		Short: "Install or update the integration",
+		Long: `Write nemo's skill (and hook, where supported) for each detected agent, or only for those
+named by --agent. When detection finds nothing, the skill goes to ~/.agents/skills alone, a directory
+many agents search.
 
-Agents that share a skill directory get one copy. Hooks are merged into the agent's settings file,
-and the rest of that file is kept. CLAUDE_CONFIG_DIR and CODEX_HOME choose the config directory of
-Claude Code and Codex. Running setup again is safe and brings older installs up to date.
+Details:
+  - agents sharing one skill directory share one copy;
+  - a hook is added to the agent's settings without disturbing the other settings;
+  - the config directories follow $CLAUDE_CONFIG_DIR / $CODEX_HOME when set;
+  - re-running updates stale files and changes nothing else.
 
---session-naming asks agents to label their session after their task. Without the flag, installed
-agents keep their choice and new ones follow it.
+--session-naming makes the guide ask the agent to label its session by task. When the flag is not
+given, each agent keeps whatever it had (new installs use the default).
 
-A skill named nemo that nemo did not install is left alone and reported as a conflict; --force
-replaces it.`,
+An existing "nemo" skill written by something else counts as a conflict and is kept, unless --force
+is given.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ids, err := parseAgents(agents)
@@ -311,12 +317,12 @@ replaces it.`,
 		},
 	}
 	f := c.Flags()
-	f.StringArrayVar(&agents, "agent", nil, "use only AGENT, which is claude, codex, opencode or pi (repeatable)")
-	f.BoolVar(&project, "project", false, "set up the current repository instead of your account")
-	f.BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
-	f.BoolVar(&force, "force", false, "replace a skill named nemo that nemo did not install")
-	f.BoolVar(&naming, "session-naming", false, "tell agents to name the session after their task (omit to keep the installed choice)")
-	f.BoolVar(&asJSON, "json", false, "print the result as JSON")
+	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode or pi; may be repeated")
+	f.BoolVar(&project, "project", false, "write this repository's agent settings, not the per-user ones")
+	f.BoolVar(&dryRun, "dry-run", false, "show the plan, write nothing")
+	f.BoolVar(&force, "force", false, "overwrite a conflicting \"nemo\" skill")
+	f.BoolVar(&naming, "session-naming", false, "ask agents to label sessions by task (unset: keep each agent's setting)")
+	f.BoolVar(&asJSON, "json", false, "JSON output")
 	return c
 }
 
@@ -325,10 +331,9 @@ func newSkillRemoveCmd(g *globals) *cobra.Command {
 	var project, dryRun, asJSON bool
 	c := &cobra.Command{
 		Use:   "remove",
-		Short: "Remove nemo's skill and hooks from agents",
-		Long: `Remove nemo's skill and hook from every agent nemo knows, installed or not, or from the agents
-named with --agent. Only what nemo installed is removed, including copies in other skill
-directories the agent reads; other skills, hooks and settings stay as they were.`,
+		Short: "Uninstall the integration",
+		Long: `Delete the files and hook entries nemo wrote, for all supported agents or only those given
+named by --agent, wherever nemo put them. Anything nemo did not write is left untouched.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ids, err := parseAgents(agents)
@@ -349,19 +354,19 @@ directories the agent reads; other skills, hooks and settings stay as they were.
 		},
 	}
 	f := c.Flags()
-	f.StringArrayVar(&agents, "agent", nil, "use only AGENT, which is claude, codex, opencode or pi (repeatable)")
-	f.BoolVar(&project, "project", false, "remove from the current repository instead of your account")
-	f.BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
-	f.BoolVar(&asJSON, "json", false, "print the result as JSON")
+	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode or pi; may be repeated")
+	f.BoolVar(&project, "project", false, "clean this repository's agent settings, not the per-user ones")
+	f.BoolVar(&dryRun, "dry-run", false, "show the plan, write nothing")
+	f.BoolVar(&asJSON, "json", false, "JSON output")
 	return c
 }
 
 func newSkillShowCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Print the guide that nemo's skill gives agents",
-		Long: `Print the guide that nemo's skill gives agents. Agents with the skill read it through the skill;
-any other agent can run this command to read the same text. No server is contacted.`,
+		Short: "Print nemo's usage guide for agents",
+		Long: `Write to stdout the usage guide the skill points agents to. Useful for agents without the
+skill installed. Works offline: no server is needed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := io.WriteString(g.stdout, skillguide.Guide(false))
@@ -377,34 +382,34 @@ any other agent can run this command to read the same text. No server is contact
 func newInternalCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "__internal",
-		Short:  "Commands run by the files that nemo skill setup installs",
+		Short:  "Entry points used by installed skill files and hooks",
 		Hidden: true,
 	}
 	var naming bool
 	skill := &cobra.Command{
 		Use:   "skill",
-		Short: "Print the skill",
+		Short: "Print the guide for an agent",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := io.WriteString(g.stdout, skillguide.Guide(naming))
 			return err
 		},
 	}
-	skill.Flags().BoolVar(&naming, "feature-session-naming", true, "tell the agent to name the session after its task")
+	skill.Flags().BoolVar(&naming, "feature-session-naming", true, "include the ask to label the session by task")
 
 	var agent string
 	var naming2 bool
 	start := &cobra.Command{
 		Use:   "session-start",
-		Short: "Print the output of the SessionStart hook",
+		Short: "Print the session-start hook's note",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sessionStart(g.stdout, agent, naming2)
 			return nil
 		},
 	}
-	start.Flags().StringVar(&agent, "agent", "", "the ID of the agent that runs the hook")
-	start.Flags().BoolVar(&naming2, "feature-session-naming", true, "tell the agent to name the session after its task")
+	start.Flags().StringVar(&agent, "agent", "", "agent running the hook (claude, codex, ...)")
+	start.Flags().BoolVar(&naming2, "feature-session-naming", true, "include the ask to label the session by task")
 	cmd.AddCommand(skill, start)
 	return cmd
 }

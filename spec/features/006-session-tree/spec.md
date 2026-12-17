@@ -1,6 +1,6 @@
 # 006: session tree
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated.
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated.
 
 ## Model
 - A **server** holds an ordered list of **sessions**.

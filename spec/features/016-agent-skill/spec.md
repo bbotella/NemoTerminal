@@ -1,6 +1,6 @@
 # 016: agent skill and environment variables
 
-Status: draft. Source: rex-observed (Rex 1.0.1, `rex skill …` run with a throwaway `HOME`) unless stated.
+Status: implemented. Source: rex-observed (Rex 1.0.1, `rex skill …` run with a throwaway `HOME`) unless stated.
 
 `nemo skill` prepares coding agents to drive nemo. Each agent gets two things: a **skill**, a small file
 that sends the agent to the guide built into the installed `nemo`, and, where the agent supports it, a
@@ -89,7 +89,9 @@ handler also has a `statusMessage`) whose command is
 `/bin/sh -c 'nemo __internal session-start --agent ID [--feature-session-naming=false] 2>/dev/null || true'`.
 Setup adds it as a new group, or replaces nemo's handler where it already is. Every other key, hook and
 value of the file, and the order of keys, are kept; the file is written with two-space indentation, no
-HTML escaping, and its existing permissions. A file that does not exist is created.
+HTML escaping, and its existing permissions. A file that does not exist is created with mode 0600 (settings
+may hold secrets). A symlinked file is written through the link, never replaced by a regular file, and
+the write goes through a uniquely named temporary file and a rename.
 
 ### CLI-SKILL-010: Session naming
 Verification: unit

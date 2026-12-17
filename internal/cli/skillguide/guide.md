@@ -11,7 +11,7 @@ creates, arranges, drives and reads them. This guide explains how to use it from
 | tab | **window** (a tab inside a session) | `nemo window new NAME`, `nemo run -- CMD` |
 | pane, terminal, split | **block** (a pane inside a window) | `nemo split`, `nemo block ls` |
 
-Every object has a full ID such as `session:…`, `window:…` or `block:…`. Commands that create something
+Each object is identified by a full ID (`session:…`, `window:…`, `block:…`). Commands that create something
 print the new IDs; keep them and pass them back later instead of guessing.
 
 ## Finding out where you are
@@ -31,8 +31,8 @@ list sessions with `nemo ls --json` and pick the one the request is about, or as
 
 - `-s SESSION` picks a session, `-b BLOCK` picks a pane. Without `-s`, commands use the session that
   holds `$NEMO_BLOCK` (or `$NEMO_SESSION`); a full block ID also identifies its session.
-- A target can be a full ID, a label (case does not matter), a window's 1-based position, or the end of
-  an ID (at least 4 characters). Positions never name panes.
+- Targets accept a full ID, a case-insensitive label, a window number counted from 1, or an ID suffix
+  of 4 or more characters. Panes are never addressed by number.
 - When a target matches nothing or more than one object, the command changes nothing and exits with
   code 3. Prefer full IDs once you have them.
 - If the user names a session, tab or pane, use that name even if it is not where you are running.
@@ -55,7 +55,7 @@ Options go before `--`; the program and its arguments go after it, as separate w
 
 ```sh
 nemo new build --json                       # a new session named "build" with one window
-nemo window new logs -- tail -f app.log     # a new tab with a program in it
+nemo window new build -- make watch        # a new tab running a program
 nemo run --label tests -- make test         # run a program in a new tab, print its pane ID
 nemo run --wait -- make test                # same, then wait and exit with the program's status
 nemo split -b "$NEMO_BLOCK" --split right --ratio 30 -- top
@@ -74,7 +74,7 @@ nemo send -b BLOCK 'git status'     # types text; it does not press Enter
 nemo send-key -b BLOCK enter        # presses a key
 nemo send-key -b BLOCK ctrl+c       # keys with modifiers: ctrl+, alt+, shift+, cmd+
 nemo capture -b BLOCK --trim        # the pane's screen and scrollback as text
-nemo capture -b BLOCK --unwrap      # joins lines the terminal wrapped
+nemo capture -b BLOCK --unwrap      # rejoin soft-wrapped rows
 ```
 
 To run a command in an existing shell pane: `send` the text, `send-key enter`, then `capture` until the
@@ -120,8 +120,8 @@ you did not create without being asked.
 | 0 | success |
 | 1 | failure (for `wait`, also a timeout or the program's own status) |
 | 2 | bad usage: unknown flag or wrong arguments |
-| 3 | the target was not found or was ambiguous |
-| 4 | the server could not be reached |
+| 3 | no match, or more than one match, for the target |
+| 4 | no connection to a server |
 | 130 | interrupted |
 
 ## Good habits

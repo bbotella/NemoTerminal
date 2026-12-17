@@ -314,18 +314,36 @@ func hookState(a agentDef, path string) itemState {
 
 // writeFileKeepMode writes data, keeping an existing file's permissions.
 func writeFileKeepMode(path string, data []byte) error {
-	mode := os.FileMode(0o644)
+	// Write through a symlink (dotfile repositories), never replace it.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	// New files may come to hold secrets (agent settings carry env
+	// blocks): 0600. Existing files keep their mode.
+	mode := os.FileMode(0o600)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".nemo-tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".nemo-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // ---- plans ----------------------------------------------------------------

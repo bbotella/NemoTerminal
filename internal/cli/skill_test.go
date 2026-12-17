@@ -101,7 +101,7 @@ Pi (found)
   skill  missing      ~/.agents/skills/nemo
   hook   unsupported
 
-Run "nemo skill setup" to install or update the skill.
+"nemo skill setup" installs it or brings it up to date.
 `
 	if code != 0 || out != want {
 		t.Fatalf("exit %d, output:\n%s\nwant:\n%s", code, out, want)
@@ -169,9 +169,9 @@ Claude Code
 Codex
   hook   created      ~/.codex/hooks.json
 
-Codex runs a new or changed hook only after you approve it: use /hooks in Codex.
+Codex asks for approval of hook changes; approve the nemo hook with /hooks in Codex.
 
-Start a new agent session inside nemo to use it.
+Agents pick this up in their next session started in a nemo pane.
 `
 	if code != 0 || out != want {
 		t.Fatalf("exit %d, output:\n%s", code, out)
@@ -213,7 +213,7 @@ Start a new agent session inside nemo to use it.
 func TestSkillSetupNoAgentFound(t *testing.T) {
 	home := skillHome(t)
 	code, out, _ := nemo(t, "skill", "setup")
-	want := "Codex, OpenCode, Pi\n  skill  created      ~/.agents/skills/nemo\n\nStart a new agent session inside nemo to use it.\n"
+	want := "Codex, OpenCode, Pi\n  skill  created      ~/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n"
 	if code != 0 || out != want {
 		t.Fatalf("exit %d, output:\n%s", code, out)
 	}
@@ -452,7 +452,7 @@ func TestSkillProject(t *testing.T) {
 		t.Fatalf("status:\n%s", out)
 	}
 	_, out, _ = nemo(t, "skill", "setup", "--project")
-	if out != "Codex, OpenCode, Pi\n  skill  created      ~/repo/.agents/skills/nemo\n\nStart a new agent session inside nemo to use it.\n" {
+	if out != "Codex, OpenCode, Pi\n  skill  created      ~/repo/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n" {
 		t.Fatalf("setup:\n%s", out)
 	}
 	code, out, _ := nemo(t, "skill", "setup", "--project", "--agent", "claude", "--agent", "codex")
@@ -531,5 +531,34 @@ func TestSkillUnknownAgent(t *testing.T) {
 	skillHome(t)
 	if code, _, errs := nemo(t, "skill", "setup", "--agent", "vim"); code != exitUsage || !strings.Contains(errs, `unknown agent "vim"`) {
 		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+// covers: CLI-SKILL-009
+func TestWriteKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "settings.json")
+	os.MkdirAll(filepath.Dir(real), 0o755)
+	os.WriteFile(real, []byte("{}"), 0o640)
+	link := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileKeepMode(link, []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink replaced: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(real); string(b) != `{"a":1}` {
+		t.Fatalf("target = %s", b)
+	}
+	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o640 {
+		t.Errorf("mode = %v, want kept 0640", fi.Mode())
+	}
+	fresh := filepath.Join(dir, "new.json")
+	writeFileKeepMode(fresh, []byte("{}"))
+	if fi, _ := os.Stat(fresh); fi.Mode().Perm() != 0o600 {
+		t.Errorf("new file mode = %v, want 0600", fi.Mode())
 	}
 }
