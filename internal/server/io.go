@@ -96,7 +96,15 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 }
 
 // chunk returns part of text for paged reads, cutting on a UTF-8 boundary.
+// maxChunk bounds one reply's content so that even fully escaped JSON (6
+// bytes per byte) fits in a message; callers page with offset
+// (TERM-FORMAT-002).
+const maxChunk = proto.MaxMessageBytes / 8
+
 func chunk(text string, offset, max int) obj {
+	if max <= 0 || max > maxChunk {
+		max = maxChunk
+	}
 	total := len(text)
 	if offset < 0 || offset > total {
 		offset = total

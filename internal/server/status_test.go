@@ -160,3 +160,39 @@ func TestResizeBounds(t *testing.T) {
 		t.Errorf("grid = %dx%d, want 80x30", cols, rows)
 	}
 }
+
+// covers: TERM-FORMAT-002
+func TestFormatReplyBounded(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	// About 1.5 MB of output, partly control bytes that JSON escapes.
+	cr := c.createSession("big", cmdBlock("/bin/sh", "-c", `i=0; while [ $i -lt 20000 ]; do printf 'line %06d \001\002\003 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n' $i; i=$((i+1)); done; sleep 30`))
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	var out struct {
+		Content string `json:"content"`
+		Total   int    `json:"total"`
+		EOF     bool   `json:"eof"`
+	}
+	waitFor(t, 20*time.Second, "the output", func() bool {
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "format",
+			"args": map[string]any{"format": "text"}}, &out)
+		return out.Total > 1_000_000
+	})
+	if len(out.Content) > maxChunk || out.EOF {
+		t.Fatalf("reply content %d bytes, eof %v; want at most %d and eof false", len(out.Content), out.EOF, maxChunk)
+	}
+	// Paging reads it all.
+	got := 0
+	for off := 0; ; {
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "format",
+			"args": map[string]any{"format": "text", "offset": off, "max_bytes": 10 << 20}}, &out)
+		got += len(out.Content)
+		off += len(out.Content)
+		if out.EOF || out.Content == "" {
+			break
+		}
+	}
+	if got != out.Total {
+		t.Errorf("paged %d bytes of %d", got, out.Total)
+	}
+}

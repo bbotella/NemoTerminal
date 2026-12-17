@@ -32,7 +32,8 @@ type conn struct {
 	// taken while Server.mu is held, never the other way round.
 	mu          sync.Mutex
 	cond        *sync.Cond
-	queuedBytes int
+	queuedBytes int // bytes not yet written, including writeLoop's batch
+	pending     int // messages not yet written, including writeLoop's batch
 	queue       [][]byte
 	seq         int64
 	closed      bool
@@ -165,7 +166,6 @@ func (c *conn) writeLoop(done chan struct{}) {
 		}
 		batch := c.queue
 		c.queue = nil
-		c.queuedBytes = 0
 		c.mu.Unlock()
 		for _, b := range batch {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -175,6 +175,10 @@ func (c *conn) writeLoop(done chan struct{}) {
 				c.closeNow()
 				return
 			}
+			c.mu.Lock()
+			c.queuedBytes -= len(b)
+			c.pending--
+			c.mu.Unlock()
 		}
 	}
 }
@@ -190,7 +194,7 @@ func (c *conn) enqueueLocked(b []byte) {
 	if c.closed {
 		return
 	}
-	if c.queuedBytes+len(b) > maxQueuedBytes {
+	if c.queuedBytes+len(b) > maxQueuedBytes || c.pending >= maxQueuedMessages {
 		// Too far behind: drop the client rather than grow without bound
 		// (SRV-DISPATCH-003). Close is safe alongside writeLoop's writes.
 		c.closed = true
@@ -199,9 +203,13 @@ func (c *conn) enqueueLocked(b []byte) {
 		return
 	}
 	c.queuedBytes += len(b)
+	c.pending++
 	c.queue = append(c.queue, b)
 	c.cond.Signal()
 }
+
+// maxQueuedMessages bounds the queue by count as well (EVT-STREAM-002).
+const maxQueuedMessages = 100_000
 
 // sendEvent assigns the next seq and queues an event (PROTO-EVT-001/002).
 func (c *conn) sendEvent(payload any) {

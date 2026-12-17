@@ -1,6 +1,6 @@
 # 008: events and waiting
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated. Builds on PROTO-EVT-* (event frames and
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated. Builds on PROTO-EVT-* (event frames and
 `seq`) and on TERM-EXIT-001 (`child_exited`).
 
 ## Event stream
@@ -17,7 +17,8 @@ lines in both cases (DEV-004).
 Verification: unit
 On one connection, event `seq` values start at 1 and go up by exactly one. A client that sees a gap MUST
 treat its view as stale and reattach. nemo never drops events for a slow reader: it queues up to 100,000
-and then closes the connection with 1008 (nemo-choice).
+unwritten messages (and 64 MiB), and then disconnects the client as SRV-DISPATCH-003 describes
+(nemo-choice).
 
 ## Waiting
 

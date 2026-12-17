@@ -1,6 +1,6 @@
 # 007: terminal blocks and I/O
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated.
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated.
 
 ### TERM-SPAWN-001: Process start
 Verification: conformance
@@ -49,6 +49,13 @@ Verification: diff
 each line. With `trim`, trailing blank lines are removed. With `unwrap`, rows joined by soft wraps become
 one line. `total` is the byte length of the whole text; `eof` is false when `max_bytes` cut it short (the
 CLI then requests the rest with `offset`).
+
+### TERM-FORMAT-002: Bounded replies
+Verification: unit
+Source: nemo-choice. One `format` reply carries at most 128 KiB of content, whatever `max_bytes` says (or
+when it is absent), so that the reply always fits in a control message even when every byte needs JSON
+escaping; `eof` is then false and the caller pages with `offset`. A large scrollback can never break the
+control connection.
 
 ### TERM-PROCESS-001: block.method process
 Verification: diff

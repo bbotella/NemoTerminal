@@ -1,6 +1,6 @@
 # 005: server core
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated. The wire envelope is in
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated. The wire envelope is in
 `../../protocols/control-rpc.md`; method shapes are in `../../api/methods/`.
 
 ## Goal
@@ -53,8 +53,9 @@ before that request's response.
 ### SRV-DISPATCH-003: Slow clients
 Verification: unit
 Source: nemo-choice. The outbound queue of one connection is bounded at 64 MiB. A client that falls
-further behind is disconnected with close code 1008 ("client too slow"); its queued messages are
-dropped, never partly sent out of order.
+further behind is disconnected: the server sends close code 1008 ("client too slow"), but a client whose
+socket buffer is full cannot receive it, and the connection is then cut, possibly inside a message. Its
+queued messages are dropped; messages are never reordered or interleaved.
 
 ### SRV-STATUS-001: server.status
 Verification: diff
