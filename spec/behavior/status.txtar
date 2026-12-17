@@ -9,7 +9,7 @@ cli block call program_status -s st -b stat
 golden running
 
 cli block close -s st stat
-cli run -s st --label quick --keep-open -- sh -c 'printf "\033]7501;state=working:app=x\033\\"; printf "\033]7501;state=error:id=e:msg=Ym9vbQ==\033\\"; exit 0'
+cli run -s st --label quick --keep-open -- sh -c 'printf "\033]7501;state=working:app=x\033\\"; printf "\033]7501;state=error:id=e:msg=Ym9vbQ==\033\\"; sleep 0.5; exit 0'
 sleep 1s
 cli block call program_status -s st -b quick
 golden after-exit

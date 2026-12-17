@@ -30,7 +30,9 @@ if [ "$1" = prompt ]; then
 	printf '\033]133;A\007'
 	sleep 60
 fi
-# Exit at once, as status.txtar does: the reference then shows no owner.
+# Stay a moment after reporting so the owner is always recorded (it then
+# stays after the exit); exiting at once races the owner lookup.
+sleep 0.5
 exit 0
 -- query.sh --
 # Collect what the terminal writes back. Only the three exact queries are
