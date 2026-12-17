@@ -1,0 +1,81 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.size"
+  },
+  "name": "size",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "cell_height_px": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "cell_width_px": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "columns": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "desired": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "client_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "columns": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rows": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "client_id",
+            "columns",
+            "rows",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "owner": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "rows": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "columns",
+      "rows",
+      "cell_width_px",
+      "cell_height_px",
+      "owner",
+      "desired"
+    ],
+    "type": "object"
+  }
+}

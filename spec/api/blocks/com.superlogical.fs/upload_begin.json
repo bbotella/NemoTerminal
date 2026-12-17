@@ -1,0 +1,28 @@
+{
+  "invoke": {
+    "method": "com.superlogical.fs.upload_begin"
+  },
+  "name": "upload_begin",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "expires_in_ms": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "path": {
+        "type": "string"
+      },
+      "ticket": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket",
+      "expires_in_ms",
+      "path"
+    ],
+    "type": "object"
+  }
+}

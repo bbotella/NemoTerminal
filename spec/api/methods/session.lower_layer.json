@@ -1,0 +1,44 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "layer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "relative_layer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "layer_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.lower_layer"
+  },
+  "name": "session.lower_layer",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

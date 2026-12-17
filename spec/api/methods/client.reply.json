@@ -1,0 +1,42 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "call_id": {
+        "type": "string"
+      },
+      "error": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "result": {}
+    },
+    "required": [
+      "call_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.reply"
+  },
+  "name": "client.reply",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.apple.privacy_status"
+  },
+  "local": true,
+  "name": "server.apple.privacy_status",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "responsible_path": {
+        "type": "string"
+      },
+      "services": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "service": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "service",
+            "status"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "services"
+    ],
+    "type": "object"
+  }
+}

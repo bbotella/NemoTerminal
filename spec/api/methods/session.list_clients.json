@@ -1,0 +1,154 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.list_clients"
+  },
+  "name": "session.list_clients",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "clients": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "client_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "connected_at": {
+              "type": "string"
+            },
+            "connection_lost_at": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "connection_state": {
+              "type": "string"
+            },
+            "info": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "principal": {
+              "additionalProperties": false,
+              "properties": {
+                "display": {
+                  "type": "string"
+                },
+                "gid": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "login_name": {
+                  "type": "string"
+                },
+                "node": {
+                  "type": "string"
+                },
+                "path": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "pid": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "remote_addr": {
+                  "type": "string"
+                },
+                "sid": {
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "uid": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "transport",
+                "display"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "client_id",
+            "principal",
+            "connected_at"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "clients"
+    ],
+    "type": "object"
+  }
+}

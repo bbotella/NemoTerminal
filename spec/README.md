@@ -43,6 +43,6 @@ then an ID suffix of at least 4 characters. An ambiguous match MUST fail with ex
    `constitution.md`.
 3. **tasks**: `tasks.md` holds small ordered tasks, each naming the requirement IDs it satisfies. Tests are
    written before code.
-4. **implement**: tests first. A requirement becomes `verified` only once its tests pass in CI.
+4. **implement**: tests first. Status changes follow `validation.md` §8 (the definition of done).
 
 Shared contracts (`protocols/`, `api/`, `cli/`) are edited by features, never duplicated inside them.

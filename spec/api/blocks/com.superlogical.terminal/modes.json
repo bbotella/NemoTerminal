@@ -1,0 +1,53 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.modes"
+  },
+  "name": "modes",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "modes": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "ansi": {
+              "type": "boolean"
+            },
+            "default": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "number": {
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "set": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "number",
+            "set"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "screen": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "screen",
+      "modes"
+    ],
+    "type": "object"
+  }
+}

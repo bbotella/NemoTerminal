@@ -1,0 +1,39 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "event": {
+        "properties": {
+          "payload": {},
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "block_id",
+      "event"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "block.event"
+  },
+  "name": "block.event",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

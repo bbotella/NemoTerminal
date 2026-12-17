@@ -1,0 +1,37 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.title"
+  },
+  "name": "title",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "owner": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "name"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "title": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "type": "object"
+  }
+}

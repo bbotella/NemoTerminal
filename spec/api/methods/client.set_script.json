@@ -1,0 +1,88 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "scripts": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "scripts"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.set_script"
+  },
+  "name": "client.set_script",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "all_keys": {
+        "type": "boolean"
+      },
+      "bindings": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "diagnostics": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "severity",
+            "message"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "type": "object"
+  }
+}

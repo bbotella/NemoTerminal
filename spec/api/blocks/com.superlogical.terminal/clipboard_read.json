@@ -1,0 +1,31 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.clipboard_read"
+  },
+  "name": "clipboard_read",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "data": {
+        "type": "string"
+      },
+      "eof": {
+        "type": "boolean"
+      },
+      "id": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "data",
+      "total",
+      "eof"
+    ],
+    "type": "object"
+  }
+}

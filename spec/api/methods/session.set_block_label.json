@@ -1,0 +1,40 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "label": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.set_block_label"
+  },
+  "name": "session.set_block_label",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

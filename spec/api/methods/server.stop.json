@@ -1,0 +1,20 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "if_idle": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.stop"
+  },
+  "local": true,
+  "name": "server.stop",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

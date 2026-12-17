@@ -1,0 +1,38 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "layer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "layer_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.close_layer"
+  },
+  "name": "session.close_layer",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

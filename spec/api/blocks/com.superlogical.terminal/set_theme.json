@@ -1,0 +1,10 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.set_theme"
+  },
+  "name": "set_theme",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

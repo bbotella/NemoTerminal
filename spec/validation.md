@@ -40,6 +40,14 @@ proven by running the **same scenarios against both programs**, not assumed from
 | L9 | Performance and soak | Go benchmarks, compared against Rex | nightly | Budgets in §6 hold; 24 h soak with 50 sessions shows bounded memory |
 | L10 | Dogfooding | Daily use, agents pointed at nemo | continuous | Real workflows; problems found here become scenarios |
 
+## 2a. Cross-testing (strongest compatibility check)
+Because nemo speaks the same wire protocol (`protocols/control-rpc.md`), the programs can be mixed:
+- **The `rex` CLI against a nemo server:** every L3 scenario also runs with the reference CLI pointed at
+  nemo's socket. This proves that the server is compatible for real clients.
+- **The `nemo` CLI against the reference Rex server:** this proves that nemo's client side is compatible.
+Both run in record mode on a machine with the pinned Rex, and their results are compared with the same
+goldens.
+
 ## 3. Normalisation for differential comparison
 The normaliser is itself specified and unit-tested. It:
 - Replaces IDs (`session:`, `window:`, `block:`, `split:`, `client:`, `host:` followed by a UUID) with

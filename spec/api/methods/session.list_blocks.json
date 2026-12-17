@@ -1,0 +1,77 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.list_blocks"
+  },
+  "name": "session.list_blocks",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "blocks": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "block_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "creator_name": {
+              "type": "string"
+            },
+            "flavor": {
+              "type": "string"
+            },
+            "host_id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "owner": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placement": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "block_id",
+            "label",
+            "placement"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "blocks"
+    ],
+    "type": "object"
+  }
+}

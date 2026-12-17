@@ -1,0 +1,93 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.whoami"
+  },
+  "name": "server.whoami",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "account": {
+        "type": "string"
+      },
+      "principal": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "type": "string"
+          },
+          "gid": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login_name": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pid": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "remote_addr": {
+            "type": "string"
+          },
+          "sid": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "transport": {
+            "type": "string"
+          },
+          "uid": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "transport",
+          "display"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "principal"
+    ],
+    "type": "object"
+  }
+}

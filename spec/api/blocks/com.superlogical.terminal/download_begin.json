@@ -1,0 +1,44 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.download_begin"
+  },
+  "name": "download_begin",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "expires_in_ms": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "modified_at": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "not_modified": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer"
+      },
+      "ticket": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "name",
+      "size",
+      "modified_at"
+    ],
+    "type": "object"
+  }
+}

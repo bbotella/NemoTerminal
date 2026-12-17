@@ -1,0 +1,127 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "context": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "kinds": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "scope": {
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      }
+    },
+    "required": [
+      "kinds",
+      "prefix"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "target.complete"
+  },
+  "name": "target.complete",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "completions": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "block_id": {
+                  "type": "string"
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "ordinal": {
+                  "type": "integer"
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string"
+                },
+                "window_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "label"
+              ],
+              "type": "object"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "form",
+            "target"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "completions"
+    ],
+    "type": "object"
+  }
+}

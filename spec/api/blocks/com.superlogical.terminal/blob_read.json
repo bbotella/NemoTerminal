@@ -1,0 +1,31 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.blob_read"
+  },
+  "name": "blob_read",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "data": {
+        "type": "string"
+      },
+      "eof": {
+        "type": "boolean"
+      },
+      "id": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "data",
+      "total",
+      "eof"
+    ],
+    "type": "object"
+  }
+}

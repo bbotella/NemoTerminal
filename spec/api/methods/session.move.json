@@ -1,0 +1,28 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "before_session_id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.move"
+  },
+  "name": "session.move",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "idempotency_key": {
+        "type": "string"
+      },
+      "initial_windows": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "layout": {
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "window_label": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "label": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.create"
+  },
+  "name": "session.create",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "initial_windows": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "block_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "revision": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "window_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "window_id",
+            "block_ids",
+            "revision"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  }
+}

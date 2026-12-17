@@ -1,0 +1,162 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.process"
+  },
+  "name": "process",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "ancestors": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "argv0": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "invoked_path": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pid": {
+              "type": "integer"
+            },
+            "script": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pid",
+            "user_id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "child": {
+        "additionalProperties": false,
+        "properties": {
+          "argv0": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "invoked_path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "user_id",
+          "name"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "foreground": {
+        "additionalProperties": false,
+        "properties": {
+          "argv0": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "invoked_path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "script": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "user_id",
+          "name"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "home": {
+        "type": "string"
+      },
+      "last_exit": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exit_code"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      }
+    },
+    "required": [
+      "last_exit"
+    ],
+    "type": "object"
+  }
+}

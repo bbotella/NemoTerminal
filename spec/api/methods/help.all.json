@@ -1,0 +1,6 @@
+{
+  "invoke": {
+    "method": "help.all"
+  },
+  "name": "help.all"
+}

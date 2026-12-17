@@ -1,0 +1,34 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "hosts.remove"
+  },
+  "name": "hosts.remove",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "removed": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "removed",
+      "hash"
+    ],
+    "type": "object"
+  }
+}

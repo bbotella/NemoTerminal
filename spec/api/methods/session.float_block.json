@@ -1,0 +1,81 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bounds": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          {
+            "properties": {
+              "h": {
+                "type": "number"
+              },
+              "w": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "w",
+              "h"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "block_id",
+      "bounds"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.float_block"
+  },
+  "name": "session.float_block",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "layer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "layer_id",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

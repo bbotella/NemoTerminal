@@ -1,0 +1,153 @@
+{
+  "block_types": [
+    {
+      "creator": "com.superlogical.fs",
+      "flavors": [
+        "com.superlogical.fs.fs"
+      ],
+      "methods": [
+        "download_begin",
+        "upload_begin"
+      ]
+    },
+    {
+      "creator": "com.superlogical.onboarding",
+      "flavors": [
+        "com.superlogical.onboarding.onboarding"
+      ],
+      "methods": [
+        "set_step",
+        "state"
+      ]
+    },
+    {
+      "creator": "com.superlogical.terminal",
+      "flavors": [
+        "com.superlogical.terminal.shell"
+      ],
+      "methods": [
+        "blob_read",
+        "clear",
+        "clipboard_read",
+        "download_begin",
+        "format",
+        "input_mode",
+        "list_dir",
+        "modes",
+        "ports",
+        "process",
+        "program_resume_records",
+        "program_status",
+        "pwd",
+        "reset",
+        "resize",
+        "set_theme",
+        "size",
+        "title",
+        "upload_begin",
+        "write"
+      ]
+    },
+    {
+      "creator": "com.superlogical.tunnel",
+      "flavors": [
+        "com.superlogical.tunnel.dial",
+        "com.superlogical.tunnel.listen"
+      ],
+      "methods": [
+        "info"
+      ]
+    }
+  ],
+  "http": {
+    "control_path": "/api/control",
+    "data_path": "/api/data",
+    "help_path": "/api/help",
+    "llms_html_path": "/llms.html",
+    "llms_txt_path": "/llms.txt"
+  },
+  "methods": [
+    "block.close",
+    "block.event",
+    "block.method",
+    "block_creator.list",
+    "client.action",
+    "client.inspect",
+    "client.key",
+    "client.keymap",
+    "client.list",
+    "client.perform",
+    "client.reply",
+    "client.set_label",
+    "client.set_script",
+    "client.undo_close",
+    "data.connect",
+    "focus_history.reverse",
+    "help.all",
+    "hosts.list",
+    "hosts.put",
+    "hosts.remove",
+    "server.apple.grant_file_access",
+    "server.apple.privacy_status",
+    "server.config_reload",
+    "server.pairing.close",
+    "server.pairing.confirm",
+    "server.pairing.open",
+    "server.pairing.reject",
+    "server.pairing.remove",
+    "server.status",
+    "server.stop",
+    "server.tailscale.disable",
+    "server.tailscale.enable",
+    "server.tailscale.login",
+    "server.tailscale.logout",
+    "server.tailscale.rename",
+    "server.version",
+    "server.whoami",
+    "session.attach",
+    "session.attach_all",
+    "session.bootstrap",
+    "session.close_layer",
+    "session.close_window",
+    "session.create",
+    "session.describe_block",
+    "session.destroy",
+    "session.detach",
+    "session.detach_block",
+    "session.disown_block",
+    "session.float_block",
+    "session.focus_block",
+    "session.focus_direction",
+    "session.focus_next_pane",
+    "session.focus_next_window",
+    "session.focus_previous_pane",
+    "session.focus_previous_window",
+    "session.focus_window",
+    "session.help",
+    "session.list",
+    "session.list_blocks",
+    "session.list_clients",
+    "session.lower_layer",
+    "session.move",
+    "session.move_block",
+    "session.move_window",
+    "session.new_block",
+    "session.new_layer",
+    "session.new_split",
+    "session.new_window",
+    "session.own_block",
+    "session.raise_layer",
+    "session.resize_layer",
+    "session.resize_pane",
+    "session.set_block_label",
+    "session.set_label",
+    "session.set_layer_state",
+    "session.set_window_label",
+    "session.swap_blocks",
+    "session.transfer_window",
+    "session.view",
+    "session.zoom_block",
+    "target.complete",
+    "target.resolve"
+  ]
+}

@@ -39,7 +39,7 @@ Ghostty split ──runs──▶ nemo attach -b block:… ──data stream─�
 ```
 - **Attach** puts its tty in raw mode. On connect it paints the block's snapshot, then optionally replays
   scrollback into Ghostty's own scrollback. After that it relays bytes both ways and reports size changes.
-  When its split closes, it receives SIGHUP and detaches; it MUST NOT close the block.
+  When its split closes, it receives SIGHUP and detaches (`ARCH-ATTACH-001`).
 - **Key handling (spike K1):** attach enables the kitty keyboard protocol so that keys arrive with their
   full modifiers. It routes them through `client.key`, so Lua bindings and nemo actions get the first
   chance, matching Rex. Ghostty's own Cmd-key bindings stay with Ghostty.
@@ -48,6 +48,17 @@ Ghostty split ──runs──▶ nemo attach -b block:… ──data stream─�
   with `perform action` resize steps. This is a recorded deviation: layouts are mirrored only roughly.
 - The mirroring is one-way: tabs and splits created directly in Ghostty are unknown to the server. Users
   bind keys to nemo actions instead.
+
+## ARCH-BOUNDARY-001: client packages stay independent of the server
+Verification: unit
+`pkg/proto` and `pkg/clientcore`, and every package they import from this module, MUST NOT import
+`internal/server`, `internal/pty`, `internal/vt`, `internal/persist` or `internal/lua`. A test walks the
+import graph and fails if they do.
+
+## ARCH-ATTACH-001: detaching never closes a block
+Verification: conformance
+When `nemo attach` exits for any reason (SIGHUP, the Ghostty split closing, connection loss), the block it
+showed MUST keep running on the server.
 
 ## Go module layout (proposed)
 | Package | Role | May import |

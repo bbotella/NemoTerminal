@@ -1,0 +1,59 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.config_reload"
+  },
+  "local": true,
+  "name": "server.config_reload",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "diagnostics": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "severity",
+            "message"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "generation": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "generation",
+      "diagnostics"
+    ],
+    "type": "object"
+  }
+}

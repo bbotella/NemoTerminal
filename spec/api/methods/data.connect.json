@@ -1,0 +1,47 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "data_ref_id": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "subprotocol": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "block_id",
+      "data_ref_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "data.connect"
+  },
+  "name": "data.connect",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "expires_in_ms": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "ticket": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket",
+      "expires_in_ms"
+    ],
+    "type": "object"
+  }
+}

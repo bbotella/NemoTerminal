@@ -1,0 +1,81 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor_block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "direction": {
+        "enum": [
+          "horizontal",
+          "vertical"
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "ratio": {
+        "type": "number"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "side": {
+        "enum": [
+          "before",
+          "after"
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "session_id",
+      "block_id",
+      "anchor_block_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.move_block"
+  },
+  "name": "session.move_block",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "created_split_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "removed_split_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "created_split_id",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

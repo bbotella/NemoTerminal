@@ -1,0 +1,47 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "keep_last": {
+        "type": "boolean"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "window_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "block.close"
+  },
+  "name": "block.close",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "block_id",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

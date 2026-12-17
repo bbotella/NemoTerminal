@@ -1,0 +1,34 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.pwd"
+  },
+  "name": "pwd",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "owner": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "name"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "pwd": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  }
+}

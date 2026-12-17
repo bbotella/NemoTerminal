@@ -1,0 +1,108 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "direction": {
+        "enum": [
+          "horizontal",
+          "vertical"
+        ],
+        "type": "string"
+      },
+      "focus": {
+        "type": "boolean"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "layout": {
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "ratio": {
+        "type": "number"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "side": {
+        "enum": [
+          "before",
+          "after"
+        ],
+        "type": "string"
+      },
+      "window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "session_id",
+      "direction",
+      "side",
+      "layout"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.new_split"
+  },
+  "name": "session.new_split",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "block_ids": {
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "split_ids": {
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "anchor_id",
+      "block_ids",
+      "split_ids",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

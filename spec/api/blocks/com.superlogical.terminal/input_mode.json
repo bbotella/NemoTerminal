@@ -1,0 +1,26 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.input_mode"
+  },
+  "name": "input_mode",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "canonical": {
+        "type": "boolean"
+      },
+      "echo": {
+        "type": "boolean"
+      },
+      "signals": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "echo",
+      "canonical",
+      "signals"
+    ],
+    "type": "object"
+  }
+}

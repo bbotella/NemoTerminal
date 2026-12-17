@@ -1,0 +1,55 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.list_dir"
+  },
+  "name": "list_dir",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "entries": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "symlink": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "home": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "home",
+      "status",
+      "entries",
+      "truncated"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "session_id",
+      "window_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.set_window_label"
+  },
+  "name": "session.set_window_label",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

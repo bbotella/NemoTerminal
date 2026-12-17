@@ -1,0 +1,85 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string"
+      },
+      "args": {},
+      "block_id": {
+        "type": "string"
+      },
+      "origin": {
+        "type": "string"
+      },
+      "server": {
+        "type": "string"
+      },
+      "servers": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "id"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.action"
+  },
+  "name": "client.action",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "client_actions": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "args": {}
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "ordered_after": {
+        "type": "string"
+      },
+      "result": {}
+    },
+    "required": [
+      "client_actions"
+    ],
+    "type": "object"
+  }
+}

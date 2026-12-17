@@ -1,0 +1,10 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.reset"
+  },
+  "name": "reset",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

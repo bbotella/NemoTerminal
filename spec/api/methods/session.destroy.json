@@ -1,0 +1,25 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "session_id": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.destroy"
+  },
+  "name": "session.destroy",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

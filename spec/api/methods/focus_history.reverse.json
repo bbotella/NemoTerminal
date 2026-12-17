@@ -1,0 +1,53 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "not_session_id": {
+        "type": "string"
+      },
+      "not_window_id": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "focus_history.reverse"
+  },
+  "name": "focus_history.reverse",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "cursor": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "reversed": {
+        "type": "boolean"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reversed"
+    ],
+    "type": "object"
+  }
+}

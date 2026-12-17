@@ -1,0 +1,36 @@
+{
+  "invoke": {
+    "method": "com.superlogical.fs.download_begin"
+  },
+  "name": "download_begin",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "entries": {
+        "type": "integer"
+      },
+      "expires_in_ms": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "roots": {
+        "type": "integer"
+      },
+      "size": {
+        "type": "integer"
+      },
+      "ticket": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket",
+      "expires_in_ms",
+      "roots",
+      "entries",
+      "size"
+    ],
+    "type": "object"
+  }
+}

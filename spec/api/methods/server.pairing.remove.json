@@ -1,0 +1,96 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "device_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "device_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.pairing.remove"
+  },
+  "local": true,
+  "name": "server.pairing.remove",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "pairing": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "connected": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "paired_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "open_until": {
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "device_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "requested_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device_id",
+              "code",
+              "requested_at"
+            ],
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "pairing"
+    ],
+    "type": "object"
+  }
+}

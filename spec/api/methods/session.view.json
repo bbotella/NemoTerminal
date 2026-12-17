@@ -1,0 +1,231 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.view"
+  },
+  "name": "session.view",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "active_window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "label": {
+        "type": "string"
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "session_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "windows": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "focused_block_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "type": "string"
+            },
+            "layers": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "blocks": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "creator_name": {
+                          "type": "string"
+                        },
+                        "flavor": {
+                          "type": "string"
+                        },
+                        "host_id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "owner": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "block_id"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "bounds": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "layer_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "layout": {
+                    "$anchor": "view-layout-node",
+                    "properties": {
+                      "block_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "rect": {
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 4,
+                        "minItems": 4,
+                        "type": "array"
+                      },
+                      "split": {
+                        "properties": {
+                          "after": {
+                            "$ref": "#view-layout-node"
+                          },
+                          "before": {
+                            "$ref": "#view-layout-node"
+                          },
+                          "direction": {
+                            "enum": [
+                              "horizontal",
+                              "vertical"
+                            ],
+                            "type": "string"
+                          },
+                          "ratio": {
+                            "type": "number"
+                          },
+                          "split_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "split_id",
+                          "direction",
+                          "ratio",
+                          "before",
+                          "after"
+                        ],
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "rect"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "layer_id",
+                  "kind",
+                  "bounds",
+                  "layout",
+                  "blocks"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "tiled_zoomed_block_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "window_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "zoomed_block_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "window_id",
+            "layers"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "session_id"
+    ],
+    "type": "object"
+  }
+}

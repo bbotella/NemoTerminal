@@ -1,0 +1,27 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "args": {},
+      "block_id": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "block_id",
+      "method"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "block.method"
+  },
+  "name": "block.method"
+}

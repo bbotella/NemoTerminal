@@ -1,0 +1,113 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "advertise_tags": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "allow_tailnet_members": {
+        "type": "boolean"
+      },
+      "auth_key": {
+        "type": "string"
+      },
+      "control_url": {
+        "type": "string"
+      },
+      "hostname": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "allow_tailnet_members"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.tailscale.enable"
+  },
+  "local": true,
+  "name": "server.tailscale.enable",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "tailscale": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "additionalProperties": false,
+            "properties": {
+              "login_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "login_name"
+            ],
+            "type": "object"
+          },
+          "allow_tailnet_members": {
+            "type": "boolean"
+          },
+          "auth_url": {
+            "type": "string"
+          },
+          "control_url": {
+            "type": "string"
+          },
+          "dns_name": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "https": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tailnet_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "allow_tailnet_members"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "tailscale"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.detach"
+  },
+  "name": "session.detach",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

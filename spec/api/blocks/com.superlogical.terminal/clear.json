@@ -1,0 +1,10 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.clear"
+  },
+  "name": "clear",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

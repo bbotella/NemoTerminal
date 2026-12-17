@@ -1,0 +1,171 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Command rexschema extracts the structure of the reference Rex control API.
+//
+// It runs `rex api list --json` against an isolated Rex server, keeps the raw
+// reply under research/ (local only: it contains Superlogical's prose), and
+// writes spec/api/ files that hold only interface facts: method names, field
+// names, types, enums, required lists and limits. Descriptions, examples and
+// validation notes are removed (constitution §4).
+//
+//	rexschema -server /tmp/t/rex.sock -spec spec/api -raw research/api-raw
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+)
+
+// proseKeys are removed wherever they appear in a schema.
+var proseKeys = map[string]bool{
+	"description": true, "title": true, "examples": true, "example": true,
+	"$comment": true,
+}
+
+func main() {
+	server := flag.String("server", "", "socket of an isolated reference Rex server (required)")
+	specDir := flag.String("spec", "spec/api", "output directory for stripped schemas")
+	rawDir := flag.String("raw", "research/api-raw", "output directory for the raw reply (git-ignored)")
+	flag.Parse()
+	if *server == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	cmd := exec.Command("rex", "-S", *server, "--autostart=false", "api", "list", "--json")
+	cmd.Env = cleanEnv()
+	cmd.Stderr = os.Stderr
+	raw, err := cmd.Output()
+	if err != nil {
+		log.Fatalf("rex api list: %v", err)
+	}
+	must(os.MkdirAll(*rawDir, 0o755))
+	must(os.WriteFile(filepath.Join(*rawDir, "api-list.json"), raw, 0o644))
+
+	var list struct {
+		HTTP       map[string]string `json:"http"`
+		Methods    []map[string]any  `json:"methods"`
+		BlockTypes []struct {
+			Creator string           `json:"creator"`
+			Flavors []string         `json:"flavors"`
+			Methods []map[string]any `json:"methods"`
+			Events  map[string]any   `json:"events"`
+		} `json:"block_types"`
+	}
+	must(json.Unmarshal(raw, &list))
+
+	must(os.RemoveAll(*specDir))
+	index := map[string]any{"http": list.HTTP}
+	var names []string
+	for _, m := range list.Methods {
+		name, _ := m["name"].(string)
+		names = append(names, name)
+		write(filepath.Join(*specDir, "methods", name+".json"), method(m))
+	}
+	sort.Strings(names)
+	index["methods"] = names
+	var blocks []map[string]any
+	for _, bt := range list.BlockTypes {
+		var bnames []string
+		for _, m := range bt.Methods {
+			name, _ := m["name"].(string)
+			bnames = append(bnames, name)
+			write(filepath.Join(*specDir, "blocks", bt.Creator, name+".json"), method(m))
+		}
+		if bt.Events != nil {
+			write(filepath.Join(*specDir, "blocks", bt.Creator, "_events.json"), strip(bt.Events))
+		}
+		sort.Strings(bnames)
+		blocks = append(blocks, map[string]any{"creator": bt.Creator, "flavors": bt.Flavors, "methods": bnames})
+	}
+	index["block_types"] = blocks
+	write(filepath.Join(*specDir, "index.json"), index)
+	fmt.Printf("wrote %d methods and %d block types to %s\n", len(names), len(blocks), *specDir)
+}
+
+// method keeps the interface facts of one method description.
+func method(m map[string]any) map[string]any {
+	out := map[string]any{"name": m["name"]}
+	for _, k := range []string{"invoke", "local", "input_schema", "output_schema", "events", "data"} {
+		if v, ok := m[k]; ok {
+			out[k] = strip(v)
+		}
+	}
+	return out
+}
+
+// nameMaps are schema keywords whose object keys are names (fields,
+// definitions, events), not keywords, so their keys are never stripped.
+var nameMaps = map[string]bool{
+	"properties": true, "patternProperties": true, "$defs": true,
+	"definitions": true, "dependentSchemas": true,
+}
+
+func strip(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		o := map[string]any{}
+		for k, x := range t {
+			if proseKeys[k] {
+				// A prose keyword holds a string; a schema under the same
+				// name can only appear inside a name map (handled below).
+				continue
+			}
+			if nameMaps[k] {
+				if names, ok := x.(map[string]any); ok {
+					m := map[string]any{}
+					for name, sub := range names {
+						m[name] = strip(sub)
+					}
+					o[k] = m
+					continue
+				}
+			}
+			o[k] = strip(x)
+		}
+		return o
+	case []any:
+		o := make([]any, len(t))
+		for i, x := range t {
+			o[i] = strip(x)
+		}
+		return o
+	}
+	return v
+}
+
+func write(path string, v any) {
+	must(os.MkdirAll(filepath.Dir(path), 0o755))
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	must(enc.Encode(v))
+	must(os.WriteFile(path, b.Bytes(), 0o644))
+}
+
+// cleanEnv drops REX_* and NEMO_* so the reference CLI can only reach the
+// server named on the command line (validation.md §1).
+func cleanEnv() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if len(kv) >= 4 && (kv[:4] == "REX_" || (len(kv) >= 5 && kv[:5] == "NEMO_")) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

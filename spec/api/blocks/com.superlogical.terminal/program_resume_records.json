@@ -1,0 +1,89 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.program_resume_records"
+  },
+  "name": "program_resume_records",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "chosen": {
+              "type": "boolean"
+            },
+            "command": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "env": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "owner": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "pid": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pid",
+                "name"
+              ],
+              "type": "object"
+            },
+            "program": {
+              "type": "string"
+            },
+            "reported_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "reported_command": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "rule": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "trusted": {
+              "type": "boolean"
+            },
+            "untrusted_reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "owner",
+            "program",
+            "reported_at",
+            "command"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "records"
+    ],
+    "type": "object"
+  }
+}

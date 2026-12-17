@@ -1,0 +1,48 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string"
+      },
+      "args": {},
+      "block_id": {
+        "type": "string"
+      },
+      "client_id": {
+        "type": "string"
+      },
+      "origin": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "timeout_ms": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "client_id",
+      "action"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.perform"
+  },
+  "name": "client.perform",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "performed_by": {
+        "type": "string"
+      },
+      "result": {}
+    },
+    "required": [
+      "performed_by"
+    ],
+    "type": "object"
+  }
+}

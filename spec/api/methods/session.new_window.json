@@ -1,0 +1,69 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "focus": {
+        "type": [
+          "null",
+          "boolean"
+        ]
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "layout": {
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_label": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.new_window"
+  },
+  "name": "session.new_window",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_ids": {
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "window_id",
+      "block_ids",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.undo_close"
+  },
+  "name": "client.undo_close",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  }
+}

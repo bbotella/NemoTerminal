@@ -1,0 +1,49 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "event_scope": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_scope"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.attach_all"
+  },
+  "name": "session.attach_all",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "sessions": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "session_id",
+            "label"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "sessions"
+    ],
+    "type": "object"
+  }
+}

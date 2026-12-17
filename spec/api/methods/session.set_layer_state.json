@@ -1,0 +1,45 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "focus": {
+        "type": "boolean"
+      },
+      "layer_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "layer_id",
+      "state"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.set_layer_state"
+  },
+  "name": "session.set_layer_state",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,241 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.status"
+  },
+  "name": "server.status",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "api_min_revision": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "api_revision": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "config": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "exit_empty": {
+        "type": "boolean"
+      },
+      "host_id": {
+        "type": "string"
+      },
+      "instance_id": {
+        "type": "string"
+      },
+      "listeners": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "addresses": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "admission": {
+              "type": "string"
+            },
+            "endpoint": {
+              "type": "string"
+            },
+            "primary": {
+              "type": "boolean"
+            },
+            "transport": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "endpoint",
+            "transport"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "pairing": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "connected": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "paired_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "open_until": {
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "device_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "requested_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device_id",
+              "code",
+              "requested_at"
+            ],
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "pid": {
+        "type": "integer"
+      },
+      "session_count": {
+        "type": "integer"
+      },
+      "started_at": {
+        "type": "string"
+      },
+      "tailscale": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "additionalProperties": false,
+            "properties": {
+              "login_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "login_name"
+            ],
+            "type": "object"
+          },
+          "allow_tailnet_members": {
+            "type": "boolean"
+          },
+          "auth_url": {
+            "type": "string"
+          },
+          "control_url": {
+            "type": "string"
+          },
+          "dns_name": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "https": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tailnet_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "allow_tailnet_members"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "pid",
+      "instance_id",
+      "started_at",
+      "exit_empty",
+      "session_count",
+      "config"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "zoom": {
+        "type": [
+          "null",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.zoom_block"
+  },
+  "name": "session.zoom_block",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "zoomed": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "block_id",
+      "zoomed",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

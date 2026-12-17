@@ -1,0 +1,28 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.format"
+  },
+  "name": "format",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "content": {
+        "type": "string"
+      },
+      "eof": {
+        "type": "boolean"
+      },
+      "id": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "content"
+    ],
+    "type": "object"
+  }
+}

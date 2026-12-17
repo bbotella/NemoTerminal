@@ -1,0 +1,22 @@
+{
+  "invoke": {
+    "method": "com.superlogical.onboarding.set_step"
+  },
+  "name": "set_step",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "generation": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "step": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "generation"
+    ],
+    "type": "object"
+  }
+}

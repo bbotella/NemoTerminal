@@ -11,6 +11,8 @@ nemo is an open source terminal multiplexer server and CLI. It is **wire- and CL
 ## 2. Specs come first
 1. No behaviour is implemented before a spec describes it. Specs live in `spec/` and are the source of truth.
 2. Every normative statement carries a **requirement ID** and uses RFC 2119 keywords (MUST, SHOULD, MAY).
+   The exceptions are this file and `architecture.md`, which state principles; any rule in them that code
+   must obey is given an `ARCH-*` ID there, or restated with an ID in a feature spec.
 3. Every requirement is covered by at least one automated test that cites its ID, or is explicitly marked
    `manual` with a written check procedure.
 4. When code and spec disagree, the spec wins, or the spec is amended first in the same change.
@@ -18,7 +20,8 @@ nemo is an open source terminal multiplexer server and CLI. It is **wire- and CL
 ## 3. Compatibility, with a clear authority order
 When sources conflict, they rank as follows:
 1. **Behaviour of the reference Rex** (the version pinned in `validation.md`), observed black-box.
-2. The Rex documentation snapshot in `research/docs/`.
+2. The Rex documentation snapshot pinned by `testdata/rex/DOCS.sha256` (fetched locally with
+   `tools/fetch-rex-docs.sh`, which verifies it).
 3. Our own design, for anything neither source settles. It is marked `nemo-extension` or `nemo-choice`.
 
 Where nemo knowingly differs from Rex, the spec records it as a **deviation** with a reason.
@@ -46,7 +49,8 @@ Where nemo knowingly differs from Rex, the spec records it as a **deviation** wi
 ## 6. Architecture boundaries
 1. The server is the only owner of state: PTYs, terminal state, the session tree and persistence.
 2. The client logic (connection, protocol, keymap engine, actions) lives in packages that MUST NOT import
-   server packages, so that the logic can later be compiled into native apps.
+   server packages (the "May import" column in `architecture.md`, enforced as `ARCH-BOUNDARY-001`), so
+   that the logic can later be compiled into native apps.
 3. The per-block data stream carries raw VT bytes plus a snapshot. It is designed for native clients, not
    just for `nemo attach`.
 
@@ -62,4 +66,5 @@ permissions. Remote access is opt-in.
 
 ## Changelog
 - 2026-12-17: initial version.
+- 2026-12-17: docs snapshot pinned by hash; foundation docs exempt from per-statement IDs (review c591681).
 - 2026-12-17: license confirmed as Apache-2.0 (same as Cassandra); DCO for contributions.

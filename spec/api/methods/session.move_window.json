@@ -1,0 +1,44 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "before_window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "session_id",
+      "window_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.move_window"
+  },
+  "name": "session.move_window",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

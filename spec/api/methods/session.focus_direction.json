@@ -1,0 +1,44 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "direction": {
+        "enum": [
+          "left",
+          "right",
+          "up",
+          "down"
+        ],
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "wrap": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "session_id",
+      "direction"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.focus_direction"
+  },
+  "name": "session.focus_direction",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

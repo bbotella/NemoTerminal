@@ -1,0 +1,22 @@
+{
+  "invoke": {
+    "method": "com.superlogical.onboarding.state"
+  },
+  "name": "state",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "generation": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "step": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "generation"
+    ],
+    "type": "object"
+  }
+}

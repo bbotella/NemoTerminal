@@ -1,0 +1,56 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "before_window_id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "focus": {
+        "type": [
+          "null",
+          "boolean"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "to_session_id": {
+        "type": "string"
+      },
+      "window_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "window_id",
+      "to_session_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.transfer_window"
+  },
+  "name": "session.transfer_window",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "to_revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision",
+      "to_revision"
+    ],
+    "type": "object"
+  }
+}

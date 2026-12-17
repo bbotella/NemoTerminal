@@ -1,0 +1,80 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.program_status"
+  },
+  "name": "program_status",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "app": {
+              "type": "string"
+            },
+            "effective_app": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "msg": {
+              "type": "string"
+            },
+            "owner": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "pid": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "pid",
+                "name"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "progress": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "records"
+    ],
+    "type": "object"
+  }
+}

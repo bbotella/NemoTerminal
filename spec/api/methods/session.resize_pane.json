@@ -1,0 +1,57 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "after_block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "before_block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "direction": {
+        "enum": [
+          "horizontal",
+          "vertical"
+        ],
+        "type": "string"
+      },
+      "ratio": {
+        "type": "number"
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "direction",
+      "before_block_id",
+      "after_block_id",
+      "ratio"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.resize_pane"
+  },
+  "name": "session.resize_pane",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "type": "object"
+  }
+}

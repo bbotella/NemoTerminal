@@ -1,0 +1,108 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "host": {
+        "additionalProperties": false,
+        "properties": {
+          "added_from": {
+            "type": "string"
+          },
+          "endpoints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "host_id": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "endpoints"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "host"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "hosts.put"
+  },
+  "name": "hosts.put",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "host": {
+        "additionalProperties": false,
+        "properties": {
+          "added_from": {
+            "type": "string"
+          },
+          "endpoints": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "host_id": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "endpoints"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "host",
+      "hash"
+    ],
+    "type": "object"
+  }
+}

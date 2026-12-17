@@ -1,0 +1,22 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "label"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "client.set_label"
+  },
+  "name": "client.set_label",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

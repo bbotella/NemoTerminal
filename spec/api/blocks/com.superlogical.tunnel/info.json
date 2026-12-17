@@ -1,0 +1,43 @@
+{
+  "invoke": {
+    "method": "com.superlogical.tunnel.info"
+  },
+  "name": "info",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "address": {
+        "type": "string"
+      },
+      "client_address": {
+        "type": "string"
+      },
+      "client_target": {
+        "type": "string"
+      },
+      "connections": {
+        "type": "integer"
+      },
+      "flavor": {
+        "type": "string"
+      },
+      "last_owner": {
+        "type": "string"
+      },
+      "requested_path": {
+        "type": "string"
+      },
+      "ssh_agent": {
+        "type": "boolean"
+      },
+      "target": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "flavor",
+      "connections"
+    ],
+    "type": "object"
+  }
+}

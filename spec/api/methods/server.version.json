@@ -1,0 +1,49 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.version"
+  },
+  "name": "server.version",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "api_min_revision": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "api_revision": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "built_at": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "commit": {
+        "type": "string"
+      },
+      "dirty": {
+        "type": "boolean"
+      },
+      "platform": {
+        "type": "string"
+      },
+      "rex_version": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "rex_version",
+      "platform",
+      "dirty"
+    ],
+    "type": "object"
+  }
+}

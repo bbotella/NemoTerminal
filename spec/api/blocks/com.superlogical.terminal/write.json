@@ -1,0 +1,18 @@
+{
+  "invoke": {
+    "method": "com.superlogical.terminal.write"
+  },
+  "name": "write",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "bytes_written": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "bytes_written"
+    ],
+    "type": "object"
+  }
+}
