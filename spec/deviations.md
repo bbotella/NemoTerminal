@@ -36,3 +36,7 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 | DEV-024 | accepted | GHOSTTY | After `window move`, Ghostty's tab order is not changed, and tabs that the bridge rebuilds open last | Ghostty's scripting cannot reorder tabs | — |
 | DEV-025 | later | CLI | `terminfo` (the reference's own terminfo entry, installed on SSH hosts) is not implemented | It serves SSH hosts, which come with the SSH transport | — |
 | DEV-026 | later | TERM | The terminal methods `upload_begin`, `download_begin` and `list_dir` are not implemented | File transfer arrives with `cp` | — |
+| DEV-027 | accepted | TERM | vt `format` accepts `extra_keyboard`, `extra_kitty_keyboard` and `extra_protection` but writes nothing for them, and overline is not rendered in html or vt | The VT engine does not keep that state | terminal-format |
+| DEV-028 | accepted | TERM | vt `extra_pwd` writes `OSC 7;PWD ST` without the stray NUL byte the reference adds | The NUL looks unintended; programs reading the stream ignore it | terminal-format |
+| DEV-029 | accepted | TERM | Port scans run at most every 2 s while a block is busy and every 5 min when idle; `ports` replies are cut at 2000 entries (the whole list stays readable with `blob_read`); OSC 52 bodies over 4 MiB are ignored | nemo's own limits; the reference's are not observable | — |
+| DEV-030 | accepted | TERM | `set_theme` applies at once, whoever owns the block; `clear` with a scroll region set restores the region afterwards | The reference's behaviour in these corners is inconsistent | — |
