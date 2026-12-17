@@ -83,7 +83,11 @@ func TestParsePairs(t *testing.T) {
 		// covers: OSC7501-PARSE-002
 		{"whitespace trimmed", " state = working : app = make ", Report{State: StateWorking, App: "make"}, nil},
 		// covers: OSC7501-PARSE-002
-		{"tab and cr trimmed", "\tstate=idle\r", Report{State: StateIdle}, nil},
+		{"only space is trimmed", "\tstate=idle\r", Report{}, ErrNoState},
+		// covers: OSC7501-PARSE-002
+		{"tab in value is malformed", "state=idle:app=a\tb", Report{State: StateIdle}, nil},
+		// covers: OSC7501-PARSE-002
+		{"no-break space not trimmed", "state=idle:app=\u00a0ab", Report{State: StateIdle}, nil},
 		// covers: OSC7501-PARSE-002
 		{"split at first equals", "state=done:msg=SGk=", Report{State: StateDone, Msg: "Hi", HasMsg: true}, nil},
 		// covers: OSC7501-PARSE-003
@@ -99,7 +103,21 @@ func TestParsePairs(t *testing.T) {
 		// covers: OSC7501-PARSE-003
 		{"key with digit skipped", "state=idle:app2=x", Report{State: StateIdle}, nil},
 		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-002
-		{"long malformed key skipped", "state=idle:ABCDEFGHIJKLMNOPQRSTUVWXYZ=1", Report{State: StateIdle}, nil},
+		{"long key with other bytes discards", "state=idle:ABCDEFGHIJKLMNOPQRSTUVWXYZ=1", Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-002
+		{"long key with space discards", "state=idle:abcdefgh ijklmnop=1", Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-002
+		{"long key without = skipped", "state=idle:abcdefghijklmnopq", Report{State: StateIdle}, nil},
+		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-002
+		{"key length after trimming", "state=idle:  abcdefghijklmnop  =1", Report{State: StateIdle}, nil},
+		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-005
+		{"long app with space discards", "state=idle:app=x:app=a " + strings.Repeat("a", 31), Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-003
+		{"app with space skipped", "state=idle:app=x:app=a " + strings.Repeat("a", 30), Report{State: StateIdle, App: "x"}, nil},
+		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-004
+		{"long title with space discards", "state=idle:title=QQ==:title=Q " + strings.Repeat("Q", 255), Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-003, OSC7501-KEYS-002
+		{"id with space ignores", "state=idle:id=a b", Report{}, ErrInvalidID},
 		// covers: OSC7501-PARSE-003, OSC7501-LIMIT-002
 		{"long valid key with bad value discards", "state=idle:abcdefghijklmnopq=!", Report{}, ErrLimit},
 		// covers: OSC7501-PARSE-003
@@ -118,6 +136,26 @@ func TestParsePairs(t *testing.T) {
 		{"overridden bad msg not validated", "state=idle:msg=!!!:msg=SGk", Report{State: StateIdle, Msg: "Hi", HasMsg: true}, nil},
 		// covers: OSC7501-PARSE-005
 		{"overridden valid msg replaced by bad", "state=idle:msg=SGk:msg=S", Report{}, ErrBase64},
+		// covers: OSC7501-PARSE-005
+		{"overridden bad title not validated", "state=idle:title=YQli:title=QQ==", Report{State: StateIdle, Title: "A", HasTitle: true}, nil},
+		// covers: OSC7501-PARSE-005, OSC7501-LIMIT-003
+		{"overridden long msg still discards", "state=idle:msg=" + strings.Repeat("Q", MaxMsgEncoded+1) + ":msg=SGk=", Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-005, OSC7501-LIMIT-003
+		{"overridden msg decoding too long is fine", "state=idle:msg=" + strings.Repeat("QUFB", MaxMsgEncoded/4) + ":msg=SGk=", Report{State: StateIdle, Msg: "Hi", HasMsg: true}, nil},
+		// covers: OSC7501-PARSE-005, OSC7501-LIMIT-005
+		{"overridden long app still discards", "state=idle:app=" + strings.Repeat("a", 33) + ":app=x", Report{}, ErrLimit},
+		// covers: OSC7501-PARSE-005, OSC7501-KEYS-002
+		{"overridden bad id still ignores", "state=idle:id=a,b:id=c", Report{}, ErrInvalidID},
+		// covers: OSC7501-PARSE-005, OSC7501-KEYS-002
+		{"later bad id ignores", "state=idle:id=c:id=a,b", Report{}, ErrInvalidID},
+		// covers: OSC7501-PARSE-005, OSC7501-KEYS-002
+		{"last id wins", "state=idle:id=c:id=d", Report{State: StateIdle, ID: "d"}, nil},
+		// covers: OSC7501-PARSE-005
+		{"overridden bad state", "state=bogus:state=done", Report{State: StateDone}, nil},
+		// covers: OSC7501-PARSE-005
+		{"bad last progress", "state=working:progress=50:progress=abc", Report{State: StateWorking}, nil},
+		// covers: OSC7501-PARSE-005
+		{"malformed last progress skipped", "state=working:progress=50:progress=a b", Report{State: StateWorking, Progress: 50, HasProgress: true}, nil},
 	})
 }
 
@@ -193,6 +231,10 @@ func TestParseKeys(t *testing.T) {
 		// covers: OSC7501-KEYS-004
 		{"progress huge", "state=working:progress=99999999999999999999999", Report{State: StateWorking}, nil},
 		// covers: OSC7501-KEYS-004
+		{"progress many leading zeros", "state=working:progress=00000000000000000040", Report{State: StateWorking, Progress: 40, HasProgress: true}, nil},
+		// covers: OSC7501-KEYS-004
+		{"progress hex", "state=working:progress=0x10", Report{State: StateWorking}, nil},
+		// covers: OSC7501-KEYS-004
 		{"progress dropped on idle", "state=idle:progress=50", Report{State: StateIdle}, nil},
 
 		// covers: OSC7501-KEYS-005
@@ -228,6 +270,18 @@ func TestParseText(t *testing.T) {
 		// covers: OSC7501-TEXT-001
 		{"data after padding", "state=idle:msg=SGk=SGk=", Report{}, ErrBase64},
 		// covers: OSC7501-TEXT-001
+		{"one byte padded", "state=idle:title=SA==", Report{State: StateIdle, Title: "H", HasTitle: true}, nil},
+		// covers: OSC7501-TEXT-001
+		{"one byte unpadded", "state=idle:title=SA", Report{State: StateIdle, Title: "H", HasTitle: true}, nil},
+		// covers: OSC7501-TEXT-001
+		{"partial padding", "state=idle:title=SA=", Report{}, ErrBase64},
+		// covers: OSC7501-TEXT-001
+		{"non-zero trailing bits padded", "state=idle:title=SGl=", Report{}, ErrBase64},
+		// covers: OSC7501-TEXT-001
+		{"non-zero trailing bits unpadded", "state=idle:title=SG", Report{}, ErrBase64},
+		// covers: OSC7501-TEXT-001
+		{"lone padding", "state=idle:title==", Report{}, ErrBase64},
+		// covers: OSC7501-TEXT-001
 		{"comma in base64", "state=idle:msg=SG,k", Report{}, ErrBase64},
 		// covers: OSC7501-TEXT-001
 		{"bad base64 discards whole report", "state=done:id=x:app=y:msg==AAA", Report{}, ErrBase64},
@@ -252,9 +306,9 @@ func TestParseText(t *testing.T) {
 		// covers: OSC7501-TEXT-002
 		{"invalid utf8", "state=idle:msg=/w==", Report{}, ErrInvalidUTF8},
 		// covers: OSC7501-TEXT-003
-		{"empty msg present", "state=idle:msg=", Report{State: StateIdle, HasMsg: true}, nil},
+		{"empty msg absent", "state=idle:msg=", Report{State: StateIdle}, nil},
 		// covers: OSC7501-TEXT-003
-		{"empty title present", "state=idle:title= ", Report{State: StateIdle, HasTitle: true}, nil},
+		{"empty title absent", "state=idle:title= ", Report{State: StateIdle}, nil},
 	})
 }
 
@@ -394,9 +448,11 @@ func TestParseQuery(t *testing.T) {
 		// covers: OSC7501-QUERY-001
 		{"bare", "?", Report{Query: true}, nil},
 		// covers: OSC7501-QUERY-001
-		{"spaced", " ? ", Report{Query: true}, nil},
+		{"spaced is not a query", " ? ", Report{}, ErrNoState},
 		// covers: OSC7501-QUERY-001
-		{"extra fields ignored", "?:state=done", Report{Query: true}, nil},
+		{"extra fields make a report", "?:state=done", Report{State: StateDone}, nil},
+		// covers: OSC7501-QUERY-001
+		{"trailing colon is not a query", "?:", Report{}, ErrNoState},
 		// covers: OSC7501-QUERY-001
 		{"not first", "state=idle:?", Report{State: StateIdle}, nil},
 		// covers: OSC7501-QUERY-001

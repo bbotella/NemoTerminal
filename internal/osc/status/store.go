@@ -41,9 +41,9 @@ type Options struct {
 	// MaxRecords is the record capacity. Zero means MaxRecords; other values are
 	// clamped to [MinRecords, MaxRecords] (OSC7501-LIMIT-007).
 	MaxRecords int
-	// KeepIdle keeps idle records on process exit and prompt start instead of
-	// dropping them (OSC7501-LIFE-004).
-	KeepIdle bool
+	// DropIdle drops idle records on process exit and prompt start instead of
+	// keeping them, which is the default (OSC7501-LIFE-004).
+	DropIdle bool
 }
 
 // Change describes the effect of applying one report (OSC7501-RECORD-008).
@@ -62,7 +62,7 @@ type Change struct {
 // [NewStore].
 type Store struct {
 	max      int
-	keepIdle bool
+	dropIdle bool
 	records  map[string]Record
 	seq      uint64
 	seen     bool
@@ -77,7 +77,7 @@ func NewStore(o Options) *Store {
 	case m < MinRecords:
 		m = MinRecords
 	}
-	return &Store{max: m, keepIdle: o.KeepIdle, records: make(map[string]Record)}
+	return &Store{max: m, dropIdle: o.DropIdle, records: make(map[string]Record)}
 }
 
 // Cap returns the store's record capacity (OSC7501-LIMIT-007).
@@ -183,7 +183,7 @@ func (s *Store) removeIf(pred func(Record) bool) []string {
 	return removed
 }
 
-// lifetime drops working and blocked records, and idle ones unless KeepIdle
+// lifetime drops working and blocked records, and idle ones only with DropIdle
 // (OSC7501-LIFE-002..004).
 func (s *Store) lifetime() []string {
 	return s.removeIf(func(rec Record) bool {
@@ -191,7 +191,7 @@ func (s *Store) lifetime() []string {
 		case StateWorking, StateBlocked:
 			return true
 		case StateIdle:
-			return !s.keepIdle
+			return s.dropIdle
 		}
 		return false
 	})

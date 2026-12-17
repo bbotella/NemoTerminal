@@ -1,0 +1,51 @@
+# covers: STATUS-WIRE-001, OSC7501-LIFE-002, OSC7501-LIFE-003, OSC7501-LIFE-004, OSC7501-QUERY-001, OSC7501-QUERY-002, OSC7501-QUERY-003, OSC7501-QUERY-004
+# Idle records survive a prompt start and the program's exit (osc7501.md Q6),
+# and the query reply is exactly the reference's, with the query's own
+# terminator (Q7).
+
+cli new st
+cli run -s st --label prompt --keep-open -- sh $WORK/records.sh prompt
+sleep 1500ms
+cli block call program_status -s st -b prompt
+golden after-prompt
+
+cli run -s st --label exit --keep-open -- sh $WORK/records.sh exit
+sleep 1500ms
+cli block call program_status -s st -b exit
+golden after-exit
+
+cli run -s st --label query --keep-open -- sh $WORK/query.sh $WORK/reply
+sleep 2500ms
+grep '\A\x1b\]7501;\?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x07\x1b\]7501;\?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\\x1b\]7501;\?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\\z' reply
+
+-- records.sh --
+r() { printf '\033]7501;%s\033\\' "$1"; }
+r 'state=idle'
+r 'state=working:id=w'
+r 'state=blocked:id=b'
+r 'state=done:id=d'
+r 'state=error:id=e'
+r 'state=idle:id=i'
+if [ "$1" = prompt ]; then
+	printf '\033]133;A\007'
+	sleep 60
+fi
+# Exit at once, as status.txtar does: the reference then shows no owner.
+exit 0
+-- query.sh --
+# Collect what the terminal writes back. Only the three exact queries are
+# answered: BEL, ST and ESC-plus-another-byte terminated.
+stty raw -echo
+dd bs=1 <&0 2>/dev/null >"$1" &
+p=$!
+sleep 0.3
+printf '\033]7501;?\007'
+printf '\033]7501; ?\007'
+printf '\033]7501;? \007'
+printf '\033]7501;?:\007'
+printf '\033]7501;?:x=1\007'
+printf '\033]7501;?\033\\'
+printf '\033]7501;?\033x'
+sleep 1
+kill $p
+sleep 60

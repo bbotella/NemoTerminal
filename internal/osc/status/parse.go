@@ -193,19 +193,10 @@ func ParseSequence(seq []byte) (Report, Terminator, error) {
 	return r, term, err
 }
 
-// isSpace reports the whitespace trimmed around keys and values (OSC7501-PARSE-002).
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
-}
-
+// trim removes the whitespace around keys and values, which is only the
+// space character (OSC7501-PARSE-002).
 func trim(b []byte) []byte {
-	for len(b) > 0 && isSpace(b[0]) {
-		b = b[1:]
-	}
-	for len(b) > 0 && isSpace(b[len(b)-1]) {
-		b = b[:len(b)-1]
-	}
-	return b
+	return bytes.Trim(b, " ")
 }
 
 func isKey(k []byte) bool {
@@ -235,12 +226,8 @@ func isIdentByte(c byte) bool {
 }
 
 func parsePayload(payload []byte) (Report, error) {
-	// Query: first field is "?" (OSC7501-QUERY-001).
-	first := payload
-	if i := bytes.IndexByte(first, ':'); i >= 0 {
-		first = first[:i]
-	}
-	if string(trim(first)) == "?" {
+	// Query: the payload is exactly "?" (OSC7501-QUERY-001).
+	if string(payload) == "?" {
 		return Report{Query: true}, nil
 	}
 
@@ -253,19 +240,8 @@ func parsePayload(payload []byte) (Report, error) {
 		if i >= 0 {
 			field, rest = rest[:i], rest[i+1:]
 		}
-		// Check order is OSC7501-PARSE-003.
-		if eq := bytes.IndexByte(field, '='); eq >= 0 {
-			k, v := trim(field[:eq]), trim(field[eq+1:])
-			if isKey(k) {
-				if len(k) > MaxKeyLen {
-					return Report{}, fmt.Errorf("%w: key is %d bytes, max %d", ErrLimit, len(k), MaxKeyLen)
-				}
-				if validValue(v) {
-					if idx := knownKey(k); idx >= 0 {
-						vals[idx], have[idx] = v, true // last wins (OSC7501-PARSE-005)
-					}
-				}
-			}
+		if err := takePair(field, &vals, &have); err != nil {
+			return Report{}, err
 		}
 		if i < 0 {
 			break
@@ -283,32 +259,25 @@ func parsePayload(payload []byte) (Report, error) {
 	default:
 		return Report{}, fmt.Errorf("%w: %q", ErrUnknownState, vals[keyState])
 	}
-	// id (OSC7501-KEYS-002, OSC7501-LIMIT-006).
+	// id (OSC7501-KEYS-002, OSC7501-LIMIT-006): every occurrence was
+	// checked by takePair.
 	if have[keyID] {
-		if err := checkID(vals[keyID]); err != nil {
-			return Report{}, err
-		}
 		r.ID = string(vals[keyID])
 	}
-	// app (OSC7501-KEYS-005, OSC7501-LIMIT-005).
-	if have[keyApp] {
-		a := vals[keyApp]
-		if len(a) > MaxAppLen {
-			return Report{}, fmt.Errorf("%w: app is %d bytes, max %d", ErrLimit, len(a), MaxAppLen)
-		}
-		if validApp(a) {
-			r.App = string(a)
-		}
+	// app (OSC7501-KEYS-005); its length was checked by takePair.
+	if have[keyApp] && validApp(vals[keyApp]) {
+		r.App = string(vals[keyApp])
 	}
 	// title and msg (OSC7501-TEXT-001..003, OSC7501-LIMIT-003, OSC7501-LIMIT-004).
-	if have[keyTitle] {
+	// An empty value is the same as an absent key (OSC7501-TEXT-003).
+	if have[keyTitle] && len(vals[keyTitle]) > 0 {
 		t, err := decodeText("title", vals[keyTitle], MaxTitleEncoded, MaxTitleDecoded)
 		if err != nil {
 			return Report{}, err
 		}
 		r.Title, r.HasTitle = t, true
 	}
-	if have[keyMsg] {
+	if have[keyMsg] && len(vals[keyMsg]) > 0 {
 		m, err := decodeText("msg", vals[keyMsg], MaxMsgEncoded, MaxMsgDecoded)
 		if err != nil {
 			return Report{}, err
@@ -327,6 +296,49 @@ func parsePayload(payload []byte) (Report, error) {
 		r.Progress, r.HasProgress = parseProgress(vals[keyProgress])
 	}
 	return r, nil
+}
+
+// takePair checks one ":"-separated field and, when it is a well-formed pair
+// of a known key, records its value; the last occurrence wins
+// (OSC7501-PARSE-005). The checks run in the order of OSC7501-PARSE-003:
+// missing "=", key length, key characters, the per-occurrence checks of the
+// key, then the value characters. An error discards or ignores the report.
+func takePair(field []byte, vals *[numKeys][]byte, have *[numKeys]bool) error {
+	eq := bytes.IndexByte(field, '=')
+	if eq < 0 {
+		return nil
+	}
+	k, v := trim(field[:eq]), trim(field[eq+1:])
+	if len(k) > MaxKeyLen {
+		return fmt.Errorf("%w: key is %d bytes, max %d", ErrLimit, len(k), MaxKeyLen)
+	}
+	if !isKey(k) {
+		return nil
+	}
+	idx := knownKey(k)
+	switch idx {
+	case keyID:
+		if err := checkID(v); err != nil {
+			return err
+		}
+	case keyApp:
+		if len(v) > MaxAppLen {
+			return fmt.Errorf("%w: app is %d bytes, max %d", ErrLimit, len(v), MaxAppLen)
+		}
+	case keyTitle:
+		if len(v) > MaxTitleEncoded {
+			return fmt.Errorf("%w: title is %d bytes encoded, max %d", ErrLimit, len(v), MaxTitleEncoded)
+		}
+	case keyMsg:
+		if len(v) > MaxMsgEncoded {
+			return fmt.Errorf("%w: msg is %d bytes encoded, max %d", ErrLimit, len(v), MaxMsgEncoded)
+		}
+	}
+	if idx < 0 || !validValue(v) {
+		return nil
+	}
+	vals[idx], have[idx] = v, true
+	return nil
 }
 
 func validValue(v []byte) bool {
@@ -401,9 +413,11 @@ func decodeText(key string, v []byte, maxEnc, maxDec int) (string, error) {
 	if len(v) > maxEnc {
 		return "", fmt.Errorf("%w: %s is %d bytes encoded, max %d", ErrLimit, key, len(v), maxEnc)
 	}
-	enc := base64.RawStdEncoding
+	// Fully padded or not padded at all, and the unused bits of the last
+	// character must be zero (OSC7501-TEXT-001).
+	enc := base64.RawStdEncoding.Strict()
 	if bytes.IndexByte(v, '=') >= 0 {
-		enc = base64.StdEncoding
+		enc = base64.StdEncoding.Strict()
 	}
 	buf := make([]byte, enc.DecodedLen(len(v)))
 	n, err := enc.Decode(buf, v)
@@ -484,6 +498,9 @@ func checkText(key, s string, has bool, maxDec int) error {
 			return fmt.Errorf("%w: %s set but not present", ErrInvalid, key)
 		}
 		return nil
+	}
+	if s == "" {
+		return fmt.Errorf("%w: %s present but empty", ErrInvalid, key) // OSC7501-TEXT-003
 	}
 	if len(s) > maxDec {
 		return fmt.Errorf("%w: %s too long", ErrLimit, key)

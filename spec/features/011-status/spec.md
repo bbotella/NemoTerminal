@@ -9,9 +9,11 @@ Every OSC 7501 sequence a block's program writes goes, in output order, to that 
 Query sequences (`?`) are answered on the PTY with the store's reply, using the query's own terminator, and
 produce no event; the reply never blocks reading the block's output (it is dropped when the program's input
 is backed up). A full reset (RIS, `ESC c`) clears the store and emits `program_status_removed` with reason
-`reset` (observed). OSC 133 A (prompt start) ends working records with reason `prompt`. Sequences are
+`reset` (observed). OSC 133 A (prompt start) ends working and blocked records with reason `prompt`. Sequences are
 handled in the order the program wrote them, and reports read after the program's exit was handled are
-dropped.
+dropped. Sequences are framed as the reference's emulator frames them (observed): C0 controls inside an
+OSC string, other than BEL, ESC, CAN and SUB, are dropped from it; CAN and SUB abandon it; and ESC ends it
+with the ST terminator whatever byte follows, that byte starting a new escape sequence.
 
 ### STATUS-EVT-001: Changed
 Verification: conformance

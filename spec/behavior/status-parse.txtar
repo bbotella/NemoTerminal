@@ -1,0 +1,51 @@
+# covers: STATUS-WIRE-001, OSC7501-PARSE-001, OSC7501-PARSE-002, OSC7501-PARSE-003, OSC7501-PARSE-005, OSC7501-TEXT-001, OSC7501-TEXT-003, OSC7501-KEYS-002, OSC7501-KEYS-004, OSC7501-KEYS-005, OSC7501-LIMIT-002, OSC7501-LIMIT-005, OSC7501-QUERY-001
+# Edge cases of OSC 7501 parsing and framing, settled against the reference
+# (osc7501.md Q1-Q5, Q8). Each case addresses its own id; the ids that are
+# missing from the golden are the reports that were ignored or discarded.
+
+cli new st
+cli run -s st --label p --keep-open -- sh $WORK/parse.sh
+sleep 1500ms
+cli block call program_status -s st -b p
+golden records
+
+-- parse.sh --
+r() { printf '\033]7501;%s\033\\' "$1"; }
+# framing: C0 controls dropped, ESC ends the sequence, C1 does not frame (Q1, Q5)
+printf '\033]7501;state=done:id=f1:app=a\tb\033\\'
+printf '\033]7501;state=done:id=f2:app=a\001\037b\007'
+printf '\033]7501;state=done:id=f3:app=a\033b\033\\'
+printf '\2357501;state=done:id=f4\234'
+printf '\033]7501;state=done:id=f5:app=x\234\033\\'
+# whitespace: only the space is trimmed (Q1, Q8)
+r ' state = done : id = w1 : app = make '
+r "state=done:id=w2:app=$(printf '\302\240')ab"
+r 'state=done:id=   '
+# check ordering and repeated keys (Q2)
+r 'state=done:id=o1:ABCDEFGHIJKLMNOPQ=1'
+r 'state=done:id=o2:abcdefghijklmnopq'
+r 'state=done:id=o3:abcdefgh ijklmnop=1'
+r 'state=done:id=o4:app=/Users/bbotella/dev/oss-rex/.claude/worktrees/aq-open-questions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaapp=x'
+r 'state=done:id=o5:app=x:app=a b'
+r 'state=done:id=o6:app=x:app=a,b'
+r 'state=done:id=o7:msg=S:msg=SGk='
+r 'state=done:id=o8:msg=SGk=:msg=S'
+r 'state=done:id=o9:id=a b'
+r 'state=done:id=oa:id=ob'
+r 'state=bogus:state=done:id=oc'
+r 'state=done:state=bogus:id=od'
+r 'state=done:id=oe:title=YQli:title=QQ=='
+# base64 padding and empty text (Q3)
+r 'state=done:id=b1:title=SA=='
+r 'state=done:id=b2:title=SA'
+r 'state=done:id=b3:title=SA='
+r 'state=done:id=b4:title=SGl='
+r 'state=done:id=b5:title=SGg='
+r 'state=done:id=b6:title=:msg='
+# progress spelling (Q4)
+r 'state=working:id=g1:progress=00000000000000000040'
+r 'state=working:id=g2:progress=0x10'
+r 'state=working:id=g3:progress= 5 '
+# only the exact payload ? is a query
+r '?:state=done:id=q1'
+sleep 60

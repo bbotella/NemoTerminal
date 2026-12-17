@@ -33,9 +33,43 @@ func TestOSCScanner(t *testing.T) {
 	for i := 0; i < len(in); i++ {
 		sc.scan([]byte{in[i]}, emit)
 	}
-	want := "[7501;state=idle/BEL 133;A/ST 0;title/BEL RIS 7501;?/ST]" // titles are watched too (TERM-TITLE-001)
+	// An ESC ends an OSC whatever follows it (7501;x).
+	want := "[7501;state=idle/BEL 133;A/ST 0;title/BEL RIS 7501;x/ST 7501;?/ST]" // titles are watched too (TERM-TITLE-001)
 	if fmt.Sprint(got) != want {
 		t.Fatalf("got %v\nwant %s", got, want)
+	}
+}
+
+// TestOSCScannerFraming pins the framing observed on the reference: C0
+// controls inside an OSC are dropped, CAN and SUB abort it, and ESC followed
+// by any byte ends it as if by ST.
+//
+// covers: STATUS-WIRE-001, OSC7501-PARSE-001, OSC7501-PARSE-002
+func TestOSCScannerFraming(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"\x1b]7501;state=working:app=a\tb\x1b\\", "[7501;state=working:app=ab/ST]"},
+		{"\x1b]7501;state=working:app=a\x00\x01\n\v\f\r\x1fb\x07", "[7501;state=working:app=ab/BEL]"},
+		{"\x1b]7501;state=working:app=a\x7fb\x07", "[7501;state=working:app=a\x7fb/BEL]"},
+		{"\x1b]7501;state=working:app=a\x18b\x1b\\", "[]"},
+		{"\x1b]7501;state=working:app=a\x1ab\x1b\\", "[]"},
+		{"\x1b]7501;state=working:app=a\x1bb\x1b\\", "[7501;state=working:app=a/ST]"},
+		{"\x1b]7501;?\x1bx", "[7501;?/ST]"},
+		{"\x1b]7501;a\x1b\x1b]7501;b\x07", "[7501;a/ST 7501;b/BEL]"},
+		{"\x1b]7501;state=working:app=x\x9c\x1b\\", "[7501;state=working:app=x\x9c/ST]"},
+		{"\x9d7501;state=working\x9c", "[]"},
+	} {
+		var sc oscScanner
+		var got []string
+		sc.scan([]byte(tc.in), func(ev scanEvent) {
+			term := "ST"
+			if ev.term == status.TermBEL {
+				term = "BEL"
+			}
+			got = append(got, fmt.Sprintf("%s/%s", ev.body, term))
+		})
+		if fmt.Sprint(got) != tc.want {
+			t.Errorf("scan(%q) = %q, want %q", tc.in, fmt.Sprint(got), tc.want)
+		}
 	}
 }
 

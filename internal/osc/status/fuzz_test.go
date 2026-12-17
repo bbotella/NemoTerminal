@@ -138,8 +138,8 @@ func FuzzStore(f *testing.F) {
 		seq = append(seq, 4, byte(i%5), byte(i*7+1), byte(i*13), byte(i))
 	}
 	f.Add(seq, false)
-	f.Fuzz(func(t *testing.T, data []byte, keepIdle bool) {
-		s := NewStore(Options{MaxRecords: MinRecords, KeepIdle: keepIdle})
+	f.Fuzz(func(t *testing.T, data []byte, dropIdle bool) {
+		s := NewStore(Options{MaxRecords: MinRecords, DropIdle: dropIdle})
 		next := func() byte {
 			if len(data) == 0 {
 				return 0

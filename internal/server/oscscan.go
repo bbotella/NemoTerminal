@@ -15,6 +15,11 @@ import (
 // progress (OSC 9 and 777) and RIS (ESC c). The emulator still sees every byte; this only
 // watches. It keeps state across reads, so a sequence split between two
 // reads is still found.
+//
+// It frames OSC strings as the reference's emulator does (STATUS-WIRE-001,
+// observed): C0 controls other than BEL, ESC, CAN and SUB are dropped from
+// the body, and an ESC ends the string with the ST terminator whatever byte
+// follows it; that byte then starts a new escape sequence.
 type oscScanner struct {
 	state   int
 	body    []byte
@@ -75,6 +80,9 @@ func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
 			case 0x18, 0x1a: // CAN, SUB abort the sequence
 				sc.state = scGround
 			default:
+				if c < 0x20 {
+					continue // other C0 controls never reach the body
+				}
 				if len(sc.body) < maxScanBody {
 					sc.body = append(sc.body, c)
 				} else {
@@ -98,10 +106,10 @@ func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
 				sc.state = scStr
 			}
 		case scOSCEsc:
-			if c == '\\' {
-				sc.finish(status.TermST, emit)
-			} else {
-				// ESC inside an OSC aborts it and starts a new escape.
+			// ESC ends the OSC; ESC \ is ST proper, and any other byte
+			// after ESC also dispatches it (as ST) and begins a new escape.
+			sc.finish(status.TermST, emit)
+			if c != '\\' {
 				sc.state = scEsc
 				sc.scan([]byte{c}, emit)
 			}

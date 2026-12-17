@@ -265,8 +265,8 @@ func TestNoHeartbeat(t *testing.T) {
 	}
 }
 
-func lifetimeStore(t *testing.T, keepIdle bool) *Store {
-	s := NewStore(Options{KeepIdle: keepIdle})
+func lifetimeStore(t *testing.T, dropIdle bool) *Store {
+	s := NewStore(Options{DropIdle: dropIdle})
 	feed(t, s, "state=working", "state=blocked:id=b", "state=done:id=d", "state=error:id=e", "state=idle:id=i",
 		"state=working:id=d/w")
 	return s
@@ -275,24 +275,24 @@ func lifetimeStore(t *testing.T, keepIdle bool) *Store {
 func TestLifetimeEvents(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		keepIdle bool
+		dropIdle bool
 		event    func(*Store) []string
 		removed  []string
 		left     []string
 	}{
 		// covers: OSC7501-LIFE-002, OSC7501-LIFE-004
-		{"exit", false, (*Store).ProcessExit, []string{"", "b", "d/w", "i"}, []string{"d", "e"}},
+		{"exit drop idle", true, (*Store).ProcessExit, []string{"", "b", "d/w", "i"}, []string{"d", "e"}},
 		// covers: OSC7501-LIFE-003, OSC7501-LIFE-004
-		{"prompt", false, (*Store).PromptStart, []string{"", "b", "d/w", "i"}, []string{"d", "e"}},
+		{"prompt drop idle", true, (*Store).PromptStart, []string{"", "b", "d/w", "i"}, []string{"d", "e"}},
 		// covers: OSC7501-LIFE-002, OSC7501-LIFE-004
-		{"exit keep idle", true, (*Store).ProcessExit, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
+		{"exit keeps idle", false, (*Store).ProcessExit, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
 		// covers: OSC7501-LIFE-003, OSC7501-LIFE-004
-		{"prompt keep idle", true, (*Store).PromptStart, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
+		{"prompt keeps idle", false, (*Store).PromptStart, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
 		// covers: OSC7501-LIFE-005, OSC7501-RECORD-008
 		{"ris", false, (*Store).Reset, []string{"", "b", "d", "d/w", "e", "i"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := lifetimeStore(t, tc.keepIdle)
+			s := lifetimeStore(t, tc.dropIdle)
 			if got := tc.event(s); !slices.Equal(got, tc.removed) {
 				t.Fatalf("removed = %v, want %v", got, tc.removed)
 			}
@@ -358,10 +358,9 @@ func TestQuery(t *testing.T) {
 		if string(QueryReply(tc.term)) != tc.want {
 			t.Fatalf("QueryReply = %q", QueryReply(tc.term))
 		}
-		// The reply parses as a query on the program side and its pairs read back.
-		r, term, err := ParseSequence(reply)
-		if err != nil || !r.Query || term != tc.term {
-			t.Fatalf("reply does not parse as a query: %+v %v", r, err)
+		// The reply is not itself a query, so echoing it back is harmless.
+		if _, term, err := ParseSequence(reply); err != ErrNoState || term != tc.term {
+			t.Fatalf("reply parses as %v, terminator %v", err, term)
 		}
 	}
 }
@@ -376,7 +375,7 @@ func TestOnlyQueryReplies(t *testing.T) {
 		}
 	}
 	before := s.List()
-	reply, _, _ := s.Handle([]byte("?:id=secret"), TermST)
+	reply, _, _ := s.Handle([]byte("?"), TermST)
 	if string(reply) != string(QueryReply(TermST)) {
 		t.Fatalf("reply = %q", reply)
 	}
