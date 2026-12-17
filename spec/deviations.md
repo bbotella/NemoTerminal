@@ -7,3 +7,6 @@ reads this file and reports matching differences as `deviation` instead of `fail
 |---|---|---|---|---|
 | DEV-001 | GHOSTTY | Split ratios are mirrored only approximately in Ghostty | Ghostty's AppleScript offers only relative resize actions | — |
 | DEV-002 | OPS | Binary, env vars and paths are named `nemo`/`NEMO_*`; the Rex names are accepted as aliases | Branding (constitution §4.3) | — |
+| DEV-003 | TERM | `capture --unwrap` joins a row with the next when the row is full to the last column, instead of using the terminal's own soft-wrap flag | The VT engine (charm.land/cvt) does not record soft wraps; a line that ends exactly at the margin is joined wrongly | — |
+| DEV-004 | EVT | `events` without `--json` writes JSON lines, not the reference's human-readable table | The table is for people; scripts use `--json`, which matches. To be closed later | — |
+| DEV-005 | DATA | Data connections with subprotocol `rex.data.terminal.v1` are refused (REJECT 0x07); nemo offers `nemo.data.terminal.v1` | The reference stream starts with a snapshot in libghostty-vt's internal format, which nemo cannot produce before it adopts libghostty-vt (phase 1) | — |

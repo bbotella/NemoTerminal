@@ -109,9 +109,52 @@ func main() {
 		sort.Strings(bnames)
 		blocks = append(blocks, map[string]any{"creator": bt.Creator, "flavors": bt.Flavors, "methods": bnames})
 	}
+	// api list carries no block events; a terminal's describe_block does.
+	if ev, err := terminalEvents(*server); err != nil {
+		log.Printf("terminal events not recorded: %v", err)
+	} else {
+		write(filepath.Join(*specDir, "blocks", "com.superlogical.terminal", "_events.json"), strip(ev))
+	}
 	index["block_types"] = blocks
 	write(filepath.Join(*specDir, "index.json"), index)
 	fmt.Printf("wrote %d methods and %d block types to %s\n", len(names), len(blocks), *specDir)
+}
+
+// terminalEvents creates a scratch session on the isolated server, reads its
+// terminal block's event schemas from block inspect, and destroys it.
+func terminalEvents(server string) (map[string]any, error) {
+	rex := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("rex", append([]string{"-S", server, "--autostart=false"}, args...)...)
+		cmd.Env = difftest.CleanEnv(os.Environ())
+		cmd.Stderr = os.Stderr
+		return cmd.Output()
+	}
+	out, err := rex("new", "rexschema-scratch", "--json")
+	if err != nil {
+		return nil, err
+	}
+	defer rex("kill", "rexschema-scratch")
+	var created struct {
+		Windows []struct {
+			BlockIDs []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal(out, &created); err != nil || len(created.Windows) == 0 || len(created.Windows[0].BlockIDs) == 0 {
+		return nil, fmt.Errorf("unexpected reply to new: %s", out)
+	}
+	out, err = rex("block", "inspect", created.Windows[0].BlockIDs[0], "-s", "rexschema-scratch", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var insp struct {
+		API struct {
+			Events map[string]any `json:"events"`
+		} `json:"api"`
+	}
+	if err := json.Unmarshal(out, &insp); err != nil || len(insp.API.Events) == 0 {
+		return nil, fmt.Errorf("no events in block inspect")
+	}
+	return insp.API.Events, nil
 }
 
 // rexVersion returns the output of the local rex binary's version command.

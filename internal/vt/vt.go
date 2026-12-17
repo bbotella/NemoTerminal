@@ -7,6 +7,7 @@
 package vt
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -39,6 +40,10 @@ type Terminal interface {
 	AltScreen() bool
 	// Title is the last title the program set.
 	Title() string
+	// Snapshot returns bytes that repaint the current screen (main or
+	// alternate), its styles and the cursor on a freshly reset terminal of
+	// the same size (DATA-TERM-002). Scrollback is not included.
+	Snapshot() []byte
 	// Close releases the emulator; pending replies are dropped.
 	Close() error
 }
@@ -148,6 +153,39 @@ func (t *cvtTerm) AltScreen() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.e.IsAltScreen()
+}
+
+func (t *cvtTerm) Snapshot() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var b strings.Builder
+	b.WriteString("\x1b[0m")
+	if t.e.IsAltScreen() {
+		b.WriteString("\x1b[?1049h")
+	}
+	b.WriteString("\x1b[H\x1b[2J")
+	lines := strings.Split(t.e.Render(), "\n")
+	for y, line := range lines {
+		if y >= t.e.Height() {
+			break
+		}
+		// Rendered rows are padded to the width; unstyled padding is dropped.
+		line = strings.TrimRight(line, "\r ")
+		if line == "" {
+			continue
+		}
+		// Each row is placed absolutely, so a full-width row cannot wrap
+		// into the next one.
+		fmt.Fprintf(&b, "\x1b[%d;1H%s\x1b[0m", y+1, line)
+	}
+	pos := t.e.CursorPosition()
+	fmt.Fprintf(&b, "\x1b[%d;%dH", pos.Y+1, pos.X+1)
+	if t.e.CursorHidden() {
+		b.WriteString("\x1b[?25l")
+	} else {
+		b.WriteString("\x1b[?25h")
+	}
+	return []byte(b.String())
 }
 
 func (t *cvtTerm) Title() string {

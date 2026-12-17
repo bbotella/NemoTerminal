@@ -26,6 +26,13 @@ lines). Replies the emulator generates (DA, DSR, …) MUST be written back to th
 Verification: diff
 `write {"data":TEXT}` sends TEXT to the program unchanged, as if typed, and returns `{}`.
 
+### TERM-WRITE-002: A program that does not read
+Verification: unit
+Source: nemo-choice. Input to one block MUST NOT block anything else on the server. A write that the
+program has not accepted within 5 s fails with `block_unavailable` ("the program is not reading its
+input"); bytes already queued keep their order. Writes are done by one writer per block, never while a
+server-wide lock is held.
+
 ### TERM-KEY-001: client.key
 Verification: diff
 `client.key` with `key {key, mods, text, unshifted_codepoint, action}` encodes a press as the bytes a
@@ -47,11 +54,25 @@ Verification: diff
 PROC is `{pid,user_id,user,name,path,invoked_path,argv0,cwd}` for the child and for the foreground process
 group leader.
 
+### TERM-PROCESS-002: Foreground changes
+Verification: conformance
+A new block announces `process_changed {generation: 1, foreground: null}`. Each later change of the
+PTY's foreground process group emits `process_changed` with the next generation and the new foreground
+process (the same object as `process.foreground`). Source: nemo-choice for how changes are found: nemo
+polls the foreground group every 250 ms, so a process that lives less than that may go unreported.
+
 ### TERM-EXIT-001: Child exit
 Verification: diff
 When the process exits, the block emits `block_event child_exited {"exit_code":N,"error":"exit status N"}`
 (`error` is omitted for 0; `exit_code` is -1 for a signal). With `options.exit.on_completion` false (as
 `--keep-open` sends), the block stays open; otherwise the block closes after the event.
+
+### TERM-CLOSE-001: Ending a block's program
+Verification: unit
+Closing a block (`block.close`, `session.close_window`, `session.destroy`, server stop) sends SIGHUP to
+the program's process group at once and SIGKILL about 1 s later if it is still running (rex-observed: a
+HUP-ignoring program was gone 1.04 s after `kill`). The closing request replies once the programs are
+gone, waiting at most 3 s (nemo-choice for the cap). No process is left behind.
 
 ### TERM-RESIZE-001: Size
 Verification: unit

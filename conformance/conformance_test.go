@@ -79,7 +79,9 @@ func checkReferenceRex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("rex", "version").Output()
+	cmd := exec.Command("rex", "version")
+	cmd.Env = difftest.CleanEnv(os.Environ())
+	out, err := cmd.Output()
 	if err != nil {
 		t.Skip("reference rex not installed")
 	}
@@ -171,6 +173,15 @@ func TestScenarios(t *testing.T) {
 					return
 				}
 				ts.Check(err)
+			},
+			// sleep DURATION pauses the script.
+			"sleep": func(ts *testscript.TestScript, neg bool, args []string) {
+				if len(args) != 1 {
+					ts.Fatalf("usage: sleep DURATION")
+				}
+				d, err := time.ParseDuration(args[0])
+				ts.Check(err)
+				time.Sleep(d)
 			},
 			// golden compares the last stdout, normalised, with the golden file.
 			"golden": func(ts *testscript.TestScript, neg bool, args []string) {

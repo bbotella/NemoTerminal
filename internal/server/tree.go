@@ -456,6 +456,7 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 	rev := s.closeBlock(sess, w, b)
 	destroyed := s.destroyIfEmpty(sess)
 	s.mu.Unlock()
+	waitReaped(termsOf([]*Block{b}))
 	if destroyed {
 		s.maybeExitEmpty()
 	}
@@ -490,6 +491,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	destroyed := s.destroyIfEmpty(sess)
 	s.mu.Unlock()
+	waitReaped(termsOf(blocks))
 	if destroyed {
 		s.maybeExitEmpty()
 	}
@@ -508,12 +510,11 @@ func (s *Server) destroyIfEmpty(sess *Session) bool {
 
 // destroy removes a session (TREE-M-CLOSE-001). Called with s.mu held.
 func (s *Server) destroy(sess *Session, by *conn) {
+	// The destroying client is announced as gone, but still receives the
+	// closing events and session_destroyed, as the reference does
+	// (TREE-M-CLOSE-001).
 	if by != nil && sess.clients[by] {
-		delete(sess.clients, by)
 		s.emit(sess, "client_disconnected", o("client_id", by.id, "principal", by.principal))
-		defer func() {
-			by.sendEvent(o("type", "session_destroyed", "payload", o("session_id", sess.ID)))
-		}()
 	}
 	var blocks []*Block
 	for _, w := range sess.Windows {
@@ -551,13 +552,30 @@ func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) 
 		s.mu.Unlock()
 		return nil, perr
 	}
+	var blocks []*Block
+	for _, w := range sess.Windows {
+		blocks = append(blocks, w.blocks()...)
+	}
 	s.destroy(sess, c)
 	s.mu.Unlock()
+	waitReaped(termsOf(blocks))
 	s.maybeExitEmpty()
 	return o(), nil
 }
 
 // onChildExit handles a program's exit (TERM-EXIT-001).
+// blockEvent emits a block event from a terminal goroutine.
+func (s *Server) blockEvent(b *Block, name string, payload any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.sessions {
+		if _, win := findBlock(x, b.ID); win != nil {
+			s.emitBlock(x, b, name, payload)
+			return
+		}
+	}
+}
+
 func (s *Server) onChildExit(b *Block, info *ExitInfo) {
 	s.mu.Lock()
 	var sess *Session

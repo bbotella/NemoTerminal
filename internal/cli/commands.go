@@ -425,7 +425,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			label, argv := splitLabel(cmd, args)
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				return newWindow(ctx, cmd, c, sess, label, argv, &tl, newJSON, false)
+				return newWindow(ctx, cmd, c, sess, label, argv, &tl, newJSON, false, false)
 			})
 		}}
 	newc.Flags().BoolVar(&newJSON, "json", false, "write JSON")
@@ -519,7 +519,7 @@ func splitLabel(cmd *cobra.Command, args []string) (string, []string) {
 }
 
 // newWindow opens a window and optionally waits for its program.
-func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess, label string, argv []string, tl *terminalLaunch, asJSON, wait bool) error {
+func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess, label string, argv []string, tl *terminalLaunch, asJSON, wait, printBlock bool) error {
 	sid, err := resolveSession(ctx, c, sess)
 	if err != nil {
 		return err
@@ -544,11 +544,17 @@ func newWindow(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, sess
 	}
 	if !wait {
 		if !asJSON {
+			// window new prints the window, run prints the pane.
 			var out struct {
-				WindowID string `json:"window_id"`
+				WindowID string   `json:"window_id"`
+				BlockIDs []string `json:"block_ids"`
 			}
 			_ = json.Unmarshal(raw, &out)
-			fmt.Fprintln(cmd.OutOrStdout(), out.WindowID)
+			if printBlock && len(out.BlockIDs) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), out.BlockIDs[0])
+			} else {
+				fmt.Fprintln(cmd.OutOrStdout(), out.WindowID)
+			}
 		}
 		return nil
 	}
@@ -633,7 +639,7 @@ func newRunCmd(g *globals) *cobra.Command {
 			}
 			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
 				ctx = context.WithoutCancel(ctx) // --wait is not bound by --timeout
-				return newWindow(ctx, cmd, c, sess, "", args, &tl, asJSON, wait)
+				return newWindow(ctx, cmd, c, sess, "", args, &tl, asJSON, wait, true)
 			})
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
@@ -1031,12 +1037,33 @@ func newWaitCmd(g *globals) *cobra.Command {
 			defer c.Close()
 			rctx, cancel := g.ctx(ctx)
 			defer cancel()
-			t, err := resolveBlock(rctx, c, sess, args[0])
+			r, err := resolve(rctx, c, []string{"block", "window"}, args[0], sessionQuery(sess))
 			if err != nil {
 				return err
 			}
+			if r.Status != "resolved" {
+				return targetErr("wait", args[0], r.Status)
+			}
+			t := r.Target
 			if err := attach(rctx, c, t.SessionID); err != nil {
 				return err
+			}
+			if t.BlockID == "" {
+				// A window waits on its focused block.
+				var view struct {
+					Windows []struct {
+						ID      string `json:"window_id"`
+						Focused string `json:"focused_block_id"`
+					} `json:"windows"`
+				}
+				if err := c.Call(rctx, "session.view", map[string]string{"session_id": t.SessionID}, &view); err != nil {
+					return err
+				}
+				for _, w := range view.Windows {
+					if w.ID == t.WindowID {
+						t.BlockID = w.Focused
+					}
+				}
 			}
 			_ = c.Call(rctx, "session.describe_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, nil)
 			var proc struct {
@@ -1049,7 +1076,7 @@ func newWaitCmd(g *globals) *cobra.Command {
 			}
 			if proc.LastExit != nil {
 				if proc.LastExit.ExitCode != 0 {
-					return silentExit(proc.LastExit.ExitCode)
+					return exitErr(proc.LastExit.ExitCode, fmt.Errorf("exit status %d", proc.LastExit.ExitCode))
 				}
 				return nil
 			}

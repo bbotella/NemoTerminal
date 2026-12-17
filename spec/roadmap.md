@@ -12,18 +12,18 @@ The validation infrastructure is built first, so every later feature starts by w
   test vectors and fuzzing).
 - [x] **002-osc7577**: Program Resume protocol parser, MAC/time validation and record store (pure package
   with test vectors and fuzzing).
-- [ ] **003-wire-spikes** (S1, S2): writes `protocols/control-rpc.md` and `protocols/data-stream.md` from
+- [x] **003-wire-spikes** (S1, S2): writes `protocols/control-rpc.md` and `protocols/data-stream.md` from
   observed Rex traffic.
-- [ ] **004-vt-engine** (S3): chooses the VT engine and writes the `TERM-*` requirements for capture and
+- [x] **004-vt-engine** (S3): chooses the VT engine and writes the `TERM-*` requirements for capture and
   snapshot.
 
 ## M1: a headless multiplexer agents can use
-- [ ] **005-server-core**: `server run|start|stop|status`, the Unix socket, hello, limits, and
+- [x] **005-server-core**: `server run|start|stop|status`, the Unix socket, hello, limits, and
   `help.all`/`api list|describe|call`.
-- [ ] **006-session-tree**: sessions, windows, blocks and layout; targeting rules; labels; `new`, `ls`,
+- [x] **006-session-tree**: sessions, windows, blocks and layout; targeting rules; labels; `new`, `ls`,
   `kill`, `session *`, `window *`, `run`, `split`, `focus`, `zoom`, `whoami`.
-- [ ] **007-terminal-io**: the data stream; `send` (with `--submit`), `send-key`, `capture`.
-- [ ] **008-events-wait**: the event bus with gap-free `seq`; `events --json`; `wait`; `run --wait`.
+- [x] **007-terminal-io**: the data stream; `send` (`--submit` is absent from Rex 1.0.1; deferred), `send-key`, `capture`.
+- [x] **008-events-wait**: the event bus with gap-free `seq`; `events --json`; `wait`; `run --wait`.
 
 ## M2: survives restarts
 - [ ] **009-persistence**: snapshot store and restore of the tree, labels, cwd and scrollback policy.

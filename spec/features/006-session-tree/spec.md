@@ -81,6 +81,23 @@ characters. Each result is `{"query","status":"resolved","target":{…}}`; failu
 and `where` (`window N`); a window target carries `ordinal`. An empty query resolves the default
 (focused) target in scope.
 
+### TREE-M-RESOLVE-002: Ordinals do not name blocks
+Verification: conformance
+A bare number resolves windows by position (`where: "window N"`), but never a block: `-b 2` is
+`not_found` unless a block is labelled `2`. Observed on the reference and kept.
+
+### TREE-OWNER-001: Block ownership
+Verification: conformance
+A block created by an attached client is owned by that client: the server emits
+`block_owner_changed {block_id, owner, reason: "create"}` after `block_created`. Blocks created by a
+client that is not attached have no owner.
+
+### TREE-OWNER-002: Release on disconnect
+Verification: conformance
+When an owning client disconnects, each block it owned is released with
+`block_owner_changed {block_id, previous, reason: "disconnect"}`; then the revision goes up once
+(`session_view_changed`), and only then is `client_disconnected` emitted.
+
 ### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
 Verification: diff
 `list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`. `describe_block` returns

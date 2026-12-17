@@ -47,16 +47,36 @@ type termBlock struct {
 	closeOnExit bool
 
 	mu         sync.Mutex
+	generation int // process_changed generation (TERM-PROCESS-002)
 	lastExit   *ExitInfo
 	exited     bool
 	readerDone chan struct{}
-	writeMu    sync.Mutex
+	procDone   chan struct{} // closed once the process is reaped
+	inputs     chan writeReq // to writeLoop, which owns PTY writes
+
+	// outMu orders VT updates with data stream subscribers (data.go).
+	outMu     sync.Mutex
+	subs      map[*subscriber]bool
+	outDone   bool
+	closeOnce sync.Once
+	killOnce  sync.Once
+	// fdMu guards raw uses of the PTY descriptor (ioctls) against close, so
+	// a reused descriptor number is never touched.
+	fdMu     sync.RWMutex
+	fdClosed bool
 }
+
+// Kill escalation and write limits (TERM-CLOSE-001, TERM-WRITE-002).
+const (
+	killGrace    = time.Second
+	writeTimeout = 5 * time.Second
+	reapWait     = 3 * time.Second
+)
 
 // startTerminal spawns the block's program (TERM-SPAWN-001, TERM-ENV-001).
 // Called with s.mu held; it must not emit events itself.
 func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) error {
-	t := &termBlock{srv: s, block: b, closeOnExit: true, readerDone: make(chan struct{})}
+	t := &termBlock{srv: s, block: b, closeOnExit: true, readerDone: make(chan struct{}), procDone: make(chan struct{}), inputs: make(chan writeReq, 16)}
 	if opts.Exit != nil && opts.Exit.OnCompletion != nil {
 		t.closeOnExit = *opts.Exit.OnCompletion
 	}
@@ -102,6 +122,8 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	b.term = t
 	go t.readLoop()
 	go t.waitLoop()
+	go t.writeLoop()
+	go t.watchProcess()
 	return nil
 }
 
@@ -124,6 +146,14 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		}
 		env = append(env, kv)
 	}
+	// Client-supplied variables cannot replace the pane's identity or its
+	// resume secret (TERM-ENV-001, OSC7577-TOKEN-004).
+	for k, v := range extra {
+		if reservedEnv(k) {
+			continue
+		}
+		env = append(env, k+"="+v)
+	}
 	ep := s.endpoint.String()
 	env = append(env,
 		"TERM=xterm-256color",
@@ -133,10 +163,15 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		"REX_SERVER="+ep, "NEMO_SERVER="+ep,
 		resume.EnvToken+"="+token,
 	)
-	for k, v := range extra {
-		env = append(env, k+"="+v)
-	}
 	return env
+}
+
+func reservedEnv(k string) bool {
+	switch k {
+	case "REX_BLOCK", "NEMO_BLOCK", "REX_SESSION", "NEMO_SESSION", "REX_SERVER", "NEMO_SERVER", resume.EnvToken:
+		return true
+	}
+	return false
 }
 
 // replyWriter sends emulator replies back to the program.
@@ -145,13 +180,55 @@ type replyWriter struct{ t *termBlock }
 func (r replyWriter) Write(p []byte) (int, error) { return r.t.write(p) }
 
 func (t *termBlock) write(p []byte) (int, error) {
-	t.writeMu.Lock()
-	defer t.writeMu.Unlock()
 	if t.ptmx == nil {
 		return 0, errors.New("terminal not running")
 	}
-	return t.ptmx.Write(p)
+	// A program that stops reading must cost only this request
+	// (TERM-WRITE-002). PTYs do not support deadlines on every platform,
+	// so a writer goroutine does the blocking writes, in order.
+	req := writeReq{data: p, done: make(chan error, 1)}
+	timer := time.NewTimer(writeTimeout)
+	defer timer.Stop()
+	select {
+	case t.inputs <- req:
+	case <-t.procDone:
+		return 0, errors.New("terminal not running")
+	case <-timer.C:
+		return 0, errWriteTimeout
+	}
+	select {
+	case err := <-req.done:
+		if err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	case <-timer.C:
+		return 0, errWriteTimeout
+	}
 }
+
+type writeReq struct {
+	data []byte
+	done chan error
+}
+
+// writeLoop feeds the PTY. It ends when the PTY closes.
+func (t *termBlock) writeLoop() {
+	for {
+		select {
+		case req := <-t.inputs:
+			_, err := t.ptmx.Write(req.data)
+			req.done <- err
+			if err != nil {
+				return
+			}
+		case <-t.procDone:
+			return
+		}
+	}
+}
+
+var errWriteTimeout = errors.New("the program is not reading its input")
 
 func (t *termBlock) readLoop() {
 	defer close(t.readerDone)
@@ -159,7 +236,10 @@ func (t *termBlock) readLoop() {
 	for {
 		n, err := t.ptmx.Read(buf)
 		if n > 0 {
+			t.outMu.Lock()
 			_, _ = t.vt.Write(buf[:n])
+			t.fanout(buf[:n])
+			t.outMu.Unlock()
 		}
 		if err != nil {
 			return
@@ -171,6 +251,7 @@ func (t *termBlock) readLoop() {
 // (TERM-EXIT-001).
 func (t *termBlock) waitLoop() {
 	err := t.cmd.Wait()
+	close(t.procDone)
 	info := &ExitInfo{}
 	var ee *exec.ExitError
 	switch {
@@ -196,26 +277,121 @@ func (t *termBlock) waitLoop() {
 	t.exited = true
 	t.lastExit = info
 	t.mu.Unlock()
+	t.endOutput()
 	t.srv.onChildExit(t.block, info)
 }
 
-// kill ends the program's process group with SIGHUP, then releases the PTY.
+// watchProcess reports foreground process changes as process_changed
+// events with an increasing generation (TERM-PROCESS-002). The PTY has no
+// change notification, so it polls.
+func (t *termBlock) watchProcess() {
+	t.mu.Lock()
+	t.generation = 1 // announced with the block
+	t.mu.Unlock()
+	last := 0
+	tick := time.NewTicker(procPollInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-t.readerDone:
+			return
+		case <-tick.C:
+		}
+		t.mu.Lock()
+		exited := t.exited
+		t.mu.Unlock()
+		if exited {
+			return
+		}
+		fg := t.foreground()
+		if fg <= 0 || fg == last {
+			continue
+		}
+		last = fg
+		hint := ""
+		if fg == t.cmd.Process.Pid {
+			hint = t.cmd.Args[0]
+		}
+		info := procInfo(fg, hint)
+		t.mu.Lock()
+		t.generation++
+		gen := t.generation
+		t.mu.Unlock()
+		t.srv.blockEvent(t.block, "process_changed", o("generation", gen, "foreground", info))
+	}
+}
+
+const procPollInterval = 250 * time.Millisecond
+
+// kill ends the program (TERM-CLOSE-001): SIGHUP to its process group at
+// once, SIGKILL after killGrace if it is still there. It never blocks, so it
+// may be called with s.mu held; wait on reaped() after unlocking.
 func (t *termBlock) kill() {
 	if t == nil || t.cmd == nil || t.cmd.Process == nil {
 		return
 	}
-	t.mu.Lock()
-	exited := t.exited
-	t.mu.Unlock()
-	if !exited {
-		_ = syscall.Kill(-t.cmd.Process.Pid, syscall.SIGHUP)
+	t.killOnce.Do(func() {
+		pid := t.cmd.Process.Pid
+		select {
+		case <-t.procDone:
+		default:
+			_ = syscall.Kill(-pid, syscall.SIGHUP)
+			go func() {
+				select {
+				case <-t.procDone:
+				case <-time.After(killGrace):
+					_ = syscall.Kill(-pid, syscall.SIGKILL)
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}()
+		}
+		t.closePTY()
+		go t.vt.Close()
+	})
+}
+
+func (t *termBlock) closePTY() {
+	t.closeOnce.Do(func() {
+		t.fdMu.Lock()
+		defer t.fdMu.Unlock()
+		t.fdClosed = true
+		if t.ptmx != nil {
+			_ = t.ptmx.Close()
+		}
+	})
+}
+
+// reaped is closed once the process has exited and been waited for.
+func (t *termBlock) reaped() <-chan struct{} {
+	if t == nil {
+		c := make(chan struct{})
+		close(c)
+		return c
 	}
-	t.writeMu.Lock()
-	if t.ptmx != nil {
-		_ = t.ptmx.Close()
+	return t.procDone
+}
+
+// waitReaped waits, without s.mu, for killed blocks' processes to be gone,
+// so that a close request replies after its programs ended (TERM-CLOSE-001).
+func waitReaped(terms []*termBlock) {
+	deadline := time.After(reapWait)
+	for _, t := range terms {
+		select {
+		case <-t.reaped():
+		case <-deadline:
+			return
+		}
 	}
-	t.writeMu.Unlock()
-	go t.vt.Close()
+}
+
+func termsOf(blocks []*Block) []*termBlock {
+	out := make([]*termBlock, 0, len(blocks))
+	for _, b := range blocks {
+		if b.term != nil {
+			out = append(out, b.term)
+		}
+	}
+	return out
 }
 
 // resize implements TERM-RESIZE-001: emulator first, then the PTY.
@@ -224,9 +400,21 @@ func (t *termBlock) resize(cols, rows int) {
 		return
 	}
 	t.vt.Resize(cols, rows)
-	t.writeMu.Lock()
-	defer t.writeMu.Unlock()
 	if t.ptmx != nil {
-		_ = pty.Setsize(t.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+		t.fdMu.RLock()
+		if !t.fdClosed {
+			_ = pty.Setsize(t.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+		}
+		t.fdMu.RUnlock()
 	}
+}
+
+// foreground returns the PTY's foreground process group, or 0 once closed.
+func (t *termBlock) foreground() int {
+	t.fdMu.RLock()
+	defer t.fdMu.RUnlock()
+	if t.fdClosed || t.ptmx == nil {
+		return 0
+	}
+	return foregroundPgrp(t.ptmx)
 }

@@ -136,7 +136,7 @@ func (t *termBlock) processInfo() obj {
 	if !exited && t.cmd != nil && t.cmd.Process != nil {
 		c := procInfo(t.cmd.Process.Pid, t.cmd.Args[0])
 		child = c
-		if fg := foregroundPgrp(t.ptmx); fg > 0 {
+		if fg := t.foreground(); fg > 0 {
 			if fg == t.cmd.Process.Pid {
 				fgInfo = c
 			} else {

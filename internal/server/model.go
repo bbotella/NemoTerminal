@@ -62,6 +62,7 @@ type Block struct {
 	win     *Window
 	term    *termBlock
 	created time.Time
+	owner   *conn // the client that created it, until it disconnects
 }
 
 func newWindow(sess *Session, label string, root *Node) *Window {

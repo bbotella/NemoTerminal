@@ -65,11 +65,12 @@ The server MUST answer the hello with:
 server's own newest revision. `client.id` identifies this connection as a client. `reconnect_token` lets
 the client resume its identity after reconnecting (see open question Q3).
 
-### PROTO-HELLO-003: Revision floor
+### PROTO-HELLO-003: Revision negotiation
 Verification: unit
-nemo MUST implement API revision 31, as observed in Rex 1.0.1. A hello with a revision lower than nemo's
-oldest supported revision MUST be refused with an `error` response to the first request, using code
-`not_supported` (nemo-choice; the reference behaviour is not yet observed).
+Source: rex-observed (probed on Rex 1.0.1 with revisions 0, 5, 31 and 99). nemo MUST implement API
+revision 31. The connection uses the lower of the client's `api_revision` and 31, and the welcome reports
+it in `api_revision`; a revision of 0 (or none) is accepted, and `api_revision` is then left out of the
+welcome. `api_server_revision` is always 31. No hello is refused for its revision.
 
 ## Requests and responses
 

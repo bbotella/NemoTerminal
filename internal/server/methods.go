@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -43,6 +44,7 @@ func init() {
 		"session.close_window":     (*Server).mCloseWindow,
 		"session.destroy":          (*Server).mDestroy,
 		"block.close":              (*Server).mBlockClose,
+		"data.connect":             (*Server).mDataConnect,
 		"block.method":             (*Server).mBlockMethod,
 		"client.key":               (*Server).mClientKey,
 		"target.resolve":           (*Server).mResolve,
@@ -101,6 +103,20 @@ func (s *Server) detach(c *conn) {
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			delete(sess.clients, c)
+			// Blocks the client owned are released (TREE-OWNER-002).
+			released := false
+			for _, w := range sess.Windows {
+				for _, b := range w.blocks() {
+					if b.owner == c {
+						b.owner = nil
+						released = true
+						s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", "disconnect"))
+					}
+				}
+			}
+			if released {
+				s.bump(sess)
+			}
 			s.emit(sess, "client_disconnected", o("client_id", c.id, "principal", c.principal))
 		}
 	}
@@ -116,7 +132,7 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 }
 
 func (s *Server) mVersion(c *conn, _ json.RawMessage) (any, *proto.Error) {
-	return o("rex_version", s.cfg.Version, "nemo_version", s.cfg.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH, "commit", s.cfg.Commit, "built_at", s.cfg.BuiltAt, "dirty", false, "api_revision", proto.APIRevision), nil
+	return o("rex_version", s.cfg.Version, "nemo_version", s.cfg.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH, "commit", s.cfg.Commit, "built_at", s.cfg.BuiltAt, "dirty", buildDirty(), "api_revision", proto.APIRevision), nil
 }
 
 func (s *Server) mWhoami(c *conn, _ json.RawMessage) (any, *proto.Error) {
@@ -222,6 +238,7 @@ func (s *Server) announceBlocks(sess *Session, c *conn, blocks []*Block) {
 	for _, b := range blocks {
 		s.emit(sess, "block_created", o("block_id", b.ID))
 		if c != nil && sess.clients[c] {
+			b.owner = c
 			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
 		s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))
@@ -375,4 +392,16 @@ func orderedClients(sess *Session) []*conn {
 		}
 	}
 	return out
+}
+
+// buildDirty reports whether the binary was built from a modified tree.
+func buildDirty() bool {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, st := range bi.Settings {
+			if st.Key == "vcs.modified" {
+				return st.Value == "true"
+			}
+		}
+	}
+	return false
 }

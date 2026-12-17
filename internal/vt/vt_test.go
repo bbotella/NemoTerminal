@@ -119,3 +119,34 @@ func TestAltScreenAndTitle(t *testing.T) {
 		t.Fatalf("title = %q", term.Title())
 	}
 }
+
+// covers: DATA-TERM-002
+func TestSnapshotRepaints(t *testing.T) {
+	src := New(Options{Cols: 20, Rows: 5})
+	defer src.Close()
+	src.Write([]byte("hello\r\n\x1b[31mred\x1b[0m world\r\n\x1b[3;7Hxy"))
+	// Replaying the snapshot into a fresh terminal gives the same screen.
+	dst := New(Options{Cols: 20, Rows: 5})
+	defer dst.Close()
+	dst.Write(src.Snapshot())
+	if got, want := dst.Text(TextOptions{Trim: true}), src.Text(TextOptions{Trim: true}); got != want {
+		t.Fatalf("replayed screen\n%q\nwant\n%q", got, want)
+	}
+	snap := string(src.Snapshot())
+	if !strings.Contains(snap, "\x1b[31m") && !strings.Contains(snap, "31") {
+		t.Errorf("snapshot lost the colour: %q", snap)
+	}
+	if !strings.HasSuffix(snap, "\x1b[3;9H\x1b[?25h") {
+		t.Errorf("cursor not restored: %q", snap)
+	}
+}
+
+// covers: DATA-TERM-002
+func TestSnapshotAltScreen(t *testing.T) {
+	src := New(Options{Cols: 10, Rows: 3})
+	defer src.Close()
+	src.Write([]byte("main\x1b[?1049h\x1b[Halt"))
+	if !strings.Contains(string(src.Snapshot()), "\x1b[?1049h") {
+		t.Fatal("snapshot does not enter the alternate screen")
+	}
+}

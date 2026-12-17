@@ -52,7 +52,7 @@ Ghostty split ──runs──▶ nemo attach -b block:… ──data stream─�
 ## ARCH-BOUNDARY-001: client packages stay independent of the server
 Verification: unit
 `pkg/proto` and `pkg/clientcore`, and every package they import from this module, MUST NOT import
-`internal/server`, `internal/pty`, `internal/vt`, `internal/persist` or `internal/lua`. A test walks the
+`internal/server`, `internal/vt`, `internal/persist` or `internal/lua`. A test walks the
 import graph and fails if they do.
 
 ## ARCH-ATTACH-001: detaching never closes a block
@@ -64,8 +64,8 @@ showed MUST keep running on the server.
 | Package | Role | May import |
 |---|---|---|
 | `cmd/nemo` | Entry point; routes to the server, CLI, attach or bridge | everything |
-| `internal/server` | Session tree, RPC dispatch, events, limits | vt, pty, persist, osc, lua, proto |
-| `internal/pty` | PTY spawning and resizing (Unix first; ConPTY later) | — |
+| `internal/server` | Session tree, RPC dispatch, events, limits; PTY spawning (Unix; ConPTY later) | vt, keyenc, persist, osc, lua, proto, clientcore (for `Endpoint` only) |
+| `internal/keyenc` | Key events to terminal input bytes | — |
 | `internal/vt` | `Terminal` interface; `ghostty` (cgo) and fallback implementations | — |
 | `internal/osc` | OSC 7501/7577 parsers and validators (pure, fuzzed) | — |
 | `internal/persist` | Snapshot store, versioned format | — |
@@ -84,3 +84,12 @@ showed MUST keep running on the server.
 | S3 | Is libghostty-vt usable from cgo for headless state, snapshot and capture? Compare with a pure-Go VT | Prototype plus capture golden tests |
 | K1 | Do unbound Cmd/Super keys reach attach under the kitty protocol inside Ghostty? | Prototype in Ghostty 1.4 |
 | G1 | Can AppleScript mirror a layout quickly enough (latency, flicker), and are ratios good enough? | Prototype bridge |
+
+Outcomes:
+- **S1** (done): `protocols/control-rpc.md`.
+- **S2** (done): `protocols/data-stream.md`. nemo implements the binary ticket handshake as observed. The
+  reference terminal subprotocol carries libghostty-vt's own snapshot format, so nemo uses its own
+  `nemo.data.terminal.v1` until it adopts libghostty-vt (DEV-005).
+- **S3** (done): phase 0 uses `charm.land/cvt` (pure Go, Apache-2.0) behind `internal/vt.Terminal`.
+  libghostty-vt needs Zig and cgo and arrives with the phase 1 client core; the interface keeps the swap
+  local. cvt does not track soft wraps (DEV-003).

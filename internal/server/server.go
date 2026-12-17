@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
@@ -47,6 +48,7 @@ type Config struct {
 
 // Server is a running nemo server.
 type Server struct {
+	tickets    map[string]*ticket // data stream tickets; guarded by mu
 	cfg        Config
 	log        *slog.Logger
 	endpoint   clientcore.Endpoint
@@ -136,8 +138,21 @@ func (s *Server) Listen() error {
 		c.Close()
 		return fmt.Errorf("%w at %s", ErrAlreadyRunning, s.endpoint)
 	}
-	_ = os.Remove(path) // stale socket
+	// Only a stale socket is replaced; anything else at the path is an
+	// error, never deleted (SRV-LISTEN-002).
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode().Type() != os.ModeSocket {
+			return fmt.Errorf("%s exists and is not a socket", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	// Create the socket without group or other access, so there is no
+	// window before the chmod below.
+	old := syscall.Umask(0o177)
 	ln, err := net.Listen("unix", path)
+	syscall.Umask(old)
 	if err != nil {
 		return err
 	}
@@ -162,13 +177,22 @@ func (s *Server) Serve(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc(proto.ControlPath, s.handleControl)
 	mux.HandleFunc(proto.HelpPath, s.handleHelp)
-	s.httpSrv = &http.Server{
+	mux.HandleFunc(proto.DataPath, s.handleData)
+	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, peerKey{}, c)
 		},
 	}
+	s.mu.Lock()
+	if s.stopping { // Stop ran first (SRV-LIFE-001)
+		s.mu.Unlock()
+		<-s.stopped
+		return nil
+	}
+	s.httpSrv = srv
+	s.mu.Unlock()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -177,8 +201,8 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}()
 	s.log.Info("nemo server ready", "endpoint", s.endpoint.String(), "instance_id", s.instanceID)
-	err := s.httpSrv.Serve(&peerListener{Listener: s.ln, uid: os.Getuid(), log: s.log})
-	if errors.Is(err, http.ErrServerClosed) {
+	err := srv.Serve(&peerListener{Listener: s.ln, uid: os.Getuid(), log: s.log})
+	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
 		<-s.stopped
 		return nil
 	}
@@ -201,16 +225,22 @@ func (s *Server) Stop() {
 		for c := range s.conns {
 			conns = append(conns, c)
 		}
+		httpSrv, ln := s.httpSrv, s.ln
 		s.mu.Unlock()
+		// Closing the listener also ends a Serve that has not set httpSrv.
+		if ln != nil {
+			_ = ln.Close()
+		}
 		for _, b := range blocks {
 			b.term.kill()
 		}
+		waitReaped(termsOf(blocks))
 		for _, c := range conns {
 			c.closeNow()
 		}
-		if s.httpSrv != nil {
+		if httpSrv != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = s.httpSrv.Shutdown(ctx)
+			_ = httpSrv.Shutdown(ctx)
 			cancel()
 		}
 		_ = os.Remove(s.endpoint.Address)

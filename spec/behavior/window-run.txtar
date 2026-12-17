@@ -1,4 +1,4 @@
-# covers: TREE-M-WINDOW-001 TERM-RUN-001 TERM-EXIT-001 TERM-FORMAT-001
+# covers: TREE-M-NEWWIN-001 EVT-RUN-001 TERM-EXIT-001 TERM-FORMAT-001
 # Windows open with labels; run --wait returns the command's status; output
 # can be captured.
 

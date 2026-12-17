@@ -19,7 +19,8 @@ collide with it.)
 ### SRV-LISTEN-002: Listen flag
 Verification: conformance
 `--listen ENDPOINT` accepts `unix://PATH` (percent-encoded) or a bare absolute path. The socket file MUST be
-created with mode 0600 (`--socket-mode` changes it). A stale socket with no listener MUST be replaced; a live
+created with mode 0600 (`--socket-mode` changes it). A stale socket with no listener MUST be replaced; a path that holds
+anything other than a socket MUST make startup fail and MUST NOT be removed; a live
 one MUST make startup fail with exit code 1 and the message `server already running at ENDPOINT`.
 
 ### SRV-LISTEN-003: Peer identity
@@ -48,6 +49,12 @@ Verification: unit
 Requests on one connection MUST be handled one at a time, in arrival order. Events MUST be written to the
 connection in the order they were emitted, and every event emitted while a request runs MUST be written
 before that request's response.
+
+### SRV-DISPATCH-003: Slow clients
+Verification: unit
+Source: nemo-choice. The outbound queue of one connection is bounded at 64 MiB. A client that falls
+further behind is disconnected with close code 1008 ("client too slow"); its queued messages are
+dropped, never partly sent out of order.
 
 ### SRV-STATUS-001: server.status
 Verification: diff

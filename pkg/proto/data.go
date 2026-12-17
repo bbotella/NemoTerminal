@@ -1,0 +1,98 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package proto
+
+import (
+	"encoding/binary"
+	"errors"
+)
+
+// Data stream constants (spec/protocols/data-stream.md).
+const (
+	DataTerminalRex  = "rex.data.terminal.v1"
+	DataTerminalNemo = "nemo.data.terminal.v1"
+	DataRefTerminal  = "terminal"
+
+	DataHello  byte = 0x01 // DATA-HS-001
+	DataAccept byte = 0x81 // DATA-HS-002
+	DataReject byte = 0x82 // DATA-HS-003
+
+	RejectTicket      byte = 0x01
+	RejectMalformed   byte = 0x05
+	RejectSubprotocol byte = 0x07
+
+	// nemo.data.terminal.v1 frames (DATA-TERM-002).
+	FrameSnapshot byte = 0x10
+	FrameOutput   byte = 0x11
+	FrameExit     byte = 0x12
+	FrameInput    byte = 0x20
+	FrameResize   byte = 0x21
+
+	TicketBytes = 16
+	AcceptBytes = 1 + 16 + 4 + 8
+)
+
+// Accept is the server's ACCEPT message.
+type Accept struct {
+	ChannelID [16]byte
+	Lifetime  uint32
+	Nonce     uint64
+}
+
+// Marshal encodes an ACCEPT message.
+func (a Accept) Marshal() []byte {
+	b := make([]byte, AcceptBytes)
+	b[0] = DataAccept
+	copy(b[1:17], a.ChannelID[:])
+	binary.LittleEndian.PutUint32(b[17:21], a.Lifetime)
+	binary.LittleEndian.PutUint64(b[21:29], a.Nonce)
+	return b
+}
+
+// ParseAccept decodes an ACCEPT message, or reports a REJECT's reason.
+func ParseAccept(b []byte) (Accept, error) {
+	var a Accept
+	if len(b) == 2 && b[0] == DataReject {
+		return a, &RejectError{Reason: b[1]}
+	}
+	if len(b) != AcceptBytes || b[0] != DataAccept {
+		return a, errors.New("malformed data handshake reply")
+	}
+	copy(a.ChannelID[:], b[1:17])
+	a.Lifetime = binary.LittleEndian.Uint32(b[17:21])
+	a.Nonce = binary.LittleEndian.Uint64(b[21:29])
+	return a, nil
+}
+
+// RejectError is a REJECT from the server.
+type RejectError struct{ Reason byte }
+
+func (e *RejectError) Error() string {
+	switch e.Reason {
+	case RejectTicket:
+		return "data connection rejected: unknown or used ticket"
+	case RejectMalformed:
+		return "data connection rejected: malformed hello"
+	case RejectSubprotocol:
+		return "data connection rejected: subprotocol not supported"
+	}
+	return "data connection rejected"
+}
+
+// SizeFrame encodes a SNAPSHOT header or a RESIZE frame body.
+func SizeFrame(kind byte, cols, rows int, rest []byte) []byte {
+	b := make([]byte, 5, 5+len(rest))
+	b[0] = kind
+	binary.LittleEndian.PutUint16(b[1:3], uint16(cols))
+	binary.LittleEndian.PutUint16(b[3:5], uint16(rows))
+	return append(b, rest...)
+}
+
+// ParseSize decodes the size at the start of a SNAPSHOT or RESIZE frame.
+func ParseSize(b []byte) (cols, rows int, rest []byte, err error) {
+	if len(b) < 5 {
+		return 0, 0, nil, errors.New("short size frame")
+	}
+	return int(binary.LittleEndian.Uint16(b[1:3])), int(binary.LittleEndian.Uint16(b[3:5])), b[5:], nil
+}

@@ -1,0 +1,16 @@
+# covers: TERM-EXIT-001 EVT-WAIT-001 EVT-WAIT-002 TREE-M-RESOLVE-002
+# wait returns a finished program's status, times out with --for, and
+# block ordinals are not block targets.
+
+cli new work
+cli run -s work --label done --keep-open -- sh -c 'exit 7'
+sleep 1s
+! cli wait -s work done
+stderr '^Error: exit status 7$'
+
+cli run -s work --label slow --keep-open -- sleep 30
+! cli wait -s work slow --for 500ms
+stderr 'wait timed out after 500ms'
+
+! cli send -s work -b 2 x
+stderr 'block target "2" not found'

@@ -52,7 +52,7 @@ type Welcome struct {
 	Protocol          string        `json:"protocol"`
 	Limits            Limits        `json:"limits"`
 	Client            WelcomeClient `json:"client"`
-	APIRevision       int           `json:"api_revision"`
+	APIRevision       int           `json:"api_revision,omitempty"`
 	APIServerRevision int           `json:"api_server_revision"`
 }
 

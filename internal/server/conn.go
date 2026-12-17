@@ -15,9 +15,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-// maxQueued bounds the outbound queue; a client that falls this far behind is
+// maxQueuedBytes bounds the outbound queue; a client that falls this far behind is
 // disconnected instead of growing server memory without limit.
-const maxQueued = 100_000
+const maxQueuedBytes = 64 << 20
 
 // conn is one control connection (a client).
 type conn struct {
@@ -30,11 +30,12 @@ type conn struct {
 
 	// mu guards the outbound queue and seq. It is a leaf lock: it may be
 	// taken while Server.mu is held, never the other way round.
-	mu     sync.Mutex
-	cond   *sync.Cond
-	queue  [][]byte
-	seq    int64
-	closed bool
+	mu          sync.Mutex
+	cond        *sync.Cond
+	queuedBytes int
+	queue       [][]byte
+	seq         int64
+	closed      bool
 }
 
 func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
@@ -77,10 +78,9 @@ func (c *conn) serve(ctx context.Context) {
 		return
 	}
 	c.info = hello.Client
-	rev := proto.APIRevision
-	if hello.APIRevision > 0 && hello.APIRevision < rev {
-		rev = hello.APIRevision
-	}
+	// The connection uses the lower of the two revisions; 0 is accepted
+	// and left out of the welcome (PROTO-HELLO-003, observed).
+	rev := min(max(hello.APIRevision, 0), proto.APIRevision)
 	welcome, _ := json.Marshal(proto.Welcome{
 		Type: "welcome", Protocol: proto.Subprotocol,
 		Limits:            proto.Limits{MaxMessageBytes: proto.MaxMessageBytes},
@@ -165,6 +165,7 @@ func (c *conn) writeLoop(done chan struct{}) {
 		}
 		batch := c.queue
 		c.queue = nil
+		c.queuedBytes = 0
 		c.mu.Unlock()
 		for _, b := range batch {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -181,13 +182,23 @@ func (c *conn) writeLoop(done chan struct{}) {
 func (c *conn) enqueue(b []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.enqueueLocked(b)
+}
+
+// enqueueLocked queues one message. Called with c.mu held.
+func (c *conn) enqueueLocked(b []byte) {
 	if c.closed {
 		return
 	}
-	if len(c.queue) >= maxQueued {
+	if c.queuedBytes+len(b) > maxQueuedBytes {
+		// Too far behind: drop the client rather than grow without bound
+		// (SRV-DISPATCH-003). Close is safe alongside writeLoop's writes.
 		c.closed = true
+		c.cond.Broadcast()
 		go c.ws.Close(websocket.StatusPolicyViolation, "client too slow")
+		return
 	}
+	c.queuedBytes += len(b)
 	c.queue = append(c.queue, b)
 	c.cond.Signal()
 }
@@ -198,15 +209,16 @@ func (c *conn) sendEvent(payload any) {
 	if err != nil {
 		return
 	}
+	// seq and queue position are assigned together, so events go out in seq
+	// order whoever calls (SRV-DISPATCH-002).
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
-		c.mu.Unlock()
 		return
 	}
 	c.seq++
 	msg, _ := json.Marshal(proto.Message{Type: "event", Seq: proto.Int64(c.seq), Payload: b})
-	c.mu.Unlock()
-	c.enqueue(msg)
+	c.enqueueLocked(msg)
 }
 
 func (c *conn) closeNow() {

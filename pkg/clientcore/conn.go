@@ -55,8 +55,9 @@ type Event struct {
 
 // Conn is one control connection.
 type Conn struct {
-	ws      *websocket.Conn
-	Welcome proto.Welcome
+	ws       *websocket.Conn
+	endpoint Endpoint
+	Welcome  proto.Welcome
 
 	mu      sync.Mutex
 	nextID  int
@@ -76,22 +77,12 @@ func DefaultClientInfo(version string) proto.ClientInfo {
 
 // Dial connects to a server and completes the hello/welcome handshake.
 func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error) {
-	hc := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, ep.Network, ep.Address)
-		},
-	}}
-	ws, _, err := websocket.Dial(ctx, "ws://rex"+proto.ControlPath, &websocket.DialOptions{
-		HTTPClient:      hc,
-		Subprotocols:    []string{proto.Subprotocol},
-		CompressionMode: websocket.CompressionNoContextTakeover,
-	})
+	ws, err := dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol)
 	if err != nil {
-		return nil, &UnreachableError{Endpoint: ep, Err: err}
+		return nil, err
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes + 1024)
-	c := &Conn{ws: ws, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
+	c := &Conn{ws: ws, endpoint: ep, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
 	if err := c.write(ctx, proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}); err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -107,6 +98,25 @@ func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error
 	}
 	go c.readLoop()
 	return c, nil
+}
+
+// dialWS opens a WebSocket on path over the endpoint's socket.
+func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websocket.Conn, error) {
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, ep.Network, ep.Address)
+		},
+	}}
+	opts := &websocket.DialOptions{HTTPClient: hc, Subprotocols: []string{subprotocol}}
+	if path == proto.ControlPath {
+		opts.CompressionMode = websocket.CompressionNoContextTakeover
+	}
+	ws, _, err := websocket.Dial(ctx, "ws://rex"+path, opts)
+	if err != nil {
+		return nil, &UnreachableError{Endpoint: ep, Err: err}
+	}
+	return ws, nil
 }
 
 // UnreachableError means no server answered at the endpoint.

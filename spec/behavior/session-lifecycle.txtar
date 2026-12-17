@@ -1,4 +1,4 @@
-# covers: TREE-M-CREATE-001 TREE-M-LIST-001 TREE-M-DESTROY-001 TREE-LABEL-001
+# covers: TREE-M-CREATE-001 TREE-M-LIST-001 TREE-M-CLOSE-001 TREE-LABEL-001
 # A session is created with a label, listed, and destroyed.
 
 cli ls
