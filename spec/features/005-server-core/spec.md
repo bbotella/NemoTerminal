@@ -88,7 +88,7 @@ file and exit 0. `server.stop` (local-only) does the same after replying.
 
 ### SRV-LIFE-002: Exit when empty
 Verification: conformance
-With `--exit-empty`, the server MUST stop once it has no sessions and no control connections.
+With `--exit-empty`, the server MUST stop as soon as both its session list and its set of control connections are empty.
 
 ### SRV-API-002: Block methods in introspection
 Verification: conformance

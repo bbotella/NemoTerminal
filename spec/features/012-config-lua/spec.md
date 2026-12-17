@@ -118,7 +118,7 @@ or `cannot encode Lua table key TYPE as JSON object key` for a key that is neith
 number, at any depth. Unless the file catches it with `pcall`, the error stops the file, so the load
 fails (CFG-LOAD-002) and a reload keeps the previous keymap (CFG-RELOAD-001). `rex.unbind(key, "")`
 raises `action name is required` the same way. These are the only per-call mistakes that keep the
-previous keymap; every other one drops just its call and the rest of the file applies.
+previous keymap; any other mistake costs only that one call, and the remainder of the file still takes effect.
 
 ### KEY-UNBIND-001: rex.unbind
 Verification: unit
@@ -168,7 +168,7 @@ functions bound to that single key, with a prefix only to functions bound to tha
 function runs, the newest binding first, until one returns exactly `true` (any other value, `1` or
 `"yes"` included, does not count). Then the reply is `{"handled":true}` and the key goes nowhere.
 Otherwise the reply is `{"handled":false}` and `key`, never the keys of `prefix`, is encoded for the
-block (TERM-KEY-001). Releases reach no function. A function bound to a key still runs when a binding to
+block (TERM-KEY-001). Releases reach no function. A key's function binding still runs when a binding to
 an action sits above it on the same key: the server only knows functions. `prefix` elements are written
 in key notation and canonicalised (`Ctrl+B` is `ctrl+b`).
 
@@ -192,10 +192,10 @@ cannot call `client.key` itself (it would wait for its own request).
 Verification: unit
 An unknown session fails with `session_not_found`; a connection not attached to the session fails with
 `conflict` (`stream is not attached to session ID`); a `prefix` element that is not a key fails with
-`bad_request` `client key request: prefix[N] "ELEMENT": PROBLEM`. Without `block_id` the key goes to the
+`bad_request` `client key request: prefix[N] "ELEMENT": PROBLEM`. With no `block_id`, the key is delivered to the
 session's focused block, read once before any function runs; with no focused block a key that no function
 takes goes nowhere and the reply is `{"handled":false}`. A `block_id` outside the session fails with
-`not_found` only when no function takes the key.
+`not_found` only if no function claims the key.
 
 ### KEY-MATCH-001: Matching a key event
 Verification: unit
@@ -214,7 +214,7 @@ waits for the next key. Each next key is looked up among the sequences that cont
 far, the same way: a whole sequence performs, a longer one waits again. When nothing continues the
 sequence, the sequence ends and the key goes to the block as typed (nemo-choice; the earlier keys never
 do); Escape instead only ends the sequence. A function binding (`client.key.forward`)
-is performed by sending the last key to `client.key` with the earlier keys as `prefix`. There is no
+is performed with a `client.key` request for the final key, whose `prefix` holds the keys before it. There is no
 time limit while a sequence waits.
 
 ### KEY-MATCH-003: Modes on the client

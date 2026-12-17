@@ -24,6 +24,7 @@ type resolveResult struct {
 	Query  string  `json:"query"`
 	Status string  `json:"status"`
 	Target *target `json:"target"`
+	Reason string  `json:"reason,omitempty"`
 }
 
 func resolve(ctx context.Context, c *clientcore.Conn, kinds []string, query string, scopeSession string) (resolveResult, error) {

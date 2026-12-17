@@ -230,20 +230,19 @@ func resolveBlockIn(ctx context.Context, c *clientcore.Conn, sess, win, blk stri
 	if win == "" {
 		return resolveBlock(ctx, c, sess, blk)
 	}
-	scope := map[string]string{}
+	// One request with a window scope, as the reference sends it.
+	scope := map[string]string{"window": win}
 	if s := sessionQuery(sess); s != "" {
 		scope["session"] = s
 	}
-	w, err := resolveOneScoped(ctx, c, []string{"window"}, win, scope)
+	r, err := resolveOneScoped(ctx, c, []string{"block"}, blk, scope)
 	if err != nil {
 		return nil, err
 	}
-	if w.Status != "resolved" {
-		return nil, exitErr(exitTarget, fmt.Errorf("block target %s not found: window %q %s", queryName(blk), win, statusText(w.Status)))
-	}
-	r, err := resolveOneScoped(ctx, c, []string{"block"}, blk, map[string]string{"session": w.Target.SessionID, "window": w.Target.WindowID})
-	if err != nil {
-		return nil, err
+	if r.Status != "resolved" && strings.HasPrefix(r.Reason, "window scope:") {
+		// The window itself was not found or is ambiguous.
+		return nil, exitErr(exitTarget, fmt.Errorf("block target %s not found: window %q %s", queryName(blk), win,
+			strings.TrimPrefix(r.Reason, fmt.Sprintf("window scope: window %q ", win))))
 	}
 	if r.Status != "resolved" {
 		return nil, exitErr(exitTarget, fmt.Errorf("block target %s %s", queryName(blk), statusText(r.Status)))

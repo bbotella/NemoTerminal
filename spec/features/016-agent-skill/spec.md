@@ -4,7 +4,7 @@ Status: implemented. Source: rex-observed (Rex 1.0.1, `rex skill …` run with a
 
 `nemo skill` prepares coding agents to drive nemo. Each agent gets two things: a **skill**, a small file
 that sends the agent to the guide built into the installed `nemo`, and, where the agent supports it, a
-**hook** that tells the agent at the start of a session which nemo pane it runs in. The skill is named
+**hook** that, when an agent session begins, informs the agent which nemo pane it is in. The skill is named
 `nemo` and every installed file runs `nemo` (DEV-002); the reference installs `rex`. The guide text is
 nemo's own and describes nemo's commands, so it is not compared with the reference (DEV-006, proposed).
 
@@ -45,7 +45,7 @@ Verification: unit
 Each skill and hook is in exactly one state: `current` (installed by nemo and identical to what this
 version writes, for either session-naming choice), `outdated` (installed by nemo but different: older or
 edited), `missing`, `foreign` (a `nemo` skill that nemo did not write), `unreadable` (it cannot be read,
-or a hook file is not a JSON object with the expected shape) or `unsupported` (the agent cannot hold the
+or a hook file is not a JSON object with the expected shape) or `unsupported` (the agent has no way to hold the
 item in this scope). A hook is nemo's when its `command` runs `nemo __internal session-start`.
 
 ### CLI-SKILL-005: `skill status`
@@ -73,7 +73,8 @@ For each skill directory, then each agent's hook, setup reports one change: `cre
 hook here, with a reason) or `failed` (with a reason). Each step is printed as the agent names joined by
 `, ` and an item line, steps separated by blank lines. Running setup twice in a row reports only
 `unchanged` and `skipped` the second time. After a successful, non-dry run it prints a blank line and a
-reminder to start a new agent session inside nemo. When a Codex hook was created or updated, it also
+reminder that a fresh agent session must be opened inside
+nemo. When a Codex hook was created or updated, it also
 says that Codex asks the user to approve new hooks.
 
 ### CLI-SKILL-008: Foreign skills
@@ -120,7 +121,7 @@ then the same steps they would take, and change nothing. No reminder is printed.
 
 ### CLI-SKILL-013: Project scope
 Verification: unit
-With `--project`, status, setup and remove act on the current repository instead of the account. The
+With `--project`, status, setup and remove apply to the repository at hand rather than to the account. The
 repository root is the nearest directory upwards holding `.git`, or the working directory when there is
 none. Claude Code's skill goes in `ROOT/.claude/skills/nemo` and its hook in
 `ROOT/.claude/settings.local.json`; the other agents use `ROOT/.agents/skills/nemo`, and Codex's hook is
@@ -130,7 +131,7 @@ unsupported in this scope.
 
 ### CLI-SKILL-014: The guide
 Verification: unit
-`nemo skill show` prints the guide and contacts no server. The hidden `nemo __internal skill
+`nemo skill show` writes the guide out without talking to any server. The hidden `nemo __internal skill
 [--feature-session-naming=BOOL]` (default true) prints the same guide, with a section on labelling the
 session that depends on the flag; `skill show` equals `__internal skill --feature-session-naming=false`.
 The guide is markdown written for agents: the session/window/block vocabulary (window = tab, block =

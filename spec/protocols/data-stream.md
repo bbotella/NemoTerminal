@@ -12,7 +12,7 @@ the control connection, then carries binary frames in a block-specific subprotoc
 Verification: conformance
 `data.connect {session_id, block_id, data_ref_id, subprotocol?}` returns `{ticket, expires_in_ms}`. The
 ticket is 16 random bytes, sent as 22 characters of unpadded base64url; `expires_in_ms` is 60000. The
-calling connection MUST be attached to `session_id`, otherwise the call fails with `conflict`. A block
+caller's connection MUST have attached `session_id` first; if it has not, the call fails with `conflict`. A block
 that is not in the session gives `not_found`; a malformed `data_ref_id` or `subprotocol` gives
 `bad_request`. Terminal blocks offer one data source, `terminal`.
 

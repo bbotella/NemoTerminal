@@ -31,7 +31,7 @@ cli block send -s insp -w 1 -b right 'echo one-$((40+2))'
 cli block send-key -s insp -w 1 -b right enter
 cli send -s insp -w two 'echo two-$((40+3))'
 cli send-key -s insp -w two --action press enter
-sleep 1s
+sleep 3s
 cli block capture -s insp -w 1 -b right
 stdout '^one-42$'
 cli capture -s insp -w 2

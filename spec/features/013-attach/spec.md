@@ -51,7 +51,7 @@ typed by itself.
 Verification: unit
 Keys that no binding takes, pastes (whole, markers included), releases and every other report go to the
 block as the bytes typed; a paste is never matched against bindings. For a bound key attach performs:
-`client.key.forward` by sending the key to `client.key` with the sequence's earlier keys as `prefix`;
+`client.key.forward` with a `client.key` request for that key, whose `prefix` holds the sequence's keys before it;
 `pane.send_key {key}` by typing that key into the block; the mode actions itself; and any action the
 server lists in `client.keymap`'s `actions` (the config's and block actions) through `client.action`
 with the session and the attached block. Bindings to other app actions are skipped (KEY-MATCH-002), so the

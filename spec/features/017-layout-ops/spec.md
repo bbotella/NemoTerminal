@@ -16,7 +16,7 @@ Verification: unit
 Focusing block B of window W makes W the active window (emitting `active_window_changed` when it was
 not), makes B W's focused block, and ends a zoom on any other block of W. `session.focus_block` and
 `session.focus_window` reply `{"revision"}`. When nothing changes (the block is already focused in the
-active window, or the window is already active) the revision stays and no event is sent.
+active window, or the window was active before) the revision is unchanged and no event goes out.
 
 ### LAYOUT-FOCUS-002: Focus by direction
 Verification: unit
