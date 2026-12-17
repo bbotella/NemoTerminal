@@ -34,12 +34,15 @@ type ViewLayer struct {
 // Node is a layout node: a leaf with a block, or a split.
 type Node struct {
 	BlockID string `json:"block_id,omitempty"`
-	Split   *struct {
-		Direction string  `json:"direction"` // horizontal: side by side; vertical: stacked
-		Ratio     float64 `json:"ratio"`
-		Before    *Node   `json:"before"`
-		After     *Node   `json:"after"`
-	} `json:"split,omitempty"`
+	Split   *Split `json:"split,omitempty"`
+}
+
+// Split divides a node in two.
+type Split struct {
+	Direction string  `json:"direction"` // horizontal: side by side; vertical: stacked
+	Ratio     float64 `json:"ratio"`
+	Before    *Node   `json:"before"`
+	After     *Node   `json:"after"`
 }
 
 func (n *Node) firstLeaf() string {
@@ -577,52 +580,86 @@ func (b *Bridge) applyRatios(ctx context.Context, root *Node) error {
 			return nil // part of the tree is not shown
 		}
 	}
+	// The whole pass has a budget: past it, the rest waits for the next
+	// change rather than holding up the mirror (GHOSTTY-RATIO-001).
+	ctx, cancel := context.WithTimeout(ctx, ratioBudget)
+	defer cancel()
 	sizes, err := b.settle(ctx, root)
 	if err != nil || sizes == nil {
-		return err
+		return budgetSpent(ctx, err)
 	}
-	var walk func(n *Node) error
-	walk = func(n *Node) error {
-		if n == nil || n.Split == nil {
-			return nil
-		}
-		s := n.Split
-		horiz := s.Direction != "vertical"
-		eb, ea := extent(s.Before, horiz, sizes), extent(s.After, horiz, sizes)
-		delta := int(math.Round(s.Ratio*float64(eb+ea))) - eb
-		if delta < -1 || delta > 1 {
-			leaf := reach(s.Before, horiz)
-			if leaf == "" {
-				leaf = reach(s.After, horiz)
+	// One depth at a time: the splits of one depth lie in separate
+	// subtrees, so their dividers move independently, from one reading,
+	// and the sizes settle once per depth rather than once per divider.
+	for level := []*Node{root}; len(level) > 0; {
+		var next []*Node
+		moved := false
+		for _, n := range level {
+			if n.Split == nil {
+				continue
 			}
-			if leaf != "" {
-				cell := sizes[leaf].CellW
-				dir := Right
-				if !horiz {
-					cell, dir = sizes[leaf].CellH, Down
-				}
-				amount := delta
-				if delta < 0 {
-					amount = -delta
-					dir = map[Direction]Direction{Right: Left, Down: Up}[dir]
-				}
-				if cell > 0 {
-					if err := b.G.ResizeSplit(ctx, b.terms[leaf], dir, amount*cell); err != nil {
-						return fmt.Errorf("resizing a split: %w", err)
-					}
-					if sizes, err = b.settle(ctx, root); err != nil || sizes == nil {
-						return err
-					}
-				}
+			next = append(next, n.Split.Before, n.Split.After)
+			ok, err := b.moveDivider(ctx, n.Split, sizes)
+			if err != nil {
+				return budgetSpent(ctx, err)
+			}
+			moved = moved || ok
+		}
+		if moved {
+			if sizes, err = b.settle(ctx, root); err != nil || sizes == nil {
+				return budgetSpent(ctx, err)
 			}
 		}
-		if err := walk(s.Before); err != nil {
-			return err
-		}
-		return walk(s.After)
+		level = next
 	}
-	return walk(root)
+	return nil
 }
+
+// moveDivider moves s's divider toward s.Ratio, judged from sizes, when it
+// is more than a cell off. It reports whether it asked Ghostty to move it.
+func (b *Bridge) moveDivider(ctx context.Context, s *Split, sizes map[string]Size) (bool, error) {
+	horiz := s.Direction != "vertical"
+	eb, ea := extent(s.Before, horiz, sizes), extent(s.After, horiz, sizes)
+	delta := int(math.Round(s.Ratio*float64(eb+ea))) - eb
+	if delta >= -1 && delta <= 1 {
+		return false, nil
+	}
+	leaf := reach(s.Before, horiz)
+	if leaf == "" {
+		leaf = reach(s.After, horiz)
+	}
+	if leaf == "" {
+		return false, nil
+	}
+	cell, dir := sizes[leaf].CellW, Right
+	if !horiz {
+		cell, dir = sizes[leaf].CellH, Down
+	}
+	if cell <= 0 {
+		return false, nil
+	}
+	amount := delta
+	if delta < 0 {
+		amount = -delta
+		dir = map[Direction]Direction{Right: Left, Down: Up}[dir]
+	}
+	if err := b.G.ResizeSplit(ctx, b.terms[leaf], dir, amount*cell); err != nil {
+		return false, fmt.Errorf("resizing a split: %w", err)
+	}
+	return true, nil
+}
+
+// budgetSpent turns the ratio pass running out of its budget into a quiet
+// stop; other errors pass through.
+func budgetSpent(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		return nil
+	}
+	return err
+}
+
+// ratioBudget bounds one ratio pass (GHOSTTY-RATIO-001).
+var ratioBudget = 3 * time.Second
 
 // settle reads the sizes of a tree's blocks until two readings agree, as
 // attaches report a new size shortly after their surface changes. It

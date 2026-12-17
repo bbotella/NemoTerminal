@@ -75,8 +75,10 @@ live check). After the bridge builds or grows a tab, it MUST measure the tab's b
 settle and, going down the tree, move each divider whose before side is more than one cell away from
 `ratio` of the split's extent, running `resize_split` on a surface whose nearest split of that orientation
 is that split. A split whose two sides are both splits of its own orientation has no such surface and
-keeps Ghostty's ratio. This is best effort: when a size cannot be read (a block closed meanwhile), the
-ratios wait for the next change of the tree.
+keeps Ghostty's ratio. The splits of one depth lie in separate subtrees, so their dividers move from one
+reading, and the sizes settle once per depth, not once per divider. This is best effort: when a size cannot
+be read (a block closed meanwhile), or the whole pass takes more than 3 s (sizes that never settle), the
+remaining ratios wait for the next change of the tree.
 
 ### GHOSTTY-FOLLOW-001: Lifetime
 Verification: conformance

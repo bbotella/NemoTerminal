@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"testing"
+	"time"
 )
 
 func splitR(dir string, ratio float64, before, after string) string {
@@ -159,5 +160,77 @@ func TestReach(t *testing.T) {
 	}
 	if got := reach(root.Split.After, true); got != "e" {
 		t.Errorf("after side reaches with %q, want e", got)
+	}
+}
+
+// TestRatiosSettleOncePerDepth checks that the dividers of one depth move
+// from one reading: four panes in two stacked pairs, all off, need at most
+// three settled readings (start, then one per depth), not one per divider.
+//
+// covers: GHOSTTY-RATIO-001
+func TestRatiosSettleOncePerDepth(t *testing.T) {
+	view := oneWindow(splitR("horizontal", 0.3,
+		splitR("vertical", 0.7, leaf("a"), leaf("b")),
+		splitR("vertical", 0.2, leaf("c"), leaf("d"))))
+	v, err := ParseView([]byte(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(v.Windows[0].tiled(), 200, 60)
+	f := &Fake{}
+	b := newBridge(f)
+	m.termToBlock = func(term string) string {
+		for _, blk := range []string{"a", "b", "c", "d"} {
+			if tm, _ := b.Terminal(blk); tm == term {
+				return blk
+			}
+		}
+		return ""
+	}
+	f.OnResize = m.resize
+	reads := 0
+	b.Size = func(_ context.Context, blk string) (Size, error) { reads++; return m.sizes()[blk], nil }
+	if err := b.Sync(context.Background(), v); err != nil {
+		t.Fatal(err)
+	}
+	sz := m.sizes()
+	for blk, want := range map[string]int{"a": 42, "c": 12} {
+		if d := sz[blk].Rows - want; d < -1 || d > 1 {
+			t.Errorf("%s has %d rows, want about %d", blk, sz[blk].Rows, want)
+		}
+	}
+	if d := sz["a"].Cols - 60; d < -1 || d > 1 {
+		t.Errorf("a has %d columns, want about 60", sz["a"].Cols)
+	}
+	// Each settled reading reads the four panes twice.
+	if settles := reads / 8; settles > 3 {
+		t.Errorf("%d settled readings for a tree of depth 2", settles)
+	}
+}
+
+// TestRatiosBudget checks that sizes that never settle stop the pass after
+// its budget, quietly, instead of holding up the mirror.
+//
+// covers: GHOSTTY-RATIO-001
+func TestRatiosBudget(t *testing.T) {
+	old := ratioBudget
+	ratioBudget = 300 * time.Millisecond
+	defer func() { ratioBudget = old }()
+	v, err := ParseView([]byte(oneWindow(splitR("horizontal", 0.3, leaf("a"), leaf("b")))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBridge(&Fake{})
+	n := 0
+	b.Size = func(context.Context, string) (Size, error) {
+		n++
+		return Size{Cols: 10 + n, Rows: 10, CellW: 8, CellH: 16}, nil
+	}
+	start := time.Now()
+	if err := b.Sync(context.Background(), v); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the pass took %v", d)
 	}
 }
