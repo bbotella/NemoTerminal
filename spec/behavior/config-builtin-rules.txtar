@@ -1,0 +1,17 @@
+# covers: RESUME-RULE-040, RESUME-RULE-041, CFG-CLI-001
+# With no resume settings, config check lists the built-in rules with the
+# reference's flag counts; a change to one flag shows under its rule.
+
+cli config check plain.lua
+golden plain
+
+cli config check edited.lua
+golden edited
+
+-- plain.lua --
+rex.bind("cmd+k", "clear_screen")
+-- edited.lua --
+rex.set("resume.trust.claude.dir", "~/code")
+rex.set("resume.trust.claude.flags.--dangerously-skip-permissions", "drop")
+rex.set("resume.trust.copilot.flags.--fleet", false)
+rex.set("resume.trust.vibe", false)

@@ -10,8 +10,7 @@ import (
 )
 
 // The built-in rule set as the reference's config check lists it (Rex
-// 1.0.1): names, commands, except words and flag counts. The approximate
-// tables (copilot, crush, gemini, vibe) are checked as lower bounds.
+// 1.0.1): names, commands, except words and flag counts.
 //
 // covers: RESUME-RULE-040, RESUME-RULE-041
 func TestBuiltinSet(t *testing.T) {
@@ -23,12 +22,12 @@ func TestBuiltinSet(t *testing.T) {
 	}{
 		{"claude", "claude --resume <uuid>", "mcp, ultrareview, attach, agents", 44, 12, true, true},
 		{"codex", "codex resume <uuid>", "", 0, 0, true, false},
-		{"copilot", "copilot --resume <uuid>", "init, workflow", 57, 10, false, true},
-		{"crush", "crush --session <uuid>", "run, server", 8, 6, false, true},
-		{"gemini", "gemini --resume <uuid>", "", 20, 8, false, true},
+		{"copilot", "copilot --resume <uuid>", "init, workflow", 57, 10, true, true},
+		{"crush", "crush --session <uuid>", "run, server", 8, 6, true, true},
+		{"gemini", "gemini --resume <uuid>", "", 20, 8, true, true},
 		{"opencode", "opencode --session <id>", "", 0, 0, true, false},
 		{"pi", "pi --session <uuid>", "", 0, 0, true, false},
-		{"vibe", "vibe --resume <uuid>", "", 9, 7, false, true},
+		{"vibe", "vibe --resume <uuid>", "", 9, 7, true, true},
 	}
 	got := Builtin().List()
 	if len(got) != len(want) {
@@ -109,7 +108,7 @@ func TestBuiltinClaudeFlags(t *testing.T) {
 func TestBuiltinFlagNames(t *testing.T) {
 	for _, r := range Builtin().List() {
 		for n := range r.Flags {
-			if !strings.HasPrefix(n, "--") && len(n) != 2 {
+			if !strings.HasPrefix(n, "--") && len(n) != 2 && n != "-yy" { // crush has -yy
 				t.Errorf("%s: odd flag %q", r.Name, n)
 			}
 		}

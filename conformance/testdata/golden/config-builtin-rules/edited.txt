@@ -1,0 +1,40 @@
+path: $WORK/edited.lua
+exists: yes
+bindings: 0
+removals: 0
+modes: 0
+actions: 0
+settings: 0
+resume rules: 7
+  claude (built in)
+    command: claude --resume <uuid>
+    dir: ~/code (edited.lua:1)
+    except: mcp, ultrareview, attach, agents
+    flags: 43 kept, 13 dropped
+    env: keeps CLAUDE_CONFIG_DIR
+      --dangerously-skip-permissions dropped (edited.lua:2)
+  codex (built in)
+    command: codex resume <uuid>
+    env: keeps CODEX_HOME
+  copilot (built in)
+    command: copilot --resume <uuid>
+    except: init, workflow
+    flags: 57 kept, 9 dropped
+      --fleet removed (edited.lua:3)
+  crush (built in)
+    command: crush --session <uuid>
+    except: run, server
+    flags: 8 kept, 6 dropped
+    env: keeps CRUSH_DATA_DIR
+  gemini (built in)
+    command: gemini --resume <uuid>
+    flags: 20 kept, 8 dropped
+    env: keeps GEMINI_CLI_HOME
+  opencode (built in)
+    command: opencode --session <id>
+    env: keeps OPENCODE_DB
+  pi (built in)
+    command: pi --session <uuid>
+    env: keeps PI_CODING_AGENT_DIR
+  not in force:
+    vibe removed at edited.lua:4

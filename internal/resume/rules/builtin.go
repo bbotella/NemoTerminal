@@ -91,9 +91,21 @@ var claudeFlags = map[string]Flag{
 	"--version":    refuse0,
 }
 
-// copilotFlags is approximate (RESUME-RULE-041): the reference keeps 57
-// flags and drops 10; these are the ones confirmed by name.
+// copilotFlags matches the reference's table: 57 kept, 10 dropped.
 var copilotFlags = map[string]Flag{
+	"--allow-all-mcp-server-instructions": keep0,
+	"--assisted-approval":                 keep0,
+	"--auto-tier":                         keep1,
+	"--disable-client-telemetry":          keep0,
+	"--dynamic-retrieval":                 keep1,
+	"--extension-sdk-path":                keep1,
+	"--fleet":                             drop0,
+	"--max-ai-credits":                    keep1,
+	"--mcp-github-auth":                   keep1,
+	"--no-eager-powershell-resolution":    keep0,
+	"--sync-session":                      keepOpt,
+	"--usage-output-file":                 keep1,
+
 	"--model":                       keep1,
 	"--agent":                       keep1,
 	"--mode":                        keep1,
@@ -152,9 +164,10 @@ var copilotFlags = map[string]Flag{
 	"-C":            drop1,
 }
 
-// crushFlags is approximate (RESUME-RULE-041): the reference keeps 8 and
-// drops 6; one kept flag is not identified.
+// crushFlags matches the reference's table: 8 kept, 6 dropped.
 var crushFlags = map[string]Flag{
+	"-yy": keep0,
+
 	"-D":         keep1,
 	"--data-dir": keep1,
 	"-d":         keep0,
@@ -171,9 +184,10 @@ var crushFlags = map[string]Flag{
 	"--continue": drop0,
 }
 
-// geminiFlags is approximate (RESUME-RULE-041): the reference keeps 20 and
-// drops 8; one dropped flag is not identified.
+// geminiFlags matches the reference's table: 20 kept, 8 dropped.
 var geminiFlags = map[string]Flag{
+	"--session-file": drop1,
+
 	"-m":                         keep1,
 	"--model":                    keep1,
 	"-s":                         keep0,
@@ -204,9 +218,13 @@ var geminiFlags = map[string]Flag{
 	"--worktree":           dropOpt,
 }
 
-// vibeFlags is approximate (RESUME-RULE-041): the reference keeps 9 and
-// drops 7.
+// vibeFlags matches the reference's table: 9 kept, 7 dropped.
 var vibeFlags = map[string]Flag{
+	"--approval-policy": keep1,
+	"--smart-approve":   keep0,
+	"--thinking":        drop1,
+	"--worktree":        dropOpt,
+
 	"--agent":          keep1,
 	"--auto-approve":   keep0,
 	"--yolo":           keep0,

@@ -200,15 +200,11 @@ start a cloud or desktop session are not listed, so a launch line with them is n
 also name the variables a restart keeps (claude `CLAUDE_CONFIG_DIR`, codex `CODEX_HOME`, crush
 `CRUSH_DATA_DIR`, gemini `GEMINI_CLI_HOME`, opencode `OPENCODE_DB`, pi `PI_CODING_AGENT_DIR`).
 
-### RESUME-RULE-041: Approximate flag tables
+### RESUME-RULE-041: Flag tables of the built-in rules
 Verification: unit
-Source: rex-observed, incomplete. copilot, crush, gemini and vibe were not installed. Their tables hold
-the flags whose membership and value count the reference confirmed when candidate names were probed with
-`config check`; flags the probe did not find are missing, so a launch line using one of them is refused
-(`flag_not_listed`) where the reference may trust it. Confirmed against the reference's counts:
-copilot 46 of 57 kept and 9 of 10 dropped; crush 7 of 8 kept and 6 of 6 dropped; gemini 20 of 20 kept and
-7 of 8 dropped; vibe 7 of 9 kept and 5 of 7 dropped. All keep their permission-skipping flags (`--yolo`
-and the like).
+Source: rex-observed. Every built-in rule's flag table matches the reference's, flag for flag, as
+`config check --json` lists them (Rex 1.0.1); `crush` includes `-yy`. nemo's claude table also lists, as
+refused, flags the reference leaves out of it, which refuses them just the same (DEV-019).
 
 ### RESUME-RULE-050: Detecting a program
 Verification: unit
@@ -298,7 +294,7 @@ already refuses most of them (CFG-SET-002).
 
 ### RESUME-RULE-065: The report in config check
 Verification: conformance
-Source: rex-observed; layout copied from the reference, flag counts differ where DEV-010 applies.
+Source: rex-observed; layout and flag counts as the reference prints them.
 `config check` prints `resume rules: N` (rules in force), then each rule as `  NAME (built in)` or
 `  NAME (SOURCE)` followed by, when they apply: `command:`, `dir:` (or `dir: any directory` when a part
 cleared it), `except:` (or `except: none`), `flags: K kept, D dropped` (a zero part left out, or

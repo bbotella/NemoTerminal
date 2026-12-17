@@ -1,7 +1,7 @@
 # covers: RESUME-RULE-060, RESUME-RULE-061, RESUME-RULE-062, RESUME-RULE-063, RESUME-RULE-064, RESUME-RULE-065, CFG-CLI-001
 # config check reads the resume.* settings into the rule report. The file
 # turns the built-in rules off, so the report does not depend on their
-# flag tables (DEV-010). Then the server loads the same file.
+# flag tables. Then the server loads the same file.
 
 cli config check rules.lua
 golden check
