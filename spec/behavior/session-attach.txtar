@@ -24,7 +24,7 @@ stdout '"message": "stream is not attached to session '$SID'"'
 ! ctl call out client.action '{"action":"nope","session_id":"'$SID'"}'
 stdout '"message": "stream is not attached to session '$SID'"'
 
-# A session that does not exist is reported first.
+# An unknown session ID wins over the attachment check.
 ! ctl call out session.set_label '{"session_id":"session:01900000-0000-7000-8000-000000000000","label":"x"}'
 stdout '"code": "session_not_found"'
 

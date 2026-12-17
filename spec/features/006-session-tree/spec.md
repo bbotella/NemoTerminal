@@ -462,7 +462,7 @@ keeps listing only the options shared with the reference.
 Verification: unit, conformance
 Source: rex-observed. A control connection may read or change a session only while it is attached to it
 (TREE-ATTACH-003). Otherwise a request that names the session in `session_id` fails with `conflict` (409),
-message `stream is not attached to session SESSION_ID`. This holds for every method that acts on one
+message `stream is not attached to session SESSION_ID`. This covers each method scoped to a single
 session: `session.view`, `session.list_clients`, `session.list_blocks`, `session.describe_block`,
 `session.help`, `session.new_window`, `session.new_split`, `session.new_block`, `session.new_layer`,
 `session.focus_window`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`,
@@ -509,7 +509,7 @@ undotted action name (a configuration action, defined or not) checks that sessio
 before it looks the action up, so an unknown action named for a session the caller is not attached to is
 `conflict`. A block action (`CREATOR.METHOD`) is first resolved as LUA-ACTION-002 says, then refused the
 same way when the block method runs. The Lua of the configuration file never has a connection of its
-own: an action and a function bound to a key call the API in-process as the connection that invoked
+own: an action and a key-bound function call the API in-process as the connection that invoked
 them (LUA-ACTION-003, KEY-FN-001), so their calls are checked against that connection's attachments;
 an action run without a `session_id` may create a session but cannot change it until it is attached
 to it. A script (`nemo do`) calls through the CLI's own connection, which the CLI attaches to the
