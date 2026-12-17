@@ -44,19 +44,29 @@ nothing in legacy mode. The response is `{"handled":false}` when no Lua function
 
 ### TERM-FORMAT-001: block.method format (capture)
 Verification: diff
-`format {"format":"text","trim":B,"unwrap":B,"max_bytes":N}` returns `{"content","total","eof"}`.
-`content` is the scrollback followed by the screen, one line per row, with trailing spaces removed from
-each line. With `trim`, trailing blank lines are removed. With `unwrap`, rows joined by soft wraps
-(TERM-FORMAT-003) become one line. `total` is the byte length of the whole text; `eof` is false when `max_bytes` cut it short (the
-CLI then requests the rest with `offset`).
+`format {"format","trim","unwrap","max_bytes", extra_*}` renders the scrollback followed by the screen (only the
+alternate screen while it is active). `format` is `text` (the default, also when empty), `html` or `vt`; a format
+not in that list is a `bad_request` (`unknown format "X", want "text", "html", or "vt"`), and a negative `max_bytes`
+with `bad_request` (`max_bytes N is negative`). In `text`, each row becomes one line: written cells
+(TERM-FORMAT-004) as they are and blank cells before the row's last written cell as spaces; rows are joined
+with `\n`. Rows without any written cell at the end of the output are always left out, the cursor's row
+included. `trim` removes the spaces that end each line, written ones included, after that; it does not remove
+lines, so a row of spaces becomes an empty line. Without `trim`, spaces a program wrote at the end of a line are
+kept (a prompt `$ ` stays `$ `). `trim` has no effect on `html` and `vt`; `unwrap` (TERM-FORMAT-003) applies to
+all three.
 
-### TERM-FORMAT-002: Bounded replies
+### TERM-FORMAT-002: Paged replies
 Verification: unit
-Source: nemo-choice. One `format` reply carries at most 128 KiB of content, whatever `max_bytes` says (or
-when it is absent), so that the reply always fits in a control message even when every byte needs JSON
-escaping; `eof` is then false and the caller pages with `offset`. A large scrollback can never break the
-control connection. Every reply that is not at `eof` carries at least one whole character, even when `max_bytes` is smaller
-than that character, so paging always moves forward.
+Sizes are counted as the text would take inside a JSON string, the way the reference counts them: `"`, `\`,
+`\n`, `\r`, `\t`, `\b` and `\f` take 2 bytes; other control characters, `<`, `>`, `&`, U+2028 and U+2029
+take 6; other characters take their UTF-8 length, and a byte that is not part of a valid character takes 1.
+Without `max_bytes` (or with 0) the reply is `{"content"}` with the whole output; a reply that would not fit in
+one control message (1 MiB) fails with `too_large` (`control response exceeds 1048576 bytes`), as every reply
+does. With `max_bytes` N (values above 983040 are lowered to it), a reply whose content fits in N is
+`{"content","total","eof":true}` (`total`, the byte length, left out when 0). Otherwise the reply is
+`{"content","id","total"}` without `eof`: `content` is the longest start of the output that fits, never ending
+inside a character and never empty, so paging always moves forward; the whole output is stored as result `id`
+(TERM-BLOB-001), and the caller reads the rest from offset `len(content)`. There is no `offset` argument.
 
 ### TERM-FORMAT-003: Soft wraps
 Verification: conformance
@@ -70,7 +80,160 @@ reverse index, inserted and deleted lines. It is cleared when the row is erased 
 (EL 0 and 2, ED, ECH, DCH and erasing a whole screen, including entering the alternate screen), and on the
 row above the cursor when IL or DL runs there. Erasing to the left (EL 1), inserting characters (ICH) and
 overwriting characters keep it (observed). Under `unwrap`, a soft-wrapped row contributes all its columns,
-blank ones included, so spaces at the wrap point survive; trailing spaces are removed from the joined line.
+blank ones included, so spaces at the wrap point survive; the last row of the joined line ends as any row does.
+
+### TERM-FORMAT-004: Written cells
+Verification: unit
+The emulator tells a cell a program printed a character in, a space included, from a blank cell: one never
+written, or erased since (EL, ED, ECH, DCH, IL, DL and scrolling bring blank cells), whatever background the erase
+left. Cursor movement and tabs leave cells blank. Written spaces stay written when the row moves to the
+scrollback and when it is reflowed.
+
+### TERM-FORMAT-005: The html format
+Verification: unit
+`html` wraps the lines of TERM-FORMAT-001 (`trim` ignored, trailing rows without text left out) in
+`<div style="font-family: monospace; white-space: pre;">` … `</div>`, lines separated by `\n`. Each run of cells
+with a style other than the default is wrapped in `<div style="display: inline;STYLE">` … `</div>`, where STYLE
+lists, in this order and each ended by `;`: `color`, `background-color`, `text-decoration-color`,
+`text-decoration-line` (`underline`, `line-through`, `blink`, space-separated), `text-decoration-style` (only
+with an underline: `solid`, `double`, `wavy`, `dotted`, `dashed`), `font-weight: bold`, `font-style: italic`,
+`opacity: 0.5` (faint), `visibility: hidden` (invisible) and `filter: invert(100%)` (inverse). A palette color
+is `var(--vt-palette-N)`, any other `rgb(R, G, B)`. In text, `&`, `<`, `>`, `"` and `'` become `&amp;`, `&lt;`,
+`&gt;`, `&quot;` and `&#39;`, and every non-ASCII character a decimal reference `&#N;`; blank cells are spaces.
+Source: observed; overline is not rendered by nemo (its emulator does not keep it).
+
+### TERM-FORMAT-006: The vt format
+Verification: unit
+`vt` renders every row (no row is left out), joined with `\r\n`, so that writing the result to a fresh terminal
+redraws it. Written cells are written as they are. A run of blank cells before the row's last written or styled
+cell becomes `CSI N C`; when the cells carry a style (a background from an erase), it is set first and the run is
+`CSI N X CSI N C`. Each change of style writes `CSI 0 m` followed by one sequence per attribute, in the order bold
+(1), faint (2), italic (3), blink (5), rapid blink (6), inverse (7), invisible (8), strikethrough (9), underline
+(`4`, or `4:N` for the other underline styles), foreground (`38;5;N` for a palette color, `38;2;R;G;B` otherwise),
+background (48) and underline color (58); a change back to the default style is `CSI 0 m` alone, and a row that
+ends styled ends with `CSI 0 m`. Hyperlinks are written as OSC 8 when they change and closed at the end of the
+row. Source: observed.
+
+### TERM-FORMAT-007: vt extras
+Verification: unit
+In the `vt` format, `extra_*` flags add terminal state. Before the rows: `extra_palette` (`OSC 4;N;rgb:RR/GG/BB ST`
+for all 256 entries), `extra_modes` (`CSI N h`/`l` for each ANSI mode, then `CSI ? N h`/`l` for each DEC mode,
+that differs from its default, by number) and `extra_tabstops` (`CSI 3 g`, then `CSI N G ESC H` for each stop past
+the first column, then `CSI H`). After the rows: `extra_scrolling_region` (`CSI T;B r`, only when it is not the
+whole screen), `extra_pwd` (`OSC 7;PWD ST` when a directory was reported), `extra_cursor` (`CSI Y;X H`),
+`extra_style` (the cursor's style as in TERM-FORMAT-006), `extra_hyperlink` (the OSC 8 in effect, if any) and
+`extra_charsets` (`ESC ( X ESC ) X`, plus G2 and G3 when designated and SO when G1 is invoked, only when a set
+other than ASCII is designated). Source: observed. `extra_keyboard`, `extra_kitty_keyboard` and
+`extra_protection` are accepted and add nothing: nemo's emulator does not keep that state.
+
+### TERM-ED-001: Erasing the display
+Verification: unit
+ED 2 (`CSI 2 J`) erases the screen in place: its rows do not move into the scrollback. ED 3 (`CSI 3 J`) erases
+the scrollback and leaves the screen as it is. RIS (`ESC c`) erases the scrollback as well as the screen. Entering the alternate screen (modes 47, 1047, 1049)
+leaves the cursor where it was. Source: observed.
+
+### TERM-BLOB-001: block.method blob_read
+Verification: unit
+`blob_read {"id","offset","max_bytes"}` reads a stored result (a cut-short `format` reply, or a truncated `ports`
+reply) and returns `{"id","data","total","eof"}`: `data` is the part from byte `offset` whose size, counted as in
+TERM-FORMAT-002, is at most `max_bytes` (0 or absent means 49152, values above 983040 are lowered to it), never
+ending inside a character and never empty while text remains; `total` is the result's length and `eof` whether
+`data` reaches its end. An offset at or past the end gives empty `data` with `eof` true. An `id` of 0 or none reads
+the newest result. A negative `offset` or `max_bytes` fails with `bad_request` (`offset N is negative`); an unknown
+or expired id fails with `not_found` (`result N`), and reading the newest when there is none with `not_found`
+(`no result is stored`).
+
+### TERM-BLOB-002: Stored results
+Verification: unit
+Results belong to their block and are numbered from 1 in each block. A block keeps its 4 newest results (observed),
+each for 5 minutes.
+
+### TERM-PWD-001: Reported working directory
+Verification: unit
+A program reports its directory with `OSC 7;VALUE` or `OSC 1337;CurrentDir=VALUE`. VALUE is kept as written (a
+`file://` URL, a plain path or any other text) and announced as the block event `pwd_changed {"pwd","owner"}`, at
+every report, repeats and empty values included; `owner` is the foreground process `{pid, name}`, left out when
+it cannot be found. `pwd` returns `{"pwd","owner"}` for the last report: `pwd` is left out when empty, and `owner`
+when unknown. RIS and the `reset` method forget the report (`pwd` then returns `{}`) without an event.
+Source: observed; nemo coalesces `pwd_changed` like the events of TERM-RATE-001.
+
+### TERM-TITLE-002: block.method title
+Verification: unit
+`title` returns `{"title","owner"}`: the last title a program set (TERM-TITLE-001), empty if none, and the owner
+reported with it, left out when unknown. RIS and `reset` clear both.
+
+### TERM-MODES-001: block.method modes
+Verification: unit
+`modes` returns `{"screen":"primary"|"alternate","modes":[…]}`, listing every tracked mode as
+`{name,number,ansi,set,default}` (`ansi` and `default` left out when false), ANSI modes first, with the reference's
+names and numbers. A mode nemo's emulator does not track reports its default.
+
+### TERM-PORTS-001: block.method ports
+Verification: unit
+`ports` returns `{"status","ports","processes"}` for the listening TCP sockets of the block's processes: its
+program, every descendant, and every process whose controlling terminal is the block's. Each port is
+`{port,address,protocol:"tcp",first_seen_at,pid}`, one per address and port, sorted by port then address;
+`address` is an IP literal (IPv4 mapped into IPv6 written as IPv4, `0.0.0.0` or `::` for any address, a zone as
+an interface index) and `pid` the earliest started process holding the socket. `first_seen_at` is when nemo first
+saw that address and port held by that process (RFC 3339, UTC, whole seconds). `processes` describes each pid named
+in `ports` as `process` does (TERM-PROCESS-001), sorted by pid, taken when its first port was found. `status` is
+`ok`, `partial` when some processes could not be examined, or `unsupported` (with empty lists) once the program has
+exited. A reply with more than 2000 ports keeps the first 2000, the processes they name, `truncated: true`, and the
+`id` of a stored copy of the whole reply (TERM-BLOB-001). Source: observed; the 2000 bound is nemo-choice.
+
+### TERM-PORTS-002: ports_changed
+Verification: unit
+Source: nemo-choice for the timing. nemo looks at the ports when `ports` is called, at most every 2 s while the
+block has output or input, and every 5 minutes otherwise. Whenever the ports or the processes holding them differ
+from the previous look, the block event `ports_changed` carries the same object as `ports` (observed); nothing is
+sent while there have never been any ports.
+
+### TERM-INPUT-001: block.method input_mode
+Verification: unit
+`input_mode` returns `{"echo","canonical","signals"}` from the terminal's line discipline: the ECHO, ICANON and
+ISIG flags, as the program last set them (also after it exited, while the block stays open).
+
+### TERM-CLIP-001: Clipboard writes
+Verification: unit
+`OSC 52;SEL;BASE64` with SEL empty or one of `c p q s 0-7` stores the decoded text as a clipboard copy of the block
+and emits `clipboard_written {"text","id","bytes"}`: `bytes` is the text's length and `text` is left out when the
+text, as a JSON string with its quotes, would take more than 49152 bytes. A query (`?`), several selections at
+once, empty data and data that is not base64 are ignored (observed). nemo watches OSC 52 bodies up to 4 MiB
+(nemo-choice); longer ones are ignored.
+
+### TERM-CLIP-002: block.method clipboard_read
+Verification: unit
+`clipboard_read {"id","offset","max_bytes"}` reads a clipboard copy as `blob_read` reads results (TERM-BLOB-001),
+with its own numbering from 1 per block. A block keeps its 4 newest copies, each for one minute. The errors read
+`clipboard write N` and `no clipboard write is stored`.
+
+### TERM-THEME-001: block.method set_theme
+Verification: unit
+`set_theme {"background","foreground","cursor","palette","scheme"}` replaces the block's default colors and returns
+`{}`. Colors are `RRGGBB` or `#RRGGBB`; empty keeps the built-in one. `palette` entries are `INDEX=COLOR` (spaces
+around either part allowed, the first `=` splits) with INDEX 0-255. Errors are `bad_request`:
+`NAME color "V" must be #RRGGBB or RRGGBB`, `palette entry "V" must use index=color`, `palette index "V" must be
+0-255`, `palette color "V" must be #RRGGBB or RRGGBB` and `scheme "V" must be "light" or "dark"`. Without a theme,
+queries for the default foreground, background and cursor colors (OSC 10, 11, 12) go unanswered; with one they are
+answered with its colors. OSC 4 queries are answered from the colors the program set, else the theme's palette,
+else the built-in palette, and the color scheme query (`CSI ? 996 n`) with `CSI ? 997 ; 1 n` (dark) or `; 2 n`
+(light): `scheme` when set, else from the background's brightness, dark without one. Source: observed. nemo
+applies a theme at once, whoever owns the block.
+
+### TERM-CLEAR-001: block.method clear
+Verification: unit
+`clear` returns `{}`. On the main screen it drops the rows above the cursor's (they do not go to the scrollback),
+so that the cursor's row becomes the top one, new rows at the bottom taking the current background, and erases the
+scrollback; the cursor keeps its column. While the alternate screen is active it changes nothing. Source: observed.
+nemo does it by passing escape sequences through the emulator and to attached clients; with a scrolling region set,
+the region is reset for the move and set again.
+
+### TERM-RESET-001: block.method reset
+Verification: unit
+`reset` returns `{}` and resets the terminal as RIS does: screen, scrollback, modes and the alternate screen are
+cleared, as are the reported directory and the title; the program keeps running and the size and the theme stay.
+No event is emitted. Source: observed.
+
 
 ### TERM-PROCESS-001: block.method process
 Verification: diff
@@ -165,3 +328,12 @@ target error (exit 3).
 Verification: conformance
 `send-key --action ACTION` sends only ACTION (`press`, `release` or `repeat`) for each key, instead of a
 press followed by a release. Any other value is a usage error (exit 2), found before connecting.
+
+### TERM-CAPTURE-001: capture
+Verification: conformance
+`capture` (and `block capture`, CLI-IO-001) prints a block's output, adding a newline when the output is not
+empty and does not end with one; `--format` is `text`, `html` or `vt`, and `--trim` and `--unwrap` are passed
+through. The block is resolved as other block commands resolve it, `-w` included (CLI-IO-002). It sends one
+`format` request with `format` and `max_bytes: 983040`, adding `trim` and `unwrap` only when they are set; while
+the reply carries an `id`, it calls `blob_read {id, offset, max_bytes: 983040}` with the offset at the bytes
+received so far, until `eof` (observed through tools/sockproxy).

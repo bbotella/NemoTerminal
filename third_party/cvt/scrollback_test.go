@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"strings"
 	"testing"
@@ -128,26 +130,14 @@ func TestScrollback(t *testing.T) {
 		}
 	})
 
-	t.Run("ED 2 saves to scrollback", func(t *testing.T) {
+	t.Run("ED 2 leaves the scrollback alone", func(t *testing.T) {
+		// nemo patch: the screen is erased in place, as the reference does.
 		e := NewEmulator(20, 5)
-
-		// Write some content (not enough to scroll)
-		e.WriteString("line 1\r\n")
-		e.WriteString("line 2\r\n")
-		e.WriteString("line 3\r\n")
-
-		// Should have no scrollback yet (didn't scroll)
-		initialLen := e.ScrollbackLen()
-
-		// Clear screen with ED 2 (ESC[2J)
+		e.WriteString("line 1\r\nline 2\r\nline 3\r\n")
 		e.WriteString("\x1b[2J")
-
-		// Should have saved lines to scrollback
-		newLen := e.ScrollbackLen()
-		if newLen <= initialLen {
-			t.Errorf("expected scrollback to grow after ED 2, was %d now %d", initialLen, newLen)
+		if n := e.ScrollbackLen(); n != 0 {
+			t.Errorf("scrollback after ED 2: %d lines, want 0", n)
 		}
-		t.Logf("scrollback after ED 2: %d lines", newLen)
 	})
 
 	t.Run("ED 3 clears scrollback", func(t *testing.T) {

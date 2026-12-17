@@ -10,11 +10,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/bbotella/NemoTerminal/internal/keyenc"
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
-	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -35,6 +33,9 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, perr
 	}
 	t := b.term
+	if out, perr, ok := t.termMethod(req.Method, req.Args); ok {
+		return out, perr
+	}
 	switch req.Method {
 	case "write": // TERM-WRITE-001
 		var a struct {
@@ -47,22 +48,6 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
 		return o(), nil
-	case "format": // TERM-FORMAT-001
-		var a struct {
-			Format   string `json:"format"`
-			Trim     bool   `json:"trim"`
-			Unwrap   bool   `json:"unwrap"`
-			Offset   int    `json:"offset"`
-			MaxBytes int    `json:"max_bytes"`
-		}
-		if err := decode(req.Args, &a); err != nil {
-			return nil, err
-		}
-		if a.Format != "" && a.Format != "text" {
-			return nil, proto.Errorf("not_supported", "format %q is not supported yet", a.Format)
-		}
-		text := t.vt.Text(vt.TextOptions{Trim: a.Trim, Unwrap: a.Unwrap})
-		return chunk(text, a.Offset, a.MaxBytes), nil
 	case "program_resume_records": // RESUME-SRV-003
 		return o("records", t.resumeRecords(true)), nil
 	case "program_status": // STATUS-METHOD-001
@@ -96,36 +81,6 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 			"owner", nil, "desired", []any{}), nil
 	}
 	return nil, proto.Errorf("not_supported", "block method %q is not supported yet", req.Method)
-}
-
-// chunk returns part of text for paged reads, cutting on a UTF-8 boundary.
-// maxChunk bounds one reply's content so that even fully escaped JSON (6
-// bytes per byte) fits in a message; callers page with offset
-// (TERM-FORMAT-002).
-const maxChunk = proto.MaxMessageBytes / 8
-
-func chunk(text string, offset, max int) obj {
-	if max <= 0 || max > maxChunk {
-		max = maxChunk
-	}
-	total := len(text)
-	if offset < 0 || offset > total {
-		offset = total
-	}
-	end := total
-	if max > 0 && offset+max < total {
-		end = offset + max
-		for end > offset && !utf8.RuneStart(text[end]) {
-			end--
-		}
-		if end == offset {
-			// The room is smaller than the next character: send that one
-			// character anyway, so paging always moves forward.
-			_, n := utf8.DecodeRuneInString(text[offset:])
-			end = offset + n // n is at least 1 when offset < total
-		}
-	}
-	return o("content", text[offset:end], "total", total, "eof", end == total)
 }
 
 func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error) {

@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"io"
 
@@ -48,7 +50,7 @@ func (e *Emulator) setAltScreenMode(on bool) {
 		e.scrs[1].cur = e.scrs[0].cur
 		e.scr.Clear()
 		e.scr.ClearTouched()
-		e.setCursor(0, 0)
+		// The cursor keeps its place (nemo patch: it was homed).
 	} else {
 		e.scr = &e.scrs[0]
 	}

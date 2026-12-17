@@ -867,51 +867,6 @@ func newSendKeyCmd(g *globals) *cobra.Command {
 	return c
 }
 
-func newCaptureCmd(g *globals) *cobra.Command {
-	var sess, blk, format string
-	var trim, unwrap bool
-	c := &cobra.Command{Use: "capture", Short: "Print a pane's screen and scrollback", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				const page = 983040
-				var all strings.Builder
-				offset := 0
-				for {
-					var out struct {
-						Content string `json:"content"`
-						Total   int    `json:"total"`
-						EOF     bool   `json:"eof"`
-					}
-					args := map[string]any{"format": format, "trim": trim, "unwrap": unwrap, "max_bytes": page}
-					if offset > 0 {
-						args["offset"] = offset
-					}
-					if err := blockMethod(ctx, c, t, "format", args, &out); err != nil {
-						return err
-					}
-					all.WriteString(out.Content)
-					offset += len(out.Content)
-					if out.EOF || out.Content == "" {
-						break
-					}
-				}
-				s := all.String()
-				if s != "" && !strings.HasSuffix(s, "\n") {
-					s += "\n"
-				}
-				_, err := io.WriteString(cmd.OutOrStdout(), s)
-				return err
-			})
-		}}
-	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
-	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
-	c.Flags().StringP("window", "w", "", "act on window WINDOW (its focused pane unless -b names one)")
-	c.Flags().StringVar(&format, "format", "text", "output format: text")
-	c.Flags().BoolVar(&trim, "trim", false, "drop trailing blank lines")
-	c.Flags().BoolVar(&unwrap, "unwrap", false, "join lines the terminal wrapped")
-	return c
-}
-
 // ---- layout -------------------------------------------------------------------
 
 // focus and zoom live in layout_cmds.go.

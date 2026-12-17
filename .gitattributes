@@ -1,0 +1,2 @@
+# Goldens are byte-exact terminal output (CRLF included).
+conformance/testdata/golden/** -text

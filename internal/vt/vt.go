@@ -8,11 +8,13 @@ package vt
 
 import (
 	"fmt"
+	"image/color"
 	"io"
 	"strings"
 	"sync"
 
 	"charm.land/cvt"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // DefaultScrollbackLines bounds the scrollback (TERM-VT-001: at least 100,000
@@ -21,7 +23,7 @@ const DefaultScrollbackLines = 100_000
 
 // TextOptions select how Text renders the terminal (TERM-FORMAT-001).
 type TextOptions struct {
-	Trim   bool // drop trailing blank lines
+	Trim   bool // drop the spaces that end each line
 	Unwrap bool // join rows that continue onto the next row
 }
 
@@ -35,6 +37,16 @@ type Terminal interface {
 	Size() (cols, rows int)
 	// Text renders the scrollback followed by the screen as plain text.
 	Text(opts TextOptions) string
+	// Format renders the scrollback and the screen as text, HTML or
+	// escape sequences (TERM-FORMAT-001).
+	Format(opts FormatOptions) string
+	// SetTheme replaces the default colors (TERM-THEME-001).
+	SetTheme(th Theme)
+	// Modes lists the terminal modes (TERM-MODES-001).
+	Modes() []ModeInfo
+	// ClearSequence returns the bytes that clear the screen above the
+	// cursor's row and the scrollback, or nil (TERM-CLEAR-001).
+	ClearSequence() []byte
 	// AltScreen reports whether the alternate screen is active.
 	AltScreen() bool
 	// Title is the last title the program set.
@@ -64,10 +76,12 @@ type Options struct {
 }
 
 type cvtTerm struct {
-	mu    sync.Mutex
-	e     *cvt.Emulator
-	title string
-	done  chan struct{}
+	mu         sync.Mutex
+	e          *cvt.Emulator
+	title      string
+	done       chan struct{}
+	theme      Theme
+	oscPalette map[int]color.Color // set by the program with OSC 4
 }
 
 // New returns a Terminal backed by charm.land/cvt.
@@ -83,6 +97,34 @@ func New(o Options) Terminal {
 	}
 	t := &cvtTerm{e: cvt.NewEmulator(o.Cols, o.Rows), done: make(chan struct{})}
 	t.e.SetScrollbackSize(o.ScrollbackLines)
+	// Without a theme the terminal has no default colors to report, so
+	// color queries go unanswered (TERM-THEME-001, observed).
+	t.e.SetDefaultColors(nil, nil, nil)
+	t.e.RegisterOscHandler(4, func(data []byte) bool {
+		t.handlePalette(false, oscBody(data, "4;"))
+		return true
+	})
+	t.e.RegisterOscHandler(104, func(data []byte) bool {
+		t.handlePalette(true, oscBody(data, "104;"))
+		return true
+	})
+	// RIS also drops the palette the program set.
+	t.e.RegisterEscHandler('c', func() bool {
+		t.oscPalette = nil
+		return false
+	})
+	// Color scheme query: CSI ? 996 n.
+	t.e.RegisterCsiHandler(ansi.Command('?', 0, 'n'), func(params ansi.Params) bool {
+		if n, _, _ := params.Param(0, 0); n != 996 || len(params) != 1 {
+			return false
+		}
+		if t.theme.dark() {
+			t.e.Reply("\x1b[?997;1n")
+		} else {
+			t.e.Reply("\x1b[?997;2n")
+		}
+		return true
+	})
 	t.e.SetCallbacks(cvt.Callbacks{
 		Title: func(s string) {
 			t.title = s // called with t.mu held (inside Write)
@@ -163,20 +205,7 @@ func (t *cvtTerm) Snapshot() []byte {
 		b.WriteString("\x1b[?1049h")
 	}
 	b.WriteString("\x1b[H\x1b[2J")
-	lines := strings.Split(t.e.Render(), "\n")
-	for y, line := range lines {
-		if y >= t.e.Height() {
-			break
-		}
-		// Rendered rows are padded to the width; unstyled padding is dropped.
-		line = strings.TrimRight(line, "\r ")
-		if line == "" {
-			continue
-		}
-		// Each row is placed absolutely, so a full-width row cannot wrap
-		// into the next one.
-		fmt.Fprintf(&b, "\x1b[%d;1H%s\x1b[0m", y+1, line)
-	}
+	t.snapshotRows(&b)
 	pos := t.e.CursorPosition()
 	fmt.Fprintf(&b, "\x1b[%d;%dH", pos.Y+1, pos.X+1)
 	if t.e.CursorHidden() {
@@ -201,102 +230,17 @@ func (t *cvtTerm) Close() error {
 	return err
 }
 
-// Text implements TERM-FORMAT-001. With Unwrap, rows are joined where the
-// emulator recorded a soft wrap: the cursor moved on from the row's last
-// column because a character was printed past it (TERM-FORMAT-003).
+// Text renders the text format (TERM-FORMAT-001).
 func (t *cvtTerm) Text(o TextOptions) string {
-	t.mu.Lock()
-	width := t.e.Width()
-	var rows []string
-	var wraps []cvt.Wrap
-	cells := make([]cell, 0, width)
-	if !t.e.IsAltScreen() {
-		sb := t.e.Scrollback()
-		for i := 0; i < sb.Len(); i++ {
-			cells = cells[:0]
-			for _, c := range sb.Line(i) {
-				cells = append(cells, cell{c.Content, c.Width})
-			}
-			rows = append(rows, rowText(cells, width, sb.Wrap(i)))
-			wraps = append(wraps, sb.Wrap(i))
-		}
-	}
-	for y := 0; y < t.e.Height(); y++ {
-		cells = cells[:0]
-		for x := 0; x < width; x++ {
-			if c := t.e.CellAt(x, y); c == nil {
-				cells = append(cells, cell{" ", 1})
-			} else {
-				cells = append(cells, cell{c.Content, c.Width})
-			}
-		}
-		rows = append(rows, rowText(cells, width, t.e.LineWrap(y)))
-		wraps = append(wraps, t.e.LineWrap(y))
-	}
-	t.mu.Unlock()
-
-	if o.Unwrap {
-		var joined []string
-		var cur strings.Builder
-		for i, r := range rows {
-			cur.WriteString(r)
-			if wraps[i] != cvt.NoWrap && i+1 < len(rows) {
-				continue
-			}
-			joined = append(joined, strings.TrimRight(cur.String(), " "))
-			cur.Reset()
-		}
-		rows = joined
-	} else {
-		for i, r := range rows {
-			rows[i] = strings.TrimRight(r, " ")
-		}
-	}
-	if o.Trim {
-		for len(rows) > 0 && rows[len(rows)-1] == "" {
-			rows = rows[:len(rows)-1]
-		}
-	}
-	return strings.Join(rows, "\n")
+	return t.Format(FormatOptions{Format: FormatText, Trim: o.Trim, Unwrap: o.Unwrap})
 }
 
-// cell is the part of an emulator cell that text needs.
-type cell struct {
-	content string
-	width   int
-}
-
-// rowText renders one row. A soft-wrapped row keeps every column up to the
-// margin, blank ones included, since the next row continues its text; a
-// column left empty by a wide character that did not fit is not part of it.
-func rowText(cells []cell, width int, wrap cvt.Wrap) string {
-	n := len(cells)
-	switch wrap {
-	case cvt.SoftWrap:
-		n = width
-	case cvt.SoftWrapSpacer:
-		n = width - 1
+// oscBody strips the "N;" prefix from an OSC body.
+func oscBody(data []byte, prefix string) []byte {
+	if len(data) >= len(prefix) && string(data[:len(prefix)]) == prefix {
+		return data[len(prefix):]
 	}
-	var b strings.Builder
-	col := 0
-	for _, c := range cells {
-		if col >= n {
-			break
-		}
-		switch {
-		case c.width == 0 && c.content == "":
-			// The second half of a wide character.
-		case c.content == "":
-			b.WriteByte(' ')
-		default:
-			b.WriteString(c.content)
-		}
-		col++
-	}
-	for ; col < n; col++ {
-		b.WriteByte(' ')
-	}
-	return b.String()
+	return nil
 }
 
 func itoa(n int) string {

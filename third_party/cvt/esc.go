@@ -1,5 +1,7 @@
 package cvt
 
+// Modified by the nemo authors (2026): see the patch notes in wrap.go.
+
 import (
 	"github.com/charmbracelet/x/ansi"
 )
@@ -23,6 +25,10 @@ func (e *Emulator) handleEsc(cmd ansi.Cmd) {
 func (e *Emulator) fullReset() {
 	e.scrs[0].Reset()
 	e.scrs[1].Reset()
+	// A full reset also drops the scrollback (nemo patch).
+	if sb := e.scrs[0].Scrollback(); sb != nil {
+		sb.Clear()
+	}
 	e.resetTabStops()
 
 	// XXX: Do we reset all modes here? Investigate.

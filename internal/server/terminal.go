@@ -73,6 +73,9 @@ type termBlock struct {
 	resumeSt   *resumeState
 	shellKind  string // quoting style of the pane's shell, "" if not a known shell
 
+	// pwd, title, stored results, clipboard and ports (termext.go).
+	ext termExt
+
 	// The size last set, which the PTY has (the grid may be smaller).
 	reqCols, reqRows atomic.Int32
 	closeOnce        sync.Once
@@ -146,6 +149,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	go t.waitLoop()
 	go t.writeLoop()
 	go t.watchProcess()
+	go t.watchPorts()
 	return nil
 }
 
@@ -277,6 +281,7 @@ func (t *termBlock) writeLoop() {
 				continue
 			}
 			_, err := t.ptmx.Write(req.data)
+			t.noteActivity()
 			req.done <- err
 			if err != nil {
 				return
@@ -299,6 +304,7 @@ func (t *termBlock) readLoop() {
 			_, _ = t.vt.Write(buf[:n])
 			t.fanout(buf[:n])
 			t.outMu.Unlock()
+			t.noteActivity()
 			t.scanStatus(buf[:n])
 		}
 		if err != nil {

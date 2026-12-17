@@ -1,0 +1,47 @@
+# covers: TERM-FORMAT-001 TERM-FORMAT-002 TERM-FORMAT-004 TERM-FORMAT-005 TERM-FORMAT-006 TERM-BLOB-001 TERM-CAPTURE-001
+# capture and format: trailing blank rows always go, written spaces stay
+# unless --trim; max_bytes pages through blob_read; the html and vt formats.
+
+cli new work
+
+cli run -s work --label f1 --keep-open --wait -- sh -c 'printf "hi  \n\n mid\n\n\n"'
+cli capture -s work -b f1
+golden text
+cli capture -s work -b f1 --trim
+golden trim
+cli block call -s work -b f1 format '{"max_bytes":5}'
+golden cut
+cli block call -s work -b f1 format '{"max_bytes":1000}'
+golden fits
+cli block call -s work -b f1 format '{"max_bytes":0}'
+golden whole
+cli block call -s work -b f1 blob_read '{"offset":4,"max_bytes":3}'
+golden blob
+cli block call -s work -b f1 blob_read '{"id":1,"offset":99}'
+golden blob-end
+! cli block call -s work -b f1 format '{"format":"bogus"}'
+stderr 'unknown format "bogus"'
+! cli block call -s work -b f1 format '{"max_bytes":-1}'
+stderr 'max_bytes -1 is negative'
+! cli block call -s work -b f1 blob_read '{"id":9}'
+stderr 'result 9'
+
+# Spaces a program printed are text; cursor moves and erased cells are not.
+cli run -s work --label f2 --keep-open --wait -- sh -c 'printf "a\n   \n\033[41m  \033[0m\n\nx\033[5Cy  \nabc  \033[3D\033[K\n\n"'
+cli capture -s work -b f2
+golden spaces
+cli capture -s work -b f2 --trim
+golden spaces-trim
+
+# Styles in html and vt.
+cli run -s work --label f3 --keep-open --wait -- sh -c 'printf "plain <&>\"x\n\033[1;31mred\033[0m \033[4;38;5;33mul\033[0m \033[48;2;1;2;3mbg\033[0m q\047\303\251\n\033[44m\033[K\033[0m\n"'
+cli capture -s work -b f3 --format html
+golden html
+cli capture -s work -b f3 --format vt
+golden vt
+
+# Output larger than one reply is read in pages.
+cli run -s work --label big --keep-open --wait -- awk 'BEGIN { for (i = 0; i < 16000; i++) printf "%05d%075d\n", i, 0 }'
+cli capture -s work -b big
+stdout -count=16000 '^[0-9]{80}$'
+stdout '^15999'

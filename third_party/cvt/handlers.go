@@ -560,15 +560,14 @@ func (e *Emulator) registerDefaultCsiHandlers() {
 			// The cursor line keeps its wrap, as with EL 1.
 			e.scr.clearWrap(0, y)
 		case 2: // erase screen
-			// Save screen content to scrollback before clearing
-			e.scr.ClearWithScrollback()
+			// The screen is erased in place; its lines do not go to the
+			// scrollback (nemo patch).
+			e.scr.Clear()
 			if c := e.scr.blankCell(); c != nil {
 				e.scr.Fill(c)
 			}
-		case 3: // erase display (including scrollback in some terminals)
-			// For ED 3, we clear the screen but also clear scrollback
-			// This matches xterm behavior where ESC[3J clears scrollback
-			e.scr.Clear()
+		case 3: // erase the scrollback
+			// Only the scrollback is erased; the screen stays (nemo patch).
 			if sb := e.scr.Scrollback(); sb != nil {
 				sb.Clear()
 			}

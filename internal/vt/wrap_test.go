@@ -120,7 +120,7 @@ func TestSoftWrapAltScreen(t *testing.T) {
 	defer term.Close()
 	main := "main" + zeros(81)
 	alt := "alt" + zeros(82)
-	term.Write([]byte(main + "\r\n\x1b[?1049h" + alt + "\r\n"))
+	term.Write([]byte(main + "\r\n\x1b[?1049h\x1b[H" + alt + "\r\n")) // the cursor keeps its place
 	if got := text(t, term, true); got != alt {
 		t.Fatalf("alt screen unwrap = %q", got)
 	}

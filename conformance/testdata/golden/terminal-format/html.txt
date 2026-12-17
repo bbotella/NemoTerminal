@@ -1,0 +1,2 @@
+<div style="font-family: monospace; white-space: pre;">plain &lt;&amp;&gt;&quot;x
+<div style="display: inline;color: var(--vt-palette-1);font-weight: bold;">red</div> <div style="display: inline;color: var(--vt-palette-33);text-decoration-line: underline;text-decoration-style: solid;">ul</div> <div style="display: inline;background-color: rgb(1, 2, 3);">bg</div> q&#39;&#233;</div>

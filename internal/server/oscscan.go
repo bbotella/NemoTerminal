@@ -12,7 +12,8 @@ import (
 // oscScanner finds, in program output and in stream order, the sequences the
 // server acts on itself: OSC 7501 (with its terminator, for query replies),
 // OSC 133, OSC 7577, the window title (OSC 0 and 2), notifications and
-// progress (OSC 9 and 777) and RIS (ESC c). The emulator still sees every byte; this only
+// progress (OSC 9 and 777), the working directory (OSC 7 and OSC 1337
+// CurrentDir), clipboard writes (OSC 52) and RIS (ESC c). The emulator still sees every byte; this only
 // watches. It keeps state across reads, so a sequence split between two
 // reads is still found.
 //
@@ -36,8 +37,12 @@ const (
 )
 
 // maxScanBody bounds a watched OSC body. Longer OSC 7501 sequences are
-// refused by the protocol anyway (OSC7501-LIMIT-001).
-const maxScanBody = 2 * status.MaxSequence
+// refused by the protocol anyway (OSC7501-LIMIT-001). Clipboard writes may
+// be longer, up to maxClipBody (TERM-CLIP-001, nemo-choice).
+const (
+	maxScanBody = 2 * status.MaxSequence
+	maxClipBody = 4 << 20
+)
 
 type scanEvent struct {
 	kind int // evOSC or evRIS
@@ -83,7 +88,7 @@ func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
 				if c < 0x20 {
 					continue // other C0 controls never reach the body
 				}
-				if len(sc.body) < maxScanBody {
+				if len(sc.body) < maxScanBody || (len(sc.body) < maxClipBody && bytes.HasPrefix(sc.body, []byte("52;"))) {
 					sc.body = append(sc.body, c)
 				} else {
 					sc.tooLong = true
@@ -124,7 +129,9 @@ func (sc *oscScanner) finish(term status.Terminator, emit func(scanEvent)) {
 	}
 	if bytes.HasPrefix(sc.body, []byte("7501;")) || bytes.HasPrefix(sc.body, []byte("133;")) || bytes.HasPrefix(sc.body, []byte("7577;")) ||
 		bytes.HasPrefix(sc.body, []byte("0;")) || bytes.HasPrefix(sc.body, []byte("2;")) ||
-		bytes.HasPrefix(sc.body, []byte("9;")) || bytes.HasPrefix(sc.body, []byte("777;")) {
+		bytes.HasPrefix(sc.body, []byte("9;")) || bytes.HasPrefix(sc.body, []byte("777;")) ||
+		bytes.HasPrefix(sc.body, []byte("7;")) || bytes.HasPrefix(sc.body, []byte("1337;CurrentDir=")) ||
+		bytes.HasPrefix(sc.body, []byte("52;")) {
 		emit(scanEvent{kind: evOSC, body: append([]byte(nil), sc.body...), term: term})
 	}
 }

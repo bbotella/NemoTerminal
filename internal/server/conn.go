@@ -151,6 +151,12 @@ func (c *conn) readLoop(ctx context.Context) {
 			}
 		}
 		b, _ := json.Marshal(resp)
+		if len(b) > proto.MaxMessageBytes {
+			// A reply that does not fit in a message fails instead
+			// (TERM-FORMAT-002, observed).
+			resp.Payload, resp.Error = nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
+			b, _ = json.Marshal(resp)
+		}
 		c.enqueue(b)
 	}
 }

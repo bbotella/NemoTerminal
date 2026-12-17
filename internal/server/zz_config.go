@@ -159,7 +159,8 @@ func (s *Server) mConfigReload(c *conn, _ json.RawMessage) (any, *proto.Error) {
 
 // implementedBlockMethods are the terminal block methods nemo answers, which
 // are offered as block actions (CFG-KEYMAP-001).
-var implementedBlockMethods = []string{"format", "process", "program_status", "resize", "write"}
+var implementedBlockMethods = []string{"blob_read", "clear", "clipboard_read", "format", "input_mode", "modes", "ports",
+	"process", "program_status", "pwd", "reset", "resize", "set_theme", "size", "title", "write"}
 
 // blockActions lists the block actions of the terminal block type.
 func blockActions() []nlua.KeymapAction {

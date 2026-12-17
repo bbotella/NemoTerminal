@@ -11,6 +11,11 @@ package cvt
 //   - Resizing the main screen reflows it with its scrollback (reflow below).
 //   - ED 1 erases the cursor line only up to the cursor, and DL never moves
 //     the deleted lines into the scrollback.
+//   - ED 2 erases the screen without moving it into the scrollback, ED 3
+//     erases only the scrollback, and RIS erases the scrollback too.
+//   - Entering the alternate screen leaves the cursor where it was.
+//   - A printed space is told apart from an empty cell (nemo.go), which
+//     also exposes state for nemo's capture formats.
 //
 // Changed files carry a notice that points here.
 

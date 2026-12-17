@@ -20,8 +20,9 @@ func TestTextBasic(t *testing.T) {
 	if got != "hello\nworld" {
 		t.Fatalf("Text = %q", got)
 	}
-	if all := term.Text(TextOptions{}); strings.Count(all, "\n") != 3 {
-		t.Fatalf("untrimmed text should keep 4 rows, got %q", all)
+	// Rows with no text at the end are left out (TERM-FORMAT-001).
+	if all := term.Text(TextOptions{}); all != "hello\nworld" {
+		t.Fatalf("untrimmed text = %q", all)
 	}
 }
 
@@ -133,7 +134,7 @@ func TestSnapshotRepaints(t *testing.T) {
 		t.Fatalf("replayed screen\n%q\nwant\n%q", got, want)
 	}
 	snap := string(src.Snapshot())
-	if !strings.Contains(snap, "\x1b[31m") && !strings.Contains(snap, "31") {
+	if !strings.Contains(snap, "\x1b[38;5;1m") {
 		t.Errorf("snapshot lost the colour: %q", snap)
 	}
 	if !strings.HasSuffix(snap, "\x1b[3;9H\x1b[?25h") {

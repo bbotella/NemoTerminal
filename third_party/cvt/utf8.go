@@ -197,6 +197,7 @@ func (e *Emulator) printASCIICells(chars []byte) {
 		}
 
 		cell.Content = asciiStrings[c]
+		markText(&cell, scr.cursorLink())
 		if y < len(scr.buf.Lines) && x < len(scr.buf.Lines[y]) && scr.buf.Lines[y][x].Width == 1 {
 			// Overwriting a narrow cell needs none of the fixups for wide
 			// cells, and only marks the line changed when the cell changes.
@@ -270,6 +271,7 @@ func (e *Emulator) handleGrapheme(content string, width int) {
 	if cell.Width == 1 && len(content) == 1 {
 		e.lastChar, _ = utf8.DecodeRuneInString(content)
 	}
+	markText(&cell, cell.Link)
 
 	// A wide character that doesn't fit in the rest of the line wraps to
 	// the next one, or goes in the last cells when wrapping is off.

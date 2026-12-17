@@ -1,0 +1,67 @@
+# covers: TERM-ED-001 TERM-CLEAR-001 TERM-RESET-001 TERM-PWD-001 TERM-TITLE-002 TERM-MODES-001 TERM-INPUT-001 TERM-THEME-001 TERM-CAPTURE-001
+# Erasing the display, clear and reset, and the state a terminal reports:
+# directory, title, modes, input modes and the theme's validation.
+
+cli new work
+
+# ED 2 erases the screen in place; ED 3 erases only the scrollback; RIS both.
+cli run -s work --label ed2 --keep-open --wait -- sh -c 'i=1; while [ $i -le 30 ]; do echo L$i; i=$((i+1)); done; printf "\033[2J\033[H"; echo after'
+cli capture -s work -b ed2
+golden ed2
+cli run -s work --label ed3 --keep-open --wait -- sh -c 'i=1; while [ $i -le 30 ]; do echo L$i; i=$((i+1)); done; printf "\033[3J"; echo after'
+cli capture -s work -b ed3
+golden ed3
+cli run -s work --label ris --keep-open --wait -- sh -c 'i=1; while [ $i -le 30 ]; do echo L$i; i=$((i+1)); done; printf "\033c"; echo after'
+cli capture -s work -b ris
+golden ris
+cli run -s work --label alt --keep-open --wait -- sh -c 'printf "abc\033[?1049hALT"'
+cli capture -s work -b alt
+golden alt
+
+# clear drops the rows above the cursor's and the scrollback.
+cli run -s work --label clr --keep-open -- sh -c 'i=1; while [ $i -le 30 ]; do echo L$i; i=$((i+1)); done; printf "\033[?2004h\033[5;3H"; exec sleep 600'
+sleep 1s
+cli block call -s work -b clr clear '{}'
+cli block call -s work -b clr format '{"format":"vt","extra_cursor":true,"extra_modes":true}'
+golden clear
+cli block call -s work -b clr modes '{}'
+golden modes
+cli block call -s work -b clr reset '{}'
+cli block call -s work -b clr format '{"format":"vt","extra_cursor":true,"extra_modes":true}'
+golden reset
+
+# The reported directory and title, and what RIS does to them.
+cli run -s work --label pwd --keep-open -- sh -c 'printf "\033]7;file://myhost/var/tmp\a\033]0;T1\a"; read x; printf "\033]1337;CurrentDir=/x/y\a"; read x; printf "\033c"; exec sleep 600'
+sleep 1s
+cli block call -s work -b pwd pwd '{}'
+stdout '"pwd":"file://myhost/var/tmp"'
+cli block call -s work -b pwd title '{}'
+stdout '"title":"T1"'
+cli block call -s work -b pwd input_mode '{}'
+golden input-mode
+cli block call -s work -b pwd write '{"data":"\n"}'
+sleep 1s
+cli block call -s work -b pwd pwd '{}'
+stdout '"pwd":"/x/y"'
+cli block call -s work -b pwd write '{"data":"\n"}'
+sleep 1s
+cli block call -s work -b pwd pwd '{}'
+golden pwd-reset
+cli block call -s work -b pwd title '{}'
+golden title-reset
+
+# set_theme validates its colors.
+cli block call -s work -b pwd set_theme '{"background":"#011627","foreground":"d6deeb","palette":["1=#ef5350"," 2 = #00ff00"],"scheme":"light"}'
+golden theme
+! cli block call -s work -b pwd set_theme '{"background":"zzz"}'
+stderr 'background color "zzz" must be #RRGGBB or RRGGBB'
+! cli block call -s work -b pwd set_theme '{"palette":["300=#ffffff"]}'
+stderr 'palette index "300" must be 0-255'
+! cli block call -s work -b pwd set_theme '{"palette":["x"]}'
+stderr 'palette entry "x" must use index=color'
+! cli block call -s work -b pwd set_theme '{"scheme":"blue"}'
+stderr 'scheme "blue" must be "light" or "dark"'
+
+# capture -w takes the focused pane of a window (the second is ed2's).
+cli capture -s work -w 2
+golden window

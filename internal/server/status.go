@@ -36,7 +36,14 @@ func (t *termBlock) scanStatus(p []byte) {
 	t.scanner.scan(p, func(ev scanEvent) {
 		switch {
 		case ev.kind == evRIS:
+			t.forgetReported() // TERM-PWD-001, TERM-TITLE-002
 			t.statusDrop(func(s *status.Store) []string { return s.Reset() }, "reset")
+		case bytes.HasPrefix(ev.body, []byte("7;")):
+			t.onPwdReport(string(ev.body[len("7;"):])) // TERM-PWD-001
+		case bytes.HasPrefix(ev.body, []byte("1337;CurrentDir=")):
+			t.onPwdReport(string(ev.body[len("1337;CurrentDir="):]))
+		case bytes.HasPrefix(ev.body, []byte("52;")):
+			t.onClipboard(ev.body[len("52;"):]) // TERM-CLIP-001
 		case bytes.HasPrefix(ev.body, []byte("7501;")):
 			t.handleStatus(ev.body[len("7501;"):], ev.term)
 		case bytes.HasPrefix(ev.body, []byte("7577;")):
@@ -44,10 +51,13 @@ func (t *termBlock) scanStatus(p []byte) {
 		case bytes.HasPrefix(ev.body, []byte("0;")), bytes.HasPrefix(ev.body, []byte("2;")):
 			// Every title set is reported, repeats and empty titles
 			// included; OSC 1 (icon name) is not (TERM-TITLE-001).
-			p := o("title", strings.ToValidUTF8(string(ev.body[2:]), "\uFFFD"))
-			if owner := t.ownerInfo(); owner != nil {
+			title := strings.ToValidUTF8(string(ev.body[2:]), "\uFFFD")
+			p := o("title", title)
+			owner := t.ownerInfo()
+			if owner != nil {
 				p = append(p, kv{"owner", owner})
 			}
+			t.onTitle(title, owner) // TERM-TITLE-002
 			t.emitCoalesced("title_changed", p)
 		case bytes.HasPrefix(ev.body, []byte("9;")), bytes.HasPrefix(ev.body, []byte("777;")):
 			if name, p, ok := notifyEvent(strings.ToValidUTF8(string(ev.body), "\uFFFD")); ok {
