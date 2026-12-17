@@ -170,21 +170,27 @@ func (s *Store) Get(pid int) (Record, bool) {
 	return r.clone(), ok
 }
 
-// Load installs records read back from persistence, keeping their InFlight
-// marks (OSC7577-RESTORE-005). Invalid records and records beyond
-// MaxRecords are dropped.
-func (s *Store) Load(recs []Record) {
+// Load installs records read back from persistence. A record still marked
+// in flight belongs to an attempt that never completed: it is removed, not
+// resumed, so it cannot hold a slot forever (OSC7577-RESTORE-005). Invalid
+// records and records beyond MaxRecords are dropped too. Load returns the
+// number of records it dropped, so that the caller knows to persist the
+// removal (OSC7577-RESTORE-007).
+func (s *Store) Load(recs []Record) (dropped int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range recs {
-		if r.Pid <= 0 || r.Pid > MaxPID || len(r.Argv) == 0 || checkProgram(r.Argv[0]) != "" {
+		if r.InFlight || r.Pid <= 0 || r.Pid > MaxPID || len(r.Argv) == 0 || checkProgram(r.Argv[0]) != "" {
+			dropped++
 			continue
 		}
 		if _, ok := s.records[r.Pid]; !ok && len(s.records) >= MaxRecords {
+			dropped++
 			continue
 		}
 		s.records[r.Pid] = r.clone()
 	}
+	return dropped
 }
 
 // Begin marks pid's record in flight before a resume attempt and returns a

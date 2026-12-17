@@ -7,8 +7,10 @@ proven by running the **same scenarios against both programs**, not assumed from
 - **Pinned version:** `rex 1.0.1` (commit `fd6318a2`, built 2026-12-03), recorded in
   `testdata/rex/VERSION`. If the installed Rex differs, the differential suite stops and asks for a
   re-baseline instead of silently comparing against a new version.
-- **The live product outranks the docs.** Rex 1.0.1 exposes 110 API methods; the documentation snapshot
-  lists 83. Schemas are taken from `rex api list` and `rex api describe` (see §4).
+- **The live product outranks the docs.** Rex 1.0.1 exposes 82 top-level API methods plus 25 block
+  methods (over 4 block creators), 107 in all, as recorded in `spec/api/index.json`; the documentation
+  snapshot lists 83. The L5 coverage report counts top-level methods and block methods separately.
+  Schemas are taken from `rex api list` and `rex api describe` (see §4).
 - **The docs are also ahead of the product in places:** they document `rex send --submit`, but Rex 1.0.1
   rejects that flag. Every documented feature is checked against the pinned binary before it gets a
   `rex-docs` requirement; features missing from the binary are marked `rex-docs-unreleased`.
@@ -33,7 +35,7 @@ proven by running the **same scenarios against both programs**, not assumed from
 | L2 | Fuzz | Go native fuzzing, corpus seeded from spec test vectors | PR: 30 s per target; nightly: 30 min | Parsers of untrusted input (OSC 7501/7577, RPC envelope, data frames, key notation, HuJSON) never panic, stay within memory limits, and reject what the spec rejects |
 | L3 | Conformance scenarios | `testscript` `.txtar` in `spec/behavior/` | every PR | Executable behaviour against nemo: CLI output, exit codes, JSON shapes, events |
 | L4 | Differential | Same `.txtar` files, run against Rex in record mode | on record; CI compares with goldens | nemo matches Rex after normalisation (§3) |
-| L5 | API contract | JSON Schemas in `spec/api/` | every PR | Every nemo request and response in L3 is validated against its schema; the method set is compared with Rex's (coverage report) |
+| L5 | API contract | JSON Schemas in `spec/api/` | every PR | Every nemo request and response in L3 is validated against its schema; the method set is compared with Rex's (coverage report). Request payloads are checked against `input_schema` with `additionalProperties` relaxed, because unknown request fields are ignored (PROTO-REQ-004) |
 | L6 | Terminal emulation | Recorded byte streams → `capture` | every PR (nemo) and on record (Rex) | The VT state matches: the same bytes replayed into both servers give the same `capture --format text`/`vt` |
 | L7 | Persistence and resilience | Go integration tests | every PR | `kill -9` then restart restores sessions, windows, blocks, labels and cwd; old snapshot formats are accepted (fixtures); newer formats are refused, never overwritten |
 | L8 | Ghostty bridge (Option B) | Go tests driving Ghostty via `osascript` | local and nightly on macOS | The mirrored state, queried through Ghostty's dictionary (tabs, terminals, titles, working directory), matches the server tree; typing through `send key` reaches the block |

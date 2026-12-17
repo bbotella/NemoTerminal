@@ -37,12 +37,21 @@ It SHOULD serve `GET /llms.txt` and `GET /llms.html` with an API overview.
 
 ### PROTO-HELLO-001: Client hello
 Verification: diff
-The first message from the client MUST be:
+The first message from the client MUST be a `hello` object with these fields:
+- `type`: the string `"hello"` (required).
+- `client`: an object (required) describing the client:
+  - `kind`: one of the client kinds (required; `cli` is observed, the apps use their own kinds);
+  - `platform`: the client's operating system, e.g. `macos` or `linux`;
+  - `name`: the client program's name, e.g. `rex` or `nemo`;
+  - `version`: the client program's version string.
+- `api_revision`: an integer (required), the newest API revision the client speaks.
+
+`platform`, `name` and `version` are informational: the server MUST NOT reject a hello because of their
+values. Each client reports its own values; nemo's CLI reports `"name":"nemo"` and its own version and
+platform, never the reference client's. Example observed from the reference CLI (illustrative only):
 ```json
 {"type":"hello","client":{"kind":"cli","platform":"macos","name":"rex","version":"1.0.1"},"api_revision":31}
 ```
-`client.kind` is one of the client kinds (`cli` is observed; the apps use their own kinds). `api_revision`
-is the newest API revision the client speaks.
 
 ### PROTO-HELLO-002: Server welcome
 Verification: diff
@@ -72,7 +81,9 @@ be omitted when the method takes no arguments.
 
 ### PROTO-REQ-002: Success response
 Verification: diff
-`{"type":"response","id":ID,"seq":N,"payload":OBJECT}`, where `id` echoes the request's `id`.
+`{"type":"response","id":ID,"seq":N,"payload":OBJECT}`, where `id` echoes the request's `id`. `seq` is a
+watermark: the `seq` of the last event already sent on this connection when the request arrived, or 0 if
+none (SRV-HS-002; this closes Q1). Error responses (PROTO-REQ-003) carry the same watermark.
 
 ### PROTO-REQ-003: Error response
 Verification: diff
@@ -85,6 +96,10 @@ methods that produce it are implemented.
 Verification: diff
 Unknown fields in a request payload MUST be ignored, not rejected. Rex 1.0.1 accepts
 `session.create {"bogus":1}`, even though its published schemas set `additionalProperties: false`.
+Consequently, wherever nemo validates a request payload against the `input_schema` in `spec/api/` (at
+run time or in the L5 contract checks, validation.md §2), it MUST do so with `additionalProperties`
+relaxed: unknown fields are ignored, while the declared fields keep their types, enums, required lists
+and limits.
 
 ### PROTO-REQ-005: Message size
 Verification: unit
@@ -98,8 +113,12 @@ Verification: diff
 Server-level events use other outer `payload.type` values (to be pinned in 008-events-wait).
 
 ### PROTO-EVT-002: Event sequence
+Source: nemo-choice (consistent with every trace so far; to be pinned by a differential scenario in
+008-events-wait)
 Verification: unit
-Event `seq` values on one connection MUST start at 1 and increase by exactly 1, with no gaps.
+Event `seq` values on one connection MUST start at 1 and increase by exactly 1, with no gaps. The counter
+belongs to the connection, not to a session: a connection attached to several sessions numbers all its
+events in one sequence. Response `seq` values are watermarks into this sequence (PROTO-REQ-002).
 
 ### PROTO-EVT-003: Subscription by attach
 Verification: diff
@@ -115,8 +134,10 @@ The reference CLI opens one connection per command, sends `hello`, makes its req
 code 1000. nemo's CLI MUST behave the same way, so that server-side client events match.
 
 ## Open questions (settled by later scenarios)
-- **Q1:** What does `seq` in a response mean? Observed: `0` before any event, then `1` after 7 events had
-  been delivered. Hypothesis: it is a per-session counter, not the connection event counter.
+- **Q1 (closed):** What does `seq` in a response mean? Resolved by SRV-HS-002
+  (`spec/features/005-server-core/spec.md`): it is the watermark, the `seq` of the last event already sent
+  on that connection when the request arrived (0 if none). This matches every observed trace; see
+  PROTO-REQ-002 and PROTO-EVT-002.
 - **Q2:** Server-level event types and their envelopes.
 - **Q3:** Semantics of `reconnect_token`: lifetime, and what it restores.
 - **Q4:** Exact data-stream framing (`/api/data`, `rex.data.terminal.v1`). `rex block stream` is not

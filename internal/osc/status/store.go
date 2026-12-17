@@ -89,6 +89,11 @@ func (s *Store) Len() int { return len(s.records) }
 // Handle parses one payload and applies it. For a query it returns the reply
 // sequence, terminated like the query (OSC7501-QUERY-001..004); reports never
 // produce a reply. A parse error leaves the store untouched (OSC7501-PARSE-006).
+//
+// The payload is checked with [Parse], so the size cap is always the
+// conservative [MaxPayload] (the cap for an ST-terminated sequence), even
+// when t is BEL and the sequence could carry one more byte. LIMIT-001 allows
+// this (nemo-choice); t only selects the reply's terminator.
 func (s *Store) Handle(payload []byte, t Terminator) (reply []byte, ch Change, err error) {
 	r, err := Parse(payload)
 	if err != nil {

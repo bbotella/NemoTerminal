@@ -20,6 +20,7 @@ var (
 	ErrInFlight     = errors.New("resume: an earlier attempt did not complete; not retrying")
 	ErrBadRecord    = errors.New("resume: record has no valid program")
 	ErrNotFound     = errors.New("resume: executable not found")
+	ErrNoDir        = errors.New("resume: record has no cwd and no fallback directory was given")
 )
 
 // RestoreEnv describes the environment a record would be resumed in.
@@ -29,6 +30,8 @@ type RestoreEnv struct {
 	// Env is the user's shell environment after its startup files ran.
 	Env []string
 	// FallbackDir is used when the record has no cwd (OSC7577-RESTORE-003).
+	// It must be set for such records: BuildCommand refuses to leave the
+	// directory empty, which exec.Cmd would treat as nemo's own cwd.
 	FallbackDir string
 	// Stat checks a directory; nil means os.Stat.
 	Stat func(string) (fs.FileInfo, error)
@@ -51,7 +54,8 @@ type Command struct {
 // BuildCommand checks the restore rules for rec and returns the command to
 // start. It refuses as root and for another user's record
 // (OSC7577-RESTORE-004), refuses an in-flight record (OSC7577-RESTORE-005)
-// and a reported cwd that is gone (OSC7577-RESTORE-003). The program is not
+// and a reported cwd that is gone (OSC7577-RESTORE-003). A record without a
+// cwd needs env.FallbackDir; without one it returns ErrNoDir. The program is not
 // resolved here; see LookPath (OSC7577-RESTORE-002).
 func BuildCommand(rec Record, env RestoreEnv) (Command, error) {
 	if env.UID == 0 {
@@ -77,6 +81,9 @@ func BuildCommand(rec Record, env RestoreEnv) (Command, error) {
 			return Command{}, ErrCwdMissing
 		}
 		dir = rec.Cwd
+	}
+	if dir == "" {
+		return Command{}, ErrNoDir
 	}
 	tok, err := NewToken()
 	if err != nil {

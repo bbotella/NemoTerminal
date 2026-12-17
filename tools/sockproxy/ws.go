@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -110,10 +111,27 @@ func (d *wsDecoder) frame() (*wsMsg, int, bool) {
 	data := d.fragments
 	kind := map[byte]string{1: "ws-text", 2: "ws-binary"}[d.fragOp]
 	if d.fragZip {
-		r := flate.NewReader(io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte{0, 0, 0xff, 0xff})))
-		if z, err := io.ReadAll(r); err == nil || len(z) > 0 {
-			data, kind = z, kind+" deflated"
-		}
+		data, kind = inflate(data, kind)
 	}
 	return &wsMsg{kind, data}, total, true
+}
+
+// inflate decompresses one permessage-deflate message (RFC 7692 §7.2.2).
+// The appended empty block ends the data without ending the stream, so the
+// reader stops with io.ErrUnexpectedEOF: that is the normal outcome. Any
+// other error (for example a back-reference into an earlier message, if
+// context takeover were negotiated) is named in the kind, together with
+// whatever was inflated before it, so a partial message is never shown as
+// complete. If nothing could be inflated, the raw payload is kept.
+func inflate(data []byte, kind string) ([]byte, string) {
+	r := flate.NewReader(io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte{0, 0, 0xff, 0xff})))
+	z, err := io.ReadAll(r)
+	switch {
+	case err == nil || errors.Is(err, io.ErrUnexpectedEOF):
+		return z, kind + " deflated"
+	case len(z) > 0:
+		return z, fmt.Sprintf("%s deflated-truncated err=%q", kind, err.Error())
+	default:
+		return data, fmt.Sprintf("%s deflate-failed err=%q (raw payload)", kind, err.Error())
+	}
 }

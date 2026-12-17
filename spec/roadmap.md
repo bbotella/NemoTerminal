@@ -1,15 +1,16 @@
 # nemo phase 0 roadmap
 
-Each feature follows the specify → plan → tasks → implement loop in `features/NNN-name/`.
+Each feature follows the specify → plan → tasks → implement loop in `features/NNN-name/`, except
+pure-protocol features, whose spec is their `protocols/` file (see `README.md`, "Per-feature workflow").
 The validation infrastructure is built first, so every later feature starts by writing failing tests.
 
 ## M0: validation foundation
 - [ ] **000-harness**: the isolated reference-Rex runner, the testscript setup running against
   nemo and Rex, the normaliser, golden record/check, `tools/spectrace`, `tools/rexschema` and
   `tools/sockproxy`, plus `spec/deviations.md`.
-- [ ] **001-osc7501**: Program Status protocol parser, record store and limits (pure package with
+- [x] **001-osc7501**: Program Status protocol parser, record store and limits (pure package with
   test vectors and fuzzing).
-- [ ] **002-osc7577**: Program Resume protocol parser, MAC/time validation and record store (pure package
+- [x] **002-osc7577**: Program Resume protocol parser, MAC/time validation and record store (pure package
   with test vectors and fuzzing).
 - [ ] **003-wire-spikes** (S1, S2): writes `protocols/control-rpc.md` and `protocols/data-stream.md` from
   observed Rex traffic.

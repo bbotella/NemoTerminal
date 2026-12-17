@@ -9,12 +9,18 @@
 // names, types, enums, required lists and limits. Descriptions, examples and
 // validation notes are removed (constitution §4).
 //
+// Before contacting the server it refuses the user's real server sockets and
+// checks that the `rex` on PATH is the pinned reference version
+// (testdata/rex/VERSION), as validation.md §1 requires.
+//
 //	rexschema -server /tmp/t/rex.sock -spec spec/api -raw research/api-raw
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -22,6 +28,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	"github.com/bbotella/NemoTerminal/internal/difftest"
 )
 
 // proseKeys are removed wherever they appear in a schema.
@@ -34,13 +43,24 @@ func main() {
 	server := flag.String("server", "", "socket of an isolated reference Rex server (required)")
 	specDir := flag.String("spec", "spec/api", "output directory for stripped schemas")
 	rawDir := flag.String("raw", "research/api-raw", "output directory for the raw reply (git-ignored)")
+	versionFile := flag.String("version-file", "testdata/rex/VERSION", "pinned reference version")
 	flag.Parse()
 	if *server == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
+	if err := difftest.CheckIsolated(*server); err != nil {
+		log.Fatal(err)
+	}
+	pinned, err := firstLine(*versionFile)
+	if err != nil {
+		log.Fatalf("reading the pinned version: %v", err)
+	}
+	if err := checkVersion(pinned, rexVersion); err != nil {
+		log.Fatal(err)
+	}
 	cmd := exec.Command("rex", "-S", *server, "--autostart=false", "api", "list", "--json")
-	cmd.Env = cleanEnv()
+	cmd.Env = difftest.CleanEnv(os.Environ())
 	cmd.Stderr = os.Stderr
 	raw, err := cmd.Output()
 	if err != nil {
@@ -92,6 +112,54 @@ func main() {
 	index["block_types"] = blocks
 	write(filepath.Join(*specDir, "index.json"), index)
 	fmt.Printf("wrote %d methods and %d block types to %s\n", len(names), len(blocks), *specDir)
+}
+
+// rexVersion returns the output of the local rex binary's version command.
+// Only `rex --version` and `rex version` are run; neither contacts a server.
+func rexVersion() (string, error) {
+	var errs []error
+	for _, args := range [][]string{{"--version"}, {"version"}} {
+		cmd := exec.Command("rex", args...)
+		cmd.Env = difftest.CleanEnv(os.Environ())
+		out, err := cmd.Output()
+		if err == nil && len(bytes.TrimSpace(out)) > 0 {
+			return string(out), nil
+		}
+		errs = append(errs, fmt.Errorf("rex %s: %v", args[0], err))
+	}
+	return "", errors.Join(errs...)
+}
+
+// checkVersion compares the first line of the reference binary's version
+// output with the pinned one and refuses on any difference: a different Rex
+// needs a deliberate re-baseline, not a silent one (validation.md §1).
+func checkVersion(pinned string, version func() (string, error)) error {
+	out, err := version()
+	if err != nil {
+		return fmt.Errorf("cannot determine the rex version: %w", err)
+	}
+	got := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+	if got != strings.TrimSpace(pinned) {
+		return fmt.Errorf("rex on PATH is %q but testdata/rex/VERSION pins %q; re-baseline deliberately or use the pinned binary", got, pinned)
+	}
+	return nil
+}
+
+// firstLine returns the first line of a file, trimmed.
+func firstLine(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	if !sc.Scan() {
+		if err := sc.Err(); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	return strings.TrimSpace(sc.Text()), nil
 }
 
 // method keeps the interface facts of one method description.
@@ -153,19 +221,6 @@ func write(path string, v any) {
 	enc.SetEscapeHTML(false)
 	must(enc.Encode(v))
 	must(os.WriteFile(path, b.Bytes(), 0o644))
-}
-
-// cleanEnv drops REX_* and NEMO_* so the reference CLI can only reach the
-// server named on the command line (validation.md §1).
-func cleanEnv() []string {
-	var out []string
-	for _, kv := range os.Environ() {
-		if len(kv) >= 4 && (kv[:4] == "REX_" || (len(kv) >= 5 && kv[:5] == "NEMO_")) {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
 }
 
 func must(err error) {

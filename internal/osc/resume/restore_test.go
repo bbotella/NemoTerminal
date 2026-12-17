@@ -34,6 +34,8 @@ func TestBuildCommand(t *testing.T) {
 		// covers: OSC7577-RESTORE-001
 		{"argv unchanged", rec(evil, ""), base, nil, "/fallback"},
 		// covers: OSC7577-RESTORE-003
+		{"no cwd, no fallback", rec([]string{"vim"}, ""), RestoreEnv{UID: testUID}, ErrNoDir, ""},
+		// covers: OSC7577-RESTORE-003
 		{"cwd exists", rec([]string{"vim"}, dir), base, nil, dir},
 		// covers: OSC7577-RESTORE-003
 		{"cwd missing", rec([]string{"vim"}, filepath.Join(dir, "gone")), base, ErrCwdMissing, ""},
@@ -177,14 +179,42 @@ func TestNoRetry(t *testing.T) {
 	if _, ok := s.Get(2000); !ok {
 		t.Fatal("Finish without Begin moved record")
 	}
-	// A record persisted in flight (crash during the attempt) is never resumed.
+	// A record persisted in flight (crash during the attempt) is removed on
+	// load, not resumed, so it does not hold a slot forever.
 	s2 := NewStore(StoreConfig{UID: testUID})
-	s2.Load([]Record{{Pid: 5, Argv: []string{"vim"}, UID: testUID, InFlight: true}, {Pid: 6, Argv: []string{"./bad"}}, {Pid: 0, Argv: []string{"x"}}})
-	if l := s2.List(); len(l) != 1 || !l[0].InFlight {
+	dropped := s2.Load([]Record{
+		{Pid: 5, Argv: []string{"vim"}, UID: testUID, InFlight: true},
+		{Pid: 6, Argv: []string{"./bad"}},
+		{Pid: 0, Argv: []string{"x"}},
+		{Pid: 7, Argv: []string{"emacs"}, UID: testUID},
+	})
+	if dropped != 3 {
+		t.Fatalf("Load dropped %d, want 3", dropped)
+	}
+	if l := s2.List(); len(l) != 1 || l[0].Pid != 7 || l[0].InFlight {
 		t.Fatalf("Load: %+v", l)
+	}
+	if _, ok := s2.Get(5); ok {
+		t.Fatal("in-flight record kept")
 	}
 	if _, ok := s2.Begin(5); ok {
 		t.Fatal("crashed attempt retried")
+	}
+}
+
+// covers: OSC7577-RESTORE-005
+func TestLoadInFlightFreesSlot(t *testing.T) {
+	var recs []Record
+	for i := 1; i <= MaxRecords; i++ {
+		recs = append(recs, Record{Pid: i, Argv: []string{"a"}, UID: testUID, InFlight: i == 1})
+	}
+	s := NewStore(StoreConfig{UID: testUID})
+	if d := s.Load(recs); d != 1 {
+		t.Fatalf("dropped %d", d)
+	}
+	// The slot the in-flight record would have held is free for a new pid.
+	if o := s.Apply(Report{Pid: 9999, Time: 1, Argv: []string{"vim"}}, Accepted); o != Accepted {
+		t.Fatalf("new record refused: %v", o)
 	}
 }
 
@@ -195,7 +225,9 @@ func TestLoadCapacity(t *testing.T) {
 		recs = append(recs, Record{Pid: i, Argv: []string{"a"}})
 	}
 	s := NewStore(StoreConfig{UID: testUID})
-	s.Load(recs)
+	if d := s.Load(recs); d != 5 {
+		t.Fatalf("dropped %d, want 5", d)
+	}
 	if len(s.List()) != MaxRecords {
 		t.Fatal("Load exceeded capacity")
 	}

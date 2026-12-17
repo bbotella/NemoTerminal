@@ -46,3 +46,10 @@ then an ID suffix of at least 4 characters. An ambiguous match MUST fail with ex
 4. **implement**: tests first. Status changes follow `validation.md` §8 (the definition of done).
 
 Shared contracts (`protocols/`, `api/`, `cli/`) are edited by features, never duplicated inside them.
+
+**Pure-protocol features.** A feature whose whole contract lives in `protocols/` and is implemented by a
+single self-contained package (for example 001-osc7501 and 002-osc7577) MAY skip `features/NNN-name/` and
+its `plan.md`/`tasks.md`. The protocol file then serves as the spec, and its header names the implementing
+package. The constitution check and the test-first rule still apply. Requirements in such a file that need
+the server to hold (`Verification: conformance` or `diff`) are owned by, and planned in, the server feature
+that integrates the package.
