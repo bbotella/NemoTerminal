@@ -44,6 +44,9 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 | DEV-032 | accepted | TERM | The reference starts programs through macOS `login(1)`; nemo starts the login shell itself | The shell reads the same startup files either way | shell-flags |
 | DEV-033 | accepted | CLI | Root help groups list `attach` and `ghostty` and leave out commands only the reference has; the message for `--interactive` on a direct start is nemo's own | Different command set | help-layout |
 | DEV-034 | closed | CLI | (closed: block order, `block inspect` text, `-A`/`-q`/`--short`, and listing every session now match) | — | list-output |
-| DEV-035 | open | CLI | Commands other than the listings read `REX_BLOCK`/`REX_SESSION` as plain target queries (labels accepted, `REX_SERVER` not checked); the reference sends them as `target.resolve` context, only when `REX_SERVER` names the server in use | Found in DEV-034 work | — |
-| DEV-036 | open | SRV | Disconnected clients leave `client.list` at once; the reference keeps them about a minute with `connection_state: "lost"` and `connection_lost_at` | Found in DEV-034 work | — |
-| DEV-037 | open | TREE | `describe_block` methods carry no `input_schema` or `actions` (the reference offers `clear` and `reset` as actions), so `block inspect` prints no action rows | Found in DEV-034 work | — |
+| DEV-035 | closed | CLI | (closed: pane context is sent on every target.resolve, only when REX_SERVER names the server in use) | — | pane-context |
+| DEV-036 | closed | SRV | (closed: lost clients stay listed 60 s with `connection_state: "lost"`) | — | lost-client |
+| DEV-037 | closed | TREE | (closed: `describe_block` methods carry `input_schema` and the `clear`/`reset` actions) | — | block-actions |
+| DEV-038 | open | SRV | A lost client cannot be taken back with its `reconnect_token`: a reconnecting client is a new client | The hello field is undocumented and not yet observed | — |
+| DEV-039 | open | LUA | `client.keymap` block actions lack titles, categories and keywords, and every action's `args` is `{"type":"object"}`; `actions` differs in its TITLE and ARGS columns | Found in DEV-037 work | — |
+| DEV-040 | open | CLI | `wait` resolves targets without the `session` kind; `split --focus=false` and `window new` send `focus` where the reference leaves it out | Found in DEV-035 work | — |
