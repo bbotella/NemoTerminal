@@ -215,7 +215,7 @@ func TestSessionTreeLifecycle(t *testing.T) {
 	}
 	evs = watcher.until(3*time.Second, func(e event) bool { return e.Type == "block_closed" && e.field("block_id") == b3 })
 	got := types(evs)
-	if !subsequence(got, []string{"active_window_changed", "window_closed", "session_view_changed", "block_closed", "block_closed"}) {
+	if !subsequence(got, []string{"window_closed", "active_window_changed", "session_view_changed", "block_closed", "block_closed"}) {
 		t.Errorf("close_window events = %v", got)
 	}
 	c.call("session.view", map[string]any{"session_id": sid}, &v)

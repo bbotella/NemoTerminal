@@ -20,9 +20,12 @@ const (
 // Session is one session (spec 006 model). All fields are guarded by
 // Server.mu.
 type Session struct {
-	ID       string
-	Label    string
-	Windows  []*Window
+	ID      string
+	Label   string
+	Windows []*Window
+	// Detached holds blocks that belong to the session but to no window,
+	// in creation order (TREE-DETACHED-001).
+	Detached []*Block
 	Active   string // active window ID
 	Revision int64
 	clients  map[*conn]bool
@@ -190,9 +193,23 @@ func (s *Server) blockJSON(b *Block) BlockInfo {
 
 func (s *Server) placedBlockJSON(b *Block) BlockInfo {
 	i := s.blockJSON(b)
+	if b.win == nil {
+		i.Placement = "detached" // TREE-DETACHED-001
+		return i
+	}
 	i.Placement = "placed"
 	i.WindowID = b.win.ID
 	return i
+}
+
+// allBlocks lists the session's blocks: window by window, then the detached
+// ones.
+func (sess *Session) allBlocks() []*Block {
+	var out []*Block
+	for _, w := range sess.Windows {
+		out = append(out, w.blocks()...)
+	}
+	return append(out, sess.Detached...)
 }
 
 // View is the wire form of a session view.
@@ -200,8 +217,8 @@ type View struct {
 	Revision       int64        `json:"revision"`
 	SessionID      string       `json:"session_id"`
 	Label          string       `json:"label"`
-	ActiveWindowID string       `json:"active_window_id"`
-	Windows        []WindowView `json:"windows"`
+	ActiveWindowID string       `json:"active_window_id,omitempty"` // left out when the session has no window (TREE-EMPTY-001)
+	Windows        []WindowView `json:"windows,omitempty"`
 }
 
 // WindowView is one window of a View.

@@ -137,8 +137,19 @@ their full name. Text output is the description (when there is one) and a blank 
 each of `Input schema:` (a block method's `args_schema` goes here too), `Output schema:`, `Request example:`,
 `Response example:` and `Validation notes:` that the entry has, each after a blank line; schemas are
 indented JSON and notes are `- ` lines. `--json` prints the entry itself. An unknown method exits 3 with
-an error that points to `api list`. `api list -q` prints only method names, as nemo's text output already
-does.
+an error that points to `api list`.
+
+### CLI-API-003: api list
+Verification: conformance
+`api list` reads `help.all` and prints a `METHOD DESCRIPTION` table of the methods, sorted by name, then a
+blank line, `Block methods:` and a `CREATOR METHOD DESCRIPTION` table of the block methods by their full
+name, sorted by creator and then name. Descriptions are printed whole. `-q` prints only the names, methods
+first and then block methods by full name; `--json` prints the `help.all` reply.
+
+### SRV-API-003: Method descriptions
+Verification: unit
+Every method and terminal block method in `help.all` carries a one-line `description` (after `name`), in
+nemo's own words; the reference's descriptions are not copied, so only their presence is compared.
 
 ### CLI-API-002: api call arguments
 Verification: conformance
@@ -172,12 +183,14 @@ When no server answers at a Unix socket, the error names the socket and exits 4.
 the default one, it explains that nemo starts a server by itself only for the default socket, names the
 directory that socket lives in, and gives the `nemo server run --listen PATH` command that would serve
 the named one. For the default socket with `--autostart=false`, it says that starting a server was turned
-off. `ls` behaves like every other command: it starts the default server when allowed, and fails with
-exit 4 otherwise.
+off. Every command that talks to a server starts the default one when it is missing and `--autostart` allows
+(as observed: `kill`, `block close`, `send`, `wait`, `events`, `api list`, `whoami` and the rest alike), and
+fails with exit 4 otherwise. Only `server status` and `server stop` never start one: `server stop` with no
+server running fails with exit 1.
 
 ### CLI-STUB-001: Commands the reference has not implemented
 Verification: conformance
 `block new FLAVOR` and `block stream BLOCK [DATA_REF]` are listed but not implemented in the reference:
 whatever their arguments, they fail with `command "nemo block new" is not implemented` (or `stream`) and
-exit 1. nemo does the same. `session.new_block`, which a working `block new` would call, needs blocks that
-live outside any window, which nemo's tree does not have yet; it answers `not_supported`.
+exit 1. nemo does the same. `session.new_block`, which a working `block new` would call, makes blocks that
+live outside any window; nemo has it (TREE-DETACHED-001).

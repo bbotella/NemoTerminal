@@ -34,6 +34,7 @@ func init() {
 		"session.list_clients":     (*Server).mSessionListClients,
 		"session.new_window":       (*Server).mNewWindow,
 		"session.new_split":        (*Server).mNewSplit,
+		"session.new_block":        (*Server).mNewBlock, // detached.go
 		"session.list_blocks":      (*Server).mListBlocks,
 		"session.describe_block":   (*Server).mDescribeBlock,
 		"session.focus_window":     (*Server).mFocusWindow,
@@ -115,14 +116,13 @@ func (s *Server) detach(c *conn) {
 		if sess.clients[c] {
 			delete(sess.clients, c)
 			// Blocks the client owned are released (TREE-OWNER-002).
+			// Releasing a detached block changes no view (TREE-DETACHED-002).
 			released := false
-			for _, w := range sess.Windows {
-				for _, b := range w.blocks() {
-					if b.owner == c {
-						b.owner = nil
-						released = true
-						s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", "disconnect"))
-					}
+			for _, b := range sess.allBlocks() {
+				if b.owner == c {
+					b.owner = nil
+					released = released || b.win != nil
+					s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", "disconnect"))
 				}
 			}
 			if released {
@@ -203,7 +203,7 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 			}
 			b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: flavor, created: time.Now()}
 			if err := s.startTerminal(b, sess, r.Block.Options); err != nil {
-				return nil, proto.Errorf("bad_request", "%v", err)
+				return nil, creationError(flavor, err)
 			}
 			blocks = append(blocks, b)
 			return &Node{Block: b}, nil
@@ -311,6 +311,11 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	}
 	s.sessions = append(s.sessions, sess)
 	s.watchers(o("type", "session_created", "payload", o("session", o("session_id", sess.ID, "label", sess.Label))), false, nil)
+	if len(outs) == 0 {
+		// A session without windows is allowed; the reply then has no
+		// initial_windows (TREE-EMPTY-001).
+		return o("session_id", sess.ID), nil
+	}
 	return o("session_id", sess.ID, "initial_windows", outs), nil
 }
 

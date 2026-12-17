@@ -38,6 +38,9 @@ type Session struct {
 	Active  string    `json:"active_window_id,omitempty"`
 	Created time.Time `json:"created"`
 	Windows []Window  `json:"windows"`
+	// Detached are the session's blocks outside any window; absent in
+	// files written before nemo had them.
+	Detached []*Block `json:"detached,omitempty"`
 }
 
 type Window struct {

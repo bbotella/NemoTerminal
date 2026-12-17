@@ -213,6 +213,9 @@ func (s *Server) resolveClient(q string) resolveResult {
 			res.Reason = "no client of kind app is connected"
 		default:
 			res.Status = "ambiguous"
+			for _, cl := range apps {
+				res.Candidates = append(res.Candidates, target(cl))
+			}
 		}
 		return res
 	}
@@ -238,6 +241,9 @@ func (s *Server) resolveClient(q string) resolveResult {
 		}
 		if len(m) > 1 {
 			res.Status = "ambiguous"
+			for _, cl := range m {
+				res.Candidates = append(res.Candidates, target(cl))
+			}
 			return res
 		}
 	}
@@ -252,7 +258,7 @@ func onlyClientKind(kinds []string) bool {
 // scopeWindow narrows a resolution to the window that scope.window names
 // (TREE-M-RESOLVE-003). It returns the window, or a failed status. Called
 // with s.mu held.
-func scopeWindow(sessions []*Session, q string) (*Window, string) {
+func scopeWindow(sessions []*Session, q string) (*Window, string, []*Window) {
 	for stage := 0; stage < 4; stage++ {
 		var m []*Window
 		for _, sess := range sessions {
@@ -263,13 +269,13 @@ func scopeWindow(sessions []*Session, q string) (*Window, string) {
 			}
 		}
 		if len(m) == 1 {
-			return m[0], "resolved"
+			return m[0], "resolved", nil
 		}
 		if len(m) > 1 {
-			return nil, "ambiguous"
+			return nil, "ambiguous", m
 		}
 	}
-	return nil, "not_found"
+	return nil, "not_found", nil
 }
 
 // checkWindowScope refuses a window scope on requests for windows or
@@ -343,7 +349,7 @@ func blockTypesHelp() []any {
 		if json.Unmarshal(b, &m) != nil {
 			continue
 		}
-		entry := o("name", m.Name, "invoke", m.Invoke)
+		entry := o("name", m.Name, "description", blockMethodDescriptions[m.Name], "invoke", m.Invoke)
 		if m.Args != nil {
 			entry = append(entry, kv{"args_schema", m.Args})
 		}

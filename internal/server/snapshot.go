@@ -102,13 +102,50 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		}
 		sess.Windows = append(sess.Windows, w)
 	}
-	if len(sess.Windows) == 0 {
-		return nil
+	for _, pb := range ps.Detached {
+		if pb == nil {
+			continue
+		}
+		if b := s.restoreBlock(pb, nil, sess); b != nil {
+			sess.Detached = append(sess.Detached, b)
+		}
 	}
+	// A session without windows is restored too, as the reference does
+	// (TREE-EMPTY-002).
 	if findWindow(sess, sess.Active) == nil {
-		sess.Active = sess.Windows[0].ID
+		sess.Active = ""
+		if len(sess.Windows) > 0 {
+			sess.Active = sess.Windows[0].ID
+		}
 	}
 	return sess
+}
+
+// restoreBlock starts a saved block again in w (nil for a detached block).
+// Called with s.mu held.
+func (s *Server) restoreBlock(pb *persist.Block, w *Window, sess *Session) *Block {
+	if s.restoreDup("block", pb.ID) {
+		return nil
+	}
+	b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: pb.Created}
+	if b.created.IsZero() {
+		b.created = time.Now()
+	}
+	opts := TerminalOptions{}
+	if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
+		opts.Cwd = pb.Cwd
+	}
+	if err := s.startTerminal(b, sess, opts); err != nil {
+		s.log.Error("restoring a block", "block", b.ID, "err", err)
+		return nil
+	}
+	if pb.Cols > 0 && pb.Rows > 0 {
+		b.term.resize(pb.Cols, pb.Rows)
+	}
+	if p := s.chooseResume(b.term, pb.Resume, b.term.cmd.Path); p != nil {
+		s.pendingResumes = append(s.pendingResumes, p)
+	}
+	return b
 }
 
 func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Session) *Node {
@@ -117,28 +154,9 @@ func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Se
 	}
 	n := &Node{parent: parent}
 	if pb := pn.Block; pb != nil {
-		if s.restoreDup("block", pb.ID) {
+		if n.Block = s.restoreBlock(pb, w, sess); n.Block == nil {
 			return nil
 		}
-		b := &Block{ID: pb.ID, Label: pb.Label, Creator: pb.Creator, Flavor: pb.Flavor, win: w, created: pb.Created}
-		if b.created.IsZero() {
-			b.created = time.Now()
-		}
-		opts := TerminalOptions{}
-		if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
-			opts.Cwd = pb.Cwd
-		}
-		if err := s.startTerminal(b, sess, opts); err != nil {
-			s.log.Error("restoring a block", "block", b.ID, "err", err)
-			return nil
-		}
-		if pb.Cols > 0 && pb.Rows > 0 {
-			b.term.resize(pb.Cols, pb.Rows)
-		}
-		if p := s.chooseResume(b.term, pb.Resume, b.term.cmd.Path); p != nil {
-			s.pendingResumes = append(s.pendingResumes, p)
-		}
-		n.Block = b
 		return n
 	}
 	n.SplitID, n.Direction, n.Ratio = pn.SplitID, pn.Direction, pn.Ratio
@@ -201,18 +219,21 @@ func (s *Server) saveSnapshot() {
 		t  *termBlock
 	}
 	var cwds []pending
+	block := func(b *Block) *persist.Block {
+		pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
+		if b.term != nil {
+			pb.Cols, pb.Rows = b.term.vt.Size()
+			cwds = append(cwds, pending{pb, b.term})
+		}
+		return pb
+	}
 	var node func(n *Node) *persist.Node
 	node = func(n *Node) *persist.Node {
 		if n == nil {
 			return nil
 		}
 		if b := n.Block; b != nil {
-			pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
-			if b.term != nil {
-				pb.Cols, pb.Rows = b.term.vt.Size()
-				cwds = append(cwds, pending{pb, b.term})
-			}
-			return &persist.Node{Block: pb}
+			return &persist.Node{Block: block(b)}
 		}
 		return &persist.Node{SplitID: n.SplitID, Direction: n.Direction, Ratio: n.Ratio, Before: node(n.Before), After: node(n.After)}
 	}
@@ -221,6 +242,9 @@ func (s *Server) saveSnapshot() {
 		for _, w := range sess.Windows {
 			ps.Windows = append(ps.Windows, persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
 				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)})
+		}
+		for _, b := range sess.Detached {
+			ps.Detached = append(ps.Detached, block(b))
 		}
 		snap.Sessions = append(snap.Sessions, ps)
 	}

@@ -244,9 +244,7 @@ func (s *Server) Stop() {
 		s.stopping = true
 		var blocks []*Block
 		for _, sess := range s.sessions {
-			for _, w := range sess.Windows {
-				blocks = append(blocks, w.blocks()...)
-			}
+			blocks = append(blocks, sess.allBlocks()...)
 		}
 		conns := make([]*conn, 0, len(s.conns))
 		for c := range s.conns {

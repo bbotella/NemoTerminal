@@ -17,16 +17,25 @@ import (
 
 	"github.com/bbotella/NemoTerminal/internal/osc/resume"
 	"github.com/bbotella/NemoTerminal/internal/vt"
+	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/creack/pty"
 )
 
 // TerminalOptions are the options of a terminal block (spec/api block
 // creator flavors).
 type TerminalOptions struct {
-	Command []string          `json:"command,omitempty"`
-	Cwd     string            `json:"cwd,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	Exit    *struct {
+	Command []string `json:"command,omitempty"`
+	// Shell runs Command through that shell; "none" starts it directly
+	// (TERM-SHELL-001). Empty means $SHELL.
+	Shell string `json:"shell,omitempty"`
+	// Login (default true) starts the shell as a login shell.
+	Login *bool `json:"login,omitempty"`
+	// Interactive also reads the shell's interactive startup files; it needs
+	// a Command run through a shell.
+	Interactive bool              `json:"interactive,omitempty"`
+	Cwd         string            `json:"cwd,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Exit        *struct {
 		OnCompletion *bool `json:"on_completion,omitempty"`
 	} `json:"exit,omitempty"`
 }
@@ -100,28 +109,14 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	if opts.Exit != nil && opts.Exit.OnCompletion != nil {
 		t.closeOnExit = *opts.Exit.OnCompletion
 	}
-	argv := opts.Command
-	login := false
-	if len(argv) == 0 {
-		sh := os.Getenv("SHELL")
-		if sh == "" {
-			sh = "/bin/sh"
-		}
-		argv = []string{sh}
-		login = true
-		t.shellKind = shellKinds[baseName(sh)]
-	}
-	path, err := exec.LookPath(argv[0])
+	path, args, shellKind, err := spawnArgs(opts)
 	if err != nil {
-		return fmt.Errorf("starting %q: %w", argv[0], err)
+		return err
 	}
-	cmd := exec.Command(path, argv[1:]...)
-	if login {
-		// A login shell, as a terminal starts it: argv[0] begins with "-".
-		cmd.Args[0] = "-" + baseName(argv[0])
-	} else {
-		cmd.Args[0] = argv[0]
-	}
+	t.shellKind = shellKind
+	argv := args
+	cmd := exec.Command(path, args[1:]...)
+	cmd.Args[0] = args[0]
 	cmd.Dir = opts.Cwd
 	if cmd.Dir == "" {
 		cmd.Dir, _ = os.UserHomeDir()
@@ -151,6 +146,88 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	go t.watchProcess()
 	go t.watchPorts()
 	return nil
+}
+
+// runScript is the script a shell runs to start a command: it replaces
+// itself with the command, so the command keeps the shell's process.
+const runScript = `exec "$@"`
+
+// spawnArgs works out what a terminal block starts (TERM-SPAWN-001,
+// TERM-SHELL-001): the executable's path, its argv (argv[0] included) and,
+// for an interactive shell, the shell's kind for resume.
+func spawnArgs(opts TerminalOptions) (path string, argv []string, kind string, err error) {
+	login := opts.Login == nil || *opts.Login
+	command := opts.Command
+	if opts.Interactive && (len(command) == 0 || opts.Shell == "none") {
+		return "", nil, "", errors.New("shell options: interactive is only for a command started through a shell")
+	}
+	shell := opts.Shell
+	if shell == "" {
+		if shell = os.Getenv("SHELL"); shell == "" {
+			shell = "/bin/sh"
+		}
+	}
+	if len(command) == 0 {
+		// The interactive shell itself.
+		if path, err = lookPath(shell); err != nil {
+			return "", nil, "", err
+		}
+		argv0 := baseName(shell)
+		if login {
+			argv0 = "-" + argv0 // a login shell, as a terminal starts it
+		}
+		return path, []string{argv0}, shellKinds[baseName(shell)], nil
+	}
+	direct := func() (string, []string, string, error) {
+		p, err := lookPath(command[0])
+		if err != nil {
+			return "", nil, "", err
+		}
+		argv0 := p
+		if opts.Login != nil && *opts.Login {
+			argv0 = "-" + baseName(command[0])
+		}
+		return p, append([]string{argv0}, command[1:]...), "", nil
+	}
+	if shell == "none" {
+		return direct()
+	}
+	if strings.Contains(shell, "/") {
+		if _, serr := os.Stat(shell); serr != nil {
+			// A shell path that does not exist: the command starts
+			// directly, as observed.
+			return direct()
+		}
+	}
+	if path, err = lookPath(shell); err != nil {
+		return "", nil, "", err
+	}
+	argv = []string{baseName(shell)}
+	if login {
+		argv = append(argv, "-l")
+	}
+	if opts.Interactive {
+		argv = append(argv, "-i")
+	}
+	argv = append(argv, "-c", runScript, "nemo-run")
+	return path, append(argv, command...), "", nil
+}
+
+// lookPath finds an executable, with an error that names the search path.
+func lookPath(name string) (string, error) {
+	p, err := exec.LookPath(name)
+	if err != nil {
+		if strings.Contains(name, "/") {
+			return "", fmt.Errorf("executable %q cannot be run: %v", name, errors.Unwrap(err))
+		}
+		return "", fmt.Errorf("executable %q not found in PATH %q", name, os.Getenv("PATH"))
+	}
+	return p, nil
+}
+
+// creationError is the error of a block that could not be created.
+func creationError(flavor string, err error) *proto.Error {
+	return proto.Errorf("bad_request", "creating %q: %v", flavor, err)
 }
 
 func baseName(p string) string {

@@ -65,7 +65,7 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if !sess.clients[c] {
 		return nil, proto.Errorf("conflict", "attach to session %s first", sess.ID)
 	}
-	if b, _ := findBlock(sess, req.BlockID); b == nil || b.term == nil {
+	if b, _ := findAnyBlock(sess, req.BlockID); b == nil || b.term == nil {
 		return nil, proto.Errorf("not_found", "block %s not found in session %s", req.BlockID, sess.ID)
 	}
 	raw := make([]byte, proto.TicketBytes)
@@ -125,7 +125,7 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	var b *Block
 	if tk != nil {
 		if sess, perr := s.session(tk.sessionID); perr == nil {
-			b, _ = findBlock(sess, tk.blockID)
+			b, _ = findAnyBlock(sess, tk.blockID)
 		}
 	}
 	s.mu.Unlock()

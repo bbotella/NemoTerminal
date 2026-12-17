@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"math"
+	"slices"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -168,7 +169,7 @@ func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.
 	}
 	w := sess.activeWindow()
 	if w == nil {
-		return o("revision", sess.Revision), nil
+		return nil, errNoWindows()
 	}
 	panes := paneRects(w)
 	var f rect
@@ -200,7 +201,7 @@ func (s *Server) stepPane(c *conn, payload json.RawMessage, step int) (any, *pro
 	}
 	w := sess.activeWindow()
 	if w == nil {
-		return o("revision", sess.Revision), nil
+		return nil, errNoWindows()
 	}
 	bs := w.blocks()
 	i := 0
@@ -251,7 +252,7 @@ func (s *Server) stepWindow(c *conn, payload json.RawMessage, step int) (any, *p
 	}
 	cur := sess.activeWindow()
 	if cur == nil {
-		return o("revision", sess.Revision), nil
+		return nil, errNoWindows()
 	}
 	n, ok := stepIndex(windowOrdinal(sess, cur)-1, step, len(sess.Windows), req.Wrap)
 	if !ok {
@@ -386,13 +387,20 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if perr != nil {
 		return nil, perr
 	}
-	b, src := findBlock(sess, *req.BlockID)
+	// A detached block may be moved into a window (TREE-DETACHED-002).
+	b, src := findAnyBlock(sess, *req.BlockID)
 	if b == nil {
 		return nil, blockNotFound(*req.BlockID)
 	}
 	anchorBlock, dst := findBlock(sess, *req.AnchorBlockID)
 	if anchorBlock == nil {
 		return nil, blockNotFound(*req.AnchorBlockID)
+	}
+	if src == nil {
+		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
+		created := insertBeside(dst.Root.find(anchorBlock.ID), b, direction, side, ratio)
+		b.win = dst
+		return o("created_split_id", created, "revision", s.bump(sess)), nil
 	}
 	wasFocused := src.Focused == b.ID
 	removed, repl := detachLeaf(src, b.ID)

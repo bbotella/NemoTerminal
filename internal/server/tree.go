@@ -20,6 +20,26 @@ func findBlock(sess *Session, id string) (*Block, *Window) {
 	return nil, nil
 }
 
+// errNoWindows is the error of a request that needs a window in a session
+// that has none (TREE-EMPTY-001).
+func errNoWindows() *proto.Error {
+	return proto.Errorf("conflict", "session has no windows")
+}
+
+// findAnyBlock finds a block in a window or among the session's detached
+// blocks; the window is nil for a detached block (TREE-DETACHED-001).
+func findAnyBlock(sess *Session, id string) (*Block, *Window) {
+	if b, w := findBlock(sess, id); b != nil {
+		return b, w
+	}
+	for _, b := range sess.Detached {
+		if b.ID == id {
+			return b, nil
+		}
+	}
+	return nil, nil
+}
+
 func findWindow(sess *Session, id string) *Window {
 	for _, w := range sess.Windows {
 		if w.ID == id {
@@ -137,6 +157,9 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 		}
 	}
 	if anchor == nil {
+		if b, _ := findAnyBlock(sess, anchorID); b != nil {
+			return nil, errNotInWindow(anchorID) // a detached block (TREE-DETACHED-002)
+		}
 		return nil, proto.Errorf("not_found", "anchor %q not found", anchorID)
 	}
 	sub, blocks, splits, perr := s.buildLayout(sess, req.Layout)
@@ -195,11 +218,27 @@ func (s *Server) lookupBlock(req blockReq) (*Session, *Block, *Window, *proto.Er
 			id = w.Focused
 		}
 	}
-	b, w := findBlock(sess, id)
+	b, w := findAnyBlock(sess, id)
 	if b == nil {
 		return nil, nil, nil, proto.Errorf("not_found", "block %s not found", id)
 	}
 	return sess, b, w, nil
+}
+
+// lookupPlacedBlock is lookupBlock for requests that need the block's
+// window: a detached block is not found (TREE-DETACHED-002).
+func (s *Server) lookupPlacedBlock(req blockReq) (*Session, *Block, *Window, *proto.Error) {
+	sess, b, w, perr := s.lookupBlock(req)
+	if perr == nil && w == nil {
+		return nil, nil, nil, errNotInWindow(b.ID)
+	}
+	return sess, b, w, perr
+}
+
+// errNotInWindow is the error for a detached block given where a block in a
+// window is needed.
+func errNotInWindow(id string) *proto.Error {
+	return blockNotFound(id)
 }
 
 func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -222,6 +261,9 @@ func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 		for _, b := range bs {
 			out = append(out, s.placedBlockJSON(b))
 		}
+	}
+	for _, b := range sess.Detached {
+		out = append(out, s.placedBlockJSON(b))
 	}
 	return o("blocks", out), nil
 }
@@ -273,7 +315,7 @@ func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, b, w, perr := s.lookupBlock(req)
+	sess, b, w, perr := s.lookupPlacedBlock(req)
 	if perr != nil {
 		return nil, perr
 	}
@@ -291,7 +333,10 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, b, w, perr := s.lookupBlock(req.blockReq)
+	if sess, _ := s.session(req.SessionID); sess != nil && len(sess.Windows) == 0 {
+		return nil, errNoWindows()
+	}
+	sess, b, w, perr := s.lookupPlacedBlock(req.blockReq)
 	if perr != nil {
 		return nil, perr
 	}
@@ -393,6 +438,12 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 	if b.Label == "" {
 		b.Label = "shell"
 	}
+	if b.win == nil {
+		// A detached block is in no view: the revision stays
+		// (TREE-DETACHED-002).
+		s.requestSave()
+		return o("revision", sess.Revision), nil
+	}
 	return o("revision", s.bump(sess)), nil
 }
 
@@ -431,6 +482,13 @@ func removeBlock(w *Window, b *Block) bool {
 // closeBlock removes a block, ends its program and emits the events of
 // TREE-M-CLOSE-001. Called with s.mu held.
 func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
+	if w == nil {
+		// A detached block leaves no view to change (TREE-DETACHED-002).
+		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
+		s.emit(sess, "block_closed", o("block_id", b.ID))
+		b.term.kill()
+		return sess.Revision
+	}
 	empty := removeBlock(w, b)
 	if empty {
 		s.removeWindow(sess, w)
@@ -441,31 +499,11 @@ func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
 	return rev
 }
 
-// removeWindow drops a window and picks a new active one. Called with s.mu
-// held.
+// removeWindow drops a window and picks a new active one: window_closed,
+// then active_window_changed (empty when no window is left), as observed.
+// Called with s.mu held.
 func (s *Server) removeWindow(sess *Session, w *Window) {
-	idx := -1
-	for i, x := range sess.Windows {
-		if x == w {
-			idx = i
-		}
-	}
-	if idx < 0 {
-		return
-	}
-	sess.Windows = append(sess.Windows[:idx], sess.Windows[idx+1:]...)
-	if sess.Active == w.ID {
-		sess.Active = ""
-		if len(sess.Windows) > 0 {
-			ni := idx
-			if ni >= len(sess.Windows) {
-				ni = len(sess.Windows) - 1
-			}
-			sess.Active = sess.Windows[ni].ID
-			s.emit(sess, "active_window_changed", o("window_id", sess.Active))
-		}
-	}
-	s.emit(sess, "window_closed", o("window_id", w.ID))
+	s.dropEmptyWindow(sess, w, "")
 }
 
 func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -480,12 +518,8 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, perr
 	}
 	rev := s.closeBlock(sess, w, b)
-	destroyed := s.destroyIfEmpty(sess)
 	s.mu.Unlock()
 	waitReaped(termsOf([]*Block{b}))
-	if destroyed {
-		s.maybeExitEmpty()
-	}
 	return o("block_id", b.ID, "revision", rev), nil
 }
 
@@ -503,6 +537,10 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, perr
 	}
+	if len(sess.Windows) == 0 {
+		s.mu.Unlock()
+		return nil, errNoWindows()
+	}
 	w := findWindow(sess, req.WindowID)
 	if w == nil {
 		s.mu.Unlock()
@@ -515,23 +553,9 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.emit(sess, "block_closed", o("block_id", b.ID))
 		b.term.kill()
 	}
-	destroyed := s.destroyIfEmpty(sess)
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
-	if destroyed {
-		s.maybeExitEmpty()
-	}
 	return o("window_id", w.ID, "revision", rev), nil
-}
-
-// destroyIfEmpty destroys a session with no windows left. Called with s.mu
-// held; returns true if it did.
-func (s *Server) destroyIfEmpty(sess *Session) bool {
-	if len(sess.Windows) > 0 {
-		return false
-	}
-	s.destroy(sess, nil)
-	return true
 }
 
 // destroy removes a session (TREE-M-CLOSE-001). Called with s.mu held.
@@ -542,15 +566,13 @@ func (s *Server) destroy(sess *Session, by *conn) {
 	if by != nil && sess.clients[by] {
 		s.emit(sess, "client_disconnected", o("client_id", by.id, "principal", by.principal))
 	}
-	var blocks []*Block
-	for _, w := range sess.Windows {
-		blocks = append(blocks, w.blocks()...)
-	}
-	if len(blocks) > 0 {
+	blocks := sess.allBlocks()
+	if len(sess.Windows) > 0 {
 		sess.Windows = nil
 		sess.Active = ""
 		s.bump(sess)
 	}
+	sess.Detached = nil
 	for i := len(blocks) - 1; i >= 0; i-- {
 		s.emit(sess, "block_closed", o("block_id", blocks[i].ID))
 		blocks[i].term.kill()
@@ -580,10 +602,7 @@ func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) 
 		s.mu.Unlock()
 		return nil, perr
 	}
-	var blocks []*Block
-	for _, w := range sess.Windows {
-		blocks = append(blocks, w.blocks()...)
-	}
+	blocks := sess.allBlocks()
 	s.destroy(sess, c)
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
@@ -596,7 +615,7 @@ func (s *Server) blockEvent(b *Block, name string, payload any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, x := range s.sessions {
-		if _, win := findBlock(x, b.ID); win != nil {
+		if blk, _ := findAnyBlock(x, b.ID); blk != nil {
 			s.emitBlock(x, b, name, payload)
 			return
 		}
@@ -609,7 +628,7 @@ func (s *Server) onChildExit(b *Block, info *ExitInfo) {
 	var sess *Session
 	var w *Window
 	for _, x := range s.sessions {
-		if _, win := findBlock(x, b.ID); win != nil {
+		if blk, win := findAnyBlock(x, b.ID); blk != nil {
 			sess, w = x, win
 			break
 		}
@@ -619,13 +638,9 @@ func (s *Server) onChildExit(b *Block, info *ExitInfo) {
 		return
 	}
 	s.emitBlock(sess, b, "child_exited", info)
-	destroyed := false
 	if b.term.closeOnExit {
+		// The session stays when this was its last block (TREE-EMPTY-001).
 		s.closeBlock(sess, w, b)
-		destroyed = s.destroyIfEmpty(sess)
 	}
 	s.mu.Unlock()
-	if destroyed {
-		s.maybeExitEmpty()
-	}
 }

@@ -187,6 +187,8 @@ type resolveResult struct {
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
 	Target obj    `json:"target,omitempty"`
+	// Candidates lists what an ambiguous query matched (TREE-M-RESOLVE-005).
+	Candidates []obj `json:"candidates,omitempty"`
 }
 
 func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -206,39 +208,66 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	return o("results", results), nil
 }
 
+// sessionTarget, windowTarget and blockTarget are target.resolve targets.
+// Without a session scope on a server with several sessions, "where" also
+// names the session (TREE-M-RESOLVE-005).
+func sessionTarget(sess *Session) obj {
+	return o("kind", "session", "session_id", sess.ID, "label", sess.Label)
+}
+
+func windowTarget(sess *Session, w *Window, ord int, named bool) obj {
+	t := o("kind", "window", "session_id", sess.ID, "window_id", w.ID, "label", w.Label, "ordinal", ord)
+	if named {
+		t = append(t, kv{"where", "in " + sess.Label})
+	}
+	return t
+}
+
+func blockTarget(sess *Session, w *Window, ord int, b *Block, named bool) obj {
+	if w == nil { // a detached block (TREE-DETACHED-001)
+		where := "detached"
+		if named {
+			where += " in " + sess.Label
+		}
+		return o("kind", "block", "session_id", sess.ID, "block_id", b.ID, "label", b.Label, "where", where)
+	}
+	where := fmt.Sprintf("window %d", ord)
+	if named {
+		where += " of " + sess.Label
+	}
+	return o("kind", "block", "session_id", sess.ID, "window_id", w.ID, "block_id", b.ID, "label", b.Label, "where", where)
+}
+
 func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	if onlyClientKind(req.Kinds) {
 		return s.resolveClient(q) // TREE-M-RESOLVE-004
 	}
 	res := resolveResult{Query: q, Status: "not_found"}
+	sessionScoped := req.Scope != nil && req.Scope.Session != ""
+	named := !sessionScoped && len(s.sessions) > 1
 	sessions := s.sessions
-	if req.Scope != nil && req.Scope.Session != "" {
-		sess, st := s.matchSession(req.Scope.Session)
+	if sessionScoped {
+		sess, st, cands := s.matchSession(req.Scope.Session)
 		if sess == nil {
-			res.Status = st
+			res.Status, res.Reason = st, fmt.Sprintf("session scope: session %q %s", req.Scope.Session, scopeStatusText(st))
+			for _, x := range cands {
+				res.Candidates = append(res.Candidates, sessionTarget(x))
+			}
 			return res
 		}
 		sessions = []*Session{sess}
 	}
 	var inWindow *Window // TREE-M-RESOLVE-003
 	if req.Scope != nil && req.Scope.Window != "" {
-		w, st := scopeWindow(sessions, req.Scope.Window)
+		w, st, cands := scopeWindow(sessions, req.Scope.Window)
 		if w == nil {
 			res.Status, res.Reason = st, fmt.Sprintf("window scope: window %q %s", req.Scope.Window, scopeStatusText(st))
+			for _, x := range cands {
+				res.Candidates = append(res.Candidates, windowTarget(x.sess, x, windowOrdinal(x.sess, x), named))
+			}
 			return res
 		}
 		inWindow, sessions = w, []*Session{w.sess}
-	}
-	type cand struct {
-		target obj
-	}
-	var found []cand
-	add := func(stage []cand) bool {
-		if len(stage) > 0 {
-			found = stage
-			return true
-		}
-		return false
 	}
 	wants := func(k string) bool {
 		for _, x := range req.Kinds {
@@ -248,22 +277,21 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 		}
 		return len(req.Kinds) == 0
 	}
-	sessionTarget := func(sess *Session) obj {
-		return o("kind", "session", "session_id", sess.ID, "label", sess.Label)
-	}
-	windowTarget := func(sess *Session, w *Window, ord int) obj {
-		return o("kind", "window", "session_id", sess.ID, "window_id", w.ID, "label", w.Label, "ordinal", ord)
-	}
-	blockTarget := func(sess *Session, w *Window, ord int, b *Block) obj {
-		return o("kind", "block", "session_id", sess.ID, "window_id", w.ID, "block_id", b.ID, "label", b.Label, "where", fmt.Sprintf("window %d", ord))
-	}
 	// An empty query is the default target in scope.
 	if q == "" {
-		if len(sessions) != 1 && !(req.Scope != nil && req.Scope.Session != "") && inWindow == nil {
+		if len(sessions) != 1 && !sessionScoped && inWindow == nil {
 			if len(sessions) == 0 {
+				res.Reason = "there are no sessions"
 				return res
 			}
 			res.Status = "ambiguous"
+			res.Reason = "more than one session exists"
+			if wants("block") || wants("window") {
+				res.Reason += "; choose one with -s"
+			}
+			for _, x := range sessions {
+				res.Candidates = append(res.Candidates, sessionTarget(x))
+			}
 			return res
 		}
 		sess := sessions[0]
@@ -274,46 +302,54 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 		switch {
 		case wants("block") && w != nil:
 			if b, _ := findBlock(sess, w.Focused); b != nil {
-				res.Status, res.Target = "resolved", blockTarget(sess, w, windowOrdinal(sess, w), b)
+				res.Status, res.Target = "resolved", blockTarget(sess, w, windowOrdinal(sess, w), b, named)
 			}
 		case wants("window") && w != nil:
-			res.Status, res.Target = "resolved", windowTarget(sess, w, windowOrdinal(sess, w))
+			res.Status, res.Target = "resolved", windowTarget(sess, w, windowOrdinal(sess, w), named)
 		case wants("session"):
 			res.Status, res.Target = "resolved", sessionTarget(sess)
+		case w == nil:
+			res.Reason = "session has no windows" // TREE-EMPTY-001
 		}
 		return res
 	}
 	// Stages: full ID, label, position, ID suffix (>= 4 chars).
+	var found []obj
 	for stage := 0; stage < 4 && len(found) == 0; stage++ {
-		var c []cand
 		for _, sess := range sessions {
-			if wants("session") && (req.Scope == nil || req.Scope.Session == "") && matchStage(stage, q, sess.ID, sess.Label, -1) {
-				c = append(c, cand{sessionTarget(sess)})
+			if wants("session") && !sessionScoped && matchStage(stage, q, sess.ID, sess.Label, -1) {
+				found = append(found, sessionTarget(sess))
 			}
 			for wi, w := range sess.Windows {
 				if inWindow != nil && w != inWindow {
 					continue
 				}
 				if wants("window") && matchStage(stage, q, w.ID, w.Label, wi+1) {
-					c = append(c, cand{windowTarget(sess, w, wi+1)})
+					found = append(found, windowTarget(sess, w, wi+1, named))
 				}
 				if wants("block") {
 					for _, b := range w.blocks() {
 						if matchStage(stage, q, b.ID, b.Label, -1) {
-							c = append(c, cand{blockTarget(sess, w, wi+1, b)})
+							found = append(found, blockTarget(sess, w, wi+1, b, named))
 						}
 					}
 				}
 			}
+			if wants("block") && inWindow == nil {
+				for _, b := range sess.Detached {
+					if matchStage(stage, q, b.ID, b.Label, -1) {
+						found = append(found, blockTarget(sess, nil, 0, b, named))
+					}
+				}
+			}
 		}
-		add(c)
 	}
 	switch len(found) {
 	case 0:
 	case 1:
-		res.Status, res.Target = "resolved", found[0].target
+		res.Status, res.Target = "resolved", found[0]
 	default:
-		res.Status = "ambiguous"
+		res.Status, res.Candidates = "ambiguous", found
 	}
 	return res
 }
@@ -327,8 +363,9 @@ func windowOrdinal(sess *Session, w *Window) int {
 	return 0
 }
 
-// matchSession resolves a session query, returning (nil, status) on failure.
-func (s *Server) matchSession(q string) (*Session, string) {
+// matchSession resolves a session query, returning (nil, status, candidates)
+// on failure; the candidates are the sessions an ambiguous query matched.
+func (s *Server) matchSession(q string) (*Session, string, []*Session) {
 	for stage := 0; stage < 4; stage++ {
 		var m []*Session
 		for _, sess := range s.sessions {
@@ -339,19 +376,19 @@ func (s *Server) matchSession(q string) (*Session, string) {
 		// A block ID names the session holding it.
 		if stage == 0 && len(m) == 0 && proto.IDKind(q) == "block" {
 			for _, sess := range s.sessions {
-				if b, _ := findBlock(sess, q); b != nil {
+				if b, _ := findAnyBlock(sess, q); b != nil {
 					m = append(m, sess)
 				}
 			}
 		}
 		if len(m) == 1 {
-			return m[0], "resolved"
+			return m[0], "resolved", nil
 		}
 		if len(m) > 1 {
-			return nil, "ambiguous"
+			return nil, "ambiguous", m
 		}
 	}
-	return nil, "not_found"
+	return nil, "not_found", nil
 }
 
 // matchStage implements one stage of the resolution order.

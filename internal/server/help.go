@@ -4,9 +4,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -44,7 +46,7 @@ func helpJSON() []byte {
 			if err != nil {
 				b, _ = json.Marshal(o("name", n, "invoke", map[string]string{"method": n}))
 			}
-			out = append(out, b)
+			out = append(out, withDescription(b, methodDescriptions[n]))
 		}
 		helpBytes, _ = json.Marshal(o("http", map[string]string{
 			"help_path": "/api/help", "control_path": "/api/control", "data_path": "/api/data",
@@ -79,4 +81,43 @@ func terminalAPI() map[string]any {
 	}
 	api["methods"] = ms
 	return api
+}
+
+// withDescription puts "name", "description" and "invoke" first in a method
+// entry, as the reference orders them, keeping the other keys in their
+// order (SRV-API-003).
+func withDescription(entry []byte, desc string) json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(entry))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return entry
+	}
+	out := obj{{"name", nil}, {"description", desc}, {"invoke", nil}}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return entry
+		}
+		k, _ := t.(string)
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return entry
+		}
+		switch k {
+		case "description":
+		case "name":
+			out[0].v = v
+		case "invoke":
+			out[2].v = v
+		default:
+			out = append(out, kv{k, v})
+		}
+	}
+	if out[2].v == nil {
+		out = slices.Delete(out, 2, 3)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return entry
+	}
+	return b
 }

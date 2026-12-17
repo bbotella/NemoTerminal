@@ -4,9 +4,29 @@ Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated.
 
 ### TERM-SPAWN-001: Process start
 Verification: conformance
-A terminal block runs `options.command` (argv, executed directly) or, when it is absent, the user's login
-shell from `$SHELL`. The process starts in its own session with a controlling PTY, in `options.cwd` or the
-user's home directory. The initial size is 80×24 until a client sets one.
+A terminal block runs `options.command` (argv) through the user's shell (TERM-SHELL-001) or, when it is
+absent, that shell itself as a login shell (`argv[0]` starting with `-`). The shell is `$SHELL`, or
+`/bin/sh` when that is unset. The process starts in its own session with a controlling PTY, in
+`options.cwd` or the user's home directory. The initial size is 80×24 until a client sets one.
+
+### TERM-SHELL-001: Shell options
+Verification: unit
+A terminal block's options also take `shell` (a path or a name looked up in `PATH`; empty means `$SHELL`),
+`login` (default true) and `interactive` (default false); the CLI sends them for `--shell` and
+`--interactive` (CLI-SHELL-001). With a `command`:
+- by default the command runs through the shell, which reads its login startup files (`-l` when `login`
+  holds) and, with `interactive`, its interactive ones too (`-i`), then replaces itself with the command
+  (`exec`), so the command keeps the shell's process and sees the environment those files set. A command
+  that cannot be found is then reported by the shell in the terminal; the block is still created;
+- `shell: "none"` starts the command directly, with the resolved path as `argv[0]` (or `-NAME` when
+  `login` is given as true); a command that cannot be found fails the request with `bad_request`
+  (`creating "FLAVOR": executable "NAME" not found in PATH "…"`);
+- a `shell` path that does not exist starts the command directly, as `none` does (observed); a shell name
+  not found in `PATH` fails the request as above.
+Without a `command`, `shell` names the shell to start (`none` is then just a name), and `login: false`
+starts it without the leading `-`. `interactive` without a command run through a shell fails with
+`bad_request` (nemo's message). (The reference starts programs through macOS `login(1)`; nemo starts them
+itself, so how the shell is reached differs, not what it reads.)
 
 ### TERM-ENV-001: Environment
 Verification: conformance

@@ -59,6 +59,13 @@ Restore skips sessions, windows and blocks whose ID is empty or already restored
 creates two objects with one ID. Saved terminal sizes go through the same bounds as any resize
 (TERM-RESIZE-002).
 
+### PERSIST-RESTORE-004: Sessions without windows and detached blocks
+Verification: unit
+A session without windows is saved and restored like any other (TREE-EMPTY-001), with no active window.
+A session's detached blocks (TREE-DETACHED-001) are saved with their ID, label, creator, flavor, size and
+directory, and restored as detached blocks running the user's shell, as placed blocks are (observed on
+the reference with restore on).
+
 ### PERSIST-OFF-001
 Verification: unit
 `server run --restore=false` restores nothing and saves nothing; the saved sessions
