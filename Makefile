@@ -28,6 +28,7 @@ cvt:
 FUZZTIME ?= 10s
 fuzz:
 	cd third_party/cvt && $(GO) test -run '^$$' -fuzz '^FuzzReflowMatchesReference$$' -fuzztime $(FUZZTIME) .
+	cd third_party/cvt && $(GO) test -run '^$$' -fuzz '^FuzzPackRoundTrip$$' -fuzztime $(FUZZTIME) .
 	$(GO) test -run '^$$' -fuzz '^FuzzReflow$$' -fuzztime $(FUZZTIME) ./internal/vt
 	$(GO) test -run '^$$' -fuzz '^FuzzFormat$$' -fuzztime $(FUZZTIME) ./internal/vt
 

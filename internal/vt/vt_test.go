@@ -69,6 +69,46 @@ func (s *syncBuf) String() string {
 	return s.b.String()
 }
 
+// The scrollback keeps 100,000 lines by default, and its lines take at most
+// MaxScrollbackBytes; one long soft-wrapped line is bounded the same way.
+//
+// covers: TERM-VT-001
+func TestScrollbackBounds(t *testing.T) {
+	term := New(Options{Cols: 80, Rows: 5})
+	defer term.Close()
+	sb := term.(*cvtTerm).e.Scrollback()
+	if sb.MaxLines() != DefaultScrollbackLines || sb.MaxBytes() != MaxScrollbackBytes {
+		t.Fatalf("limits %d lines, %d bytes", sb.MaxLines(), sb.MaxBytes())
+	}
+
+	// One line of 512 KiB wraps into 6,554 rows; 2,000 are kept besides
+	// the screen's, and they unwrap into one line.
+	term = New(Options{Cols: 80, Rows: 5, ScrollbackLines: 2000})
+	defer term.Close()
+	term.Write([]byte(strings.Repeat("0123456789abcdef", 32<<10)))
+	sb = term.(*cvtTerm).e.Scrollback()
+	if sb.Len() != 2000 || sb.Bytes() > 2000*200 {
+		t.Fatalf("long line: %d rows in %d bytes", sb.Len(), sb.Bytes())
+	}
+	text, err := term.Format(FormatOptions{Unwrap: true, Limit: 1 << 20})
+	if err != nil || len(text) != 2004*80+(512<<10)%80 || strings.Contains(text, "\n") {
+		t.Fatalf("unwrapped long line: %d bytes, err %v", len(text), err)
+	}
+
+	// Past the byte limit, the oldest lines go even when fewer than the
+	// line limit are kept.
+	ct := term.(*cvtTerm)
+	ct.mu.Lock()
+	ct.e.Scrollback().SetMaxBytes(64 << 10)
+	ct.mu.Unlock()
+	for i := 0; i < 100; i++ {
+		term.Write([]byte(strings.Repeat("x", 70) + "\r\n"))
+	}
+	if sb.Len() >= 2000 || sb.Bytes() > 64<<10 {
+		t.Fatalf("byte limit: %d lines in %d bytes", sb.Len(), sb.Bytes())
+	}
+}
+
 // covers: TERM-VT-001 (replies are written back and never block Write)
 func TestRepliesDoNotBlock(t *testing.T) {
 	var replies syncBuf

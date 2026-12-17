@@ -3,32 +3,35 @@ package cvt
 // Modified by the nemo authors (2026): see the patch notes in wrap.go.
 
 import (
-	"slices"
-
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // DefaultScrollbackSize is the default maximum number of lines in the scrollback buffer.
 const DefaultScrollbackSize = 10000
 
+// DefaultScrollbackBytes is the default limit on the memory the scrollback's
+// lines take (nemo patch): see [Scrollback.SetMaxBytes].
+const DefaultScrollbackBytes = 64 << 20
+
 // Scrollback represents a scrollback buffer that stores lines scrolled off the screen.
 //
-// It is a ring buffer: once full, each new line replaces the oldest one in
-// place, so adding a line costs the same however many lines are kept.
+// It is a ring buffer: once full, each new line replaces the oldest one, so
+// adding a line costs the same however many lines are kept. Lines are kept
+// packed (nemo patch, packed.go) and never change once added.
 type Scrollback struct {
-	// lines holds the lines, oldest at head once the buffer is full. Until
-	// then head is 0 and new lines are appended.
-	lines []uv.Line
-	// wraps holds, at the same index as lines, how each line continues
+	// rows holds the n lines from head on, wrapping around; len(rows) is
+	// the room allocated, at most maxLines.
+	rows []packedRow
+	// wraps holds, at the same index as rows, how each line continues
 	// onto the next one (nemo patch: soft-wrap tracking).
 	wraps    []Wrap
-	head     int
+	head, n  int
 	maxLines int
-	sink     func(uv.Line)
-	// fresh counts the replacements of the oldest line still to be made
-	// with a new copy rather than in place, because a [Scrollback.Snapshot]
-	// may still read the lines they replace (nemo patch).
-	fresh int
+	// bytes is the memory the lines take (packedRow.size); oldest lines
+	// are dropped to keep it within maxBytes (nemo patch).
+	bytes, maxBytes int
+	sink            func(uv.Line)
+	pk              packer
 }
 
 // NewScrollback creates a new scrollback buffer with the given maximum number of lines.
@@ -36,10 +39,7 @@ func NewScrollback(maxLines int) *Scrollback {
 	if maxLines <= 0 {
 		maxLines = DefaultScrollbackSize
 	}
-	return &Scrollback{
-		lines:    make([]uv.Line, 0, min(maxLines, 1000)), // Pre-allocate reasonable capacity
-		maxLines: maxLines,
-	}
+	return &Scrollback{maxLines: maxLines, maxBytes: DefaultScrollbackBytes}
 }
 
 // Push adds a line to the scrollback buffer.
@@ -74,33 +74,77 @@ func (s *Scrollback) pushRow(line uv.Line, used int, wrap Wrap) {
 		s.sink(line[:n])
 		return
 	}
+	s.add(s.pk.pack(line[:n]), wrap)
+}
 
-	if len(s.lines) < s.maxLines {
-		s.lines = append(s.lines, slices.Clone(line[:n]))
-		s.wraps = append(s.wraps, wrap)
-		return
+// add appends a packed line, dropping the oldest ones as the limits
+// require.
+func (s *Scrollback) add(r packedRow, wrap Wrap) {
+	size := r.size()
+	for s.n > 0 && (s.n >= s.maxLines || s.bytes+size > s.maxBytes) {
+		s.dropOldest()
 	}
+	if s.n == len(s.rows) {
+		s.grow()
+	}
+	i := s.index(s.n)
+	s.rows[i], s.wraps[i] = r, wrap
+	s.n++
+	s.bytes += size
+}
 
-	// Replace the oldest line, reusing its memory when it is large enough
-	// and no snapshot shares it.
-	old := s.lines[s.head]
-	if s.fresh > 0 {
-		s.fresh--
-		old = slices.Clone(line[:n])
-	} else if cap(old) >= n {
-		old = old[:n]
-		copy(old, line[:n])
-		// Drop what the rest of the old line referenced.
-		clear(old[n:cap(old)])
-	} else {
-		old = slices.Clone(line[:n])
-	}
-	s.lines[s.head] = old
-	s.wraps[s.head] = wrap
+// dropOldest removes the oldest line.
+func (s *Scrollback) dropOldest() {
+	s.bytes -= s.rows[s.head].size()
+	s.rows[s.head] = packedRow{}
 	s.head++
-	if s.head == len(s.lines) {
+	if s.head == len(s.rows) {
 		s.head = 0
 	}
+	s.n--
+}
+
+// grow makes room for more lines, up to maxLines, putting them in order.
+func (s *Scrollback) grow() {
+	size := min(max(2*len(s.rows), 1024), s.maxLines)
+	s.realloc(size)
+}
+
+// realloc moves the lines, oldest first, into new room for size lines.
+func (s *Scrollback) realloc(size int) {
+	rows := make([]packedRow, size)
+	wraps := make([]Wrap, size)
+	s.copyOut(rows, wraps)
+	s.rows, s.wraps, s.head = rows, wraps, 0
+}
+
+// copyOut copies the lines, oldest first, and their wrap states into rows
+// and wraps, which have room for them.
+func (s *Scrollback) copyOut(rows []packedRow, wraps []Wrap) {
+	end := s.head + s.n
+	if end <= len(s.rows) {
+		copy(rows, s.rows[s.head:end])
+		copy(wraps, s.wraps[s.head:end])
+		return
+	}
+	k := copy(rows, s.rows[s.head:])
+	copy(rows[k:], s.rows[:end-len(s.rows)])
+	copy(wraps, s.wraps[s.head:])
+	copy(wraps[k:], s.wraps[:end-len(s.wraps)])
+}
+
+// index returns the position in rows of line i, counted from the oldest.
+func (s *Scrollback) index(i int) int {
+	i += s.head
+	if i >= len(s.rows) {
+		i -= len(s.rows)
+	}
+	return i
+}
+
+// row returns line i, counted from the oldest, which must exist.
+func (s *Scrollback) row(i int) *packedRow {
+	return &s.rows[s.index(i)]
 }
 
 // SetSink makes Push hand each line to fn instead of keeping a copy of it,
@@ -157,7 +201,7 @@ func (s *Scrollback) Len() int {
 	if s == nil {
 		return 0
 	}
-	return len(s.lines)
+	return s.n
 }
 
 // MaxLines returns the maximum number of lines the scrollback buffer can hold.
@@ -174,104 +218,171 @@ func (s *Scrollback) SetMaxLines(maxLines int) {
 	if s == nil || maxLines <= 0 {
 		return
 	}
-
 	s.maxLines = maxLines
-	s.setLines(s.Lines(), s.orderedWraps())
+	s.trim()
 }
 
-// orderedWraps returns the wrap state of every line, oldest first.
-func (s *Scrollback) orderedWraps() []Wrap {
-	if s.head == 0 {
-		return s.wraps
+// Bytes returns the memory the lines take, as the byte limit counts it
+// (nemo patch).
+func (s *Scrollback) Bytes() int {
+	if s == nil {
+		return 0
 	}
-	wraps := make([]Wrap, 0, len(s.wraps))
-	wraps = append(wraps, s.wraps[s.head:]...)
-	return append(wraps, s.wraps[:s.head]...)
+	return s.bytes
+}
+
+// MaxBytes returns the limit on the memory the lines take (nemo patch).
+func (s *Scrollback) MaxBytes() int {
+	if s == nil {
+		return 0
+	}
+	return s.maxBytes
+}
+
+// SetMaxBytes limits the memory the lines take, their text, cell widths and
+// styles together with a header for each (nemo patch). Past it the oldest
+// lines are removed, as when there are more than MaxLines. The default is
+// DefaultScrollbackBytes. A limit of 0 or less is ignored.
+func (s *Scrollback) SetMaxBytes(maxBytes int) {
+	if s == nil || maxBytes <= 0 {
+		return
+	}
+	s.maxBytes = maxBytes
+	s.trim()
+}
+
+// trim drops the oldest lines past the limits, and lets go of room beyond
+// maxLines.
+func (s *Scrollback) trim() {
+	for s.n > s.maxLines || (s.n > 0 && s.bytes > s.maxBytes) {
+		s.dropOldest()
+	}
+	if len(s.rows) > s.maxLines {
+		s.realloc(s.n)
+	}
 }
 
 // setLines replaces the contents with lines, oldest first, and their wrap
-// states, keeping only the newest maxLines. The buffer takes the lines over.
+// states, keeping only the newest that fit the limits.
 func (s *Scrollback) setLines(lines []uv.Line, wraps []Wrap) {
 	if len(lines) > s.maxLines {
-		// Remove oldest lines
 		drop := len(lines) - s.maxLines
 		lines, wraps = lines[drop:], wraps[drop:]
 	}
-	// Copy the lines in order into a new buffer, which also lets go of the
-	// lines that were removed.
-	s.lines = append(make([]uv.Line, 0, max(len(lines), min(s.maxLines, 1000))), lines...)
-	s.wraps = append(make([]Wrap, 0, cap(s.lines)), wraps...)
-	s.head = 0
-	if s.fresh > 0 {
-		// The lines may have moved: none is written over in place until
-		// each has been replaced once.
-		s.fresh = len(s.lines)
+	rows := make([]packedRow, len(lines))
+	for i, l := range lines {
+		rows[i] = s.pk.pack(l)
 	}
+	s.setRows(rows, append([]Wrap(nil), wraps...))
+}
+
+// setRows replaces the contents with rows, oldest first, and their wrap
+// states, keeping only the newest that fit the limits. The buffer takes
+// both slices over.
+func (s *Scrollback) setRows(rows []packedRow, wraps []Wrap) {
+	if len(rows) > s.maxLines {
+		drop := len(rows) - s.maxLines
+		rows, wraps = rows[drop:], wraps[drop:]
+	}
+	s.rows, s.wraps, s.head, s.n, s.bytes = rows, wraps, 0, len(rows), 0
+	for i := range rows {
+		s.bytes += rows[i].size()
+	}
+	s.trim()
+}
+
+// ScrollbackSnapshot is the scrollback's lines at some point (nemo patch). It
+// shares their packed form with the scrollback, which never changes a line
+// once added, so it may be read while the emulator goes on, without its
+// lock. Each line is unpacked when it is read.
+type ScrollbackSnapshot struct {
+	rows  []packedRow
+	wraps []Wrap
 }
 
 // Snapshot returns the lines, oldest first, and their wrap states (nemo
-// patch). The lines are not copied, but the buffer no longer writes over
-// their cells, so the caller may read them after letting go of the lock
-// that guards the emulator, while it goes on.
-func (s *Scrollback) Snapshot() ([]uv.Line, []Wrap) {
+// patch). It copies a header for each line, not the lines' contents.
+func (s *Scrollback) Snapshot() *ScrollbackSnapshot {
 	if s == nil {
-		return nil, nil
+		return &ScrollbackSnapshot{}
 	}
-	lines := s.Lines()
-	if s.head == 0 {
-		lines = slices.Clone(lines)
+	snap := &ScrollbackSnapshot{rows: make([]packedRow, s.n), wraps: make([]Wrap, s.n)}
+	s.copyOut(snap.rows, snap.wraps)
+	return snap
+}
+
+// Len returns the number of lines.
+func (v *ScrollbackSnapshot) Len() int { return len(v.rows) }
+
+// Wrap returns how line i continues onto the next one.
+func (v *ScrollbackSnapshot) Wrap(i int) Wrap { return v.wraps[i] }
+
+// LineLen returns the number of cells of line i.
+func (v *ScrollbackSnapshot) LineLen(i int) int { return v.rows[i].len() }
+
+// Text returns the text of line i when every cell of it holds one byte and
+// is one column wide (ok); styled reports whether some cell has a style or
+// a hyperlink, which the text does not hold. The text has one byte per
+// cell: a NUL for an empty cell (a space that is not text), a space for a
+// printed space (IsText), and the content of any other cell. It lets a
+// reader skip unpacking the cells of most lines.
+func (v *ScrollbackSnapshot) Text(i int) (text string, styled, ok bool) {
+	r := &v.rows[i]
+	switch {
+	case r.x == nil:
+		return r.text, false, true
+	case r.x.cells == nil && r.x.meta == nil:
+		return r.text, true, true
 	}
-	wraps := slices.Clone(s.orderedWraps())
-	// The next len(lines) replacements cover every slot once.
-	s.fresh = len(s.lines)
-	return lines, wraps
+	return "", false, false
+}
+
+// AppendLine appends the cells of line i to dst and returns it.
+func (v *ScrollbackSnapshot) AppendLine(dst uv.Line, i int) uv.Line {
+	return v.rows[i].appendTo(dst)
+}
+
+// Line returns the cells of line i, which the caller owns.
+func (v *ScrollbackSnapshot) Line(i int) uv.Line {
+	return v.rows[i].appendTo(make(uv.Line, 0, v.rows[i].len()))
 }
 
 // Line returns the line at the given index.
 // Index 0 is the oldest line, Len()-1 is the most recent.
 // Returns nil if index is out of bounds.
 //
-// The line belongs to the scrollback buffer and may be overwritten once
-// another line is added.
+// The line is unpacked into new memory, which the caller owns (nemo patch).
 func (s *Scrollback) Line(index int) uv.Line {
-	if s == nil || index < 0 || index >= len(s.lines) {
+	if s == nil || index < 0 || index >= s.n {
 		return nil
 	}
-	index += s.head
-	if index >= len(s.lines) {
-		index -= len(s.lines)
-	}
-	return s.lines[index]
+	r := s.row(index)
+	return r.appendTo(make(uv.Line, 0, r.len()))
 }
 
 // Wrap returns how the line at the given index continues onto the next one:
 // [NoWrap] for an out-of-bounds index. Index 0 is the oldest line.
 func (s *Scrollback) Wrap(index int) Wrap {
-	if s == nil || index < 0 || index >= len(s.lines) {
+	if s == nil || index < 0 || index >= s.n {
 		return NoWrap
 	}
-	index += s.head
-	if index >= len(s.lines) {
-		index -= len(s.lines)
-	}
-	return s.wraps[index]
+	return s.wraps[s.index(index)]
 }
 
 // Lines returns all lines in the scrollback buffer.
 // Index 0 is the oldest line.
 //
-// The lines belong to the scrollback buffer and may be overwritten once
-// another line is added.
+// Every line is unpacked into new memory, which the caller owns (nemo
+// patch): for a long scrollback, read the lines one at a time instead.
 func (s *Scrollback) Lines() []uv.Line {
 	if s == nil {
 		return nil
 	}
-	if s.head == 0 {
-		return s.lines
+	lines := make([]uv.Line, s.n)
+	for i := range lines {
+		lines[i] = s.Line(i)
 	}
-	lines := make([]uv.Line, 0, len(s.lines))
-	lines = append(lines, s.lines[s.head:]...)
-	return append(lines, s.lines[:s.head]...)
+	return lines
 }
 
 // Clear removes all lines from the scrollback buffer.
@@ -279,19 +390,24 @@ func (s *Scrollback) Clear() {
 	if s == nil {
 		return
 	}
-	clear(s.lines)
-	s.lines = s.lines[:0]
-	s.wraps = s.wraps[:0]
-	s.head = 0
+	// The room stays allocated; the lines are let go.
+	clear(s.rows)
+	s.head, s.n, s.bytes = 0, 0, 0
 }
 
 // CellAt returns the cell at the given position in the scrollback buffer.
 // x is the column, y is the line index (0 = oldest).
 // Returns nil if position is out of bounds.
+//
+// The cell is a copy (nemo patch).
 func (s *Scrollback) CellAt(x, y int) *uv.Cell {
-	line := s.Line(y)
-	if line == nil || x < 0 || x >= len(line) {
+	if s == nil || y < 0 || y >= s.n {
 		return nil
 	}
-	return &line[x]
+	r := s.row(y)
+	if x < 0 || x >= r.len() {
+		return nil
+	}
+	c := r.cellAt(x)
+	return &c
 }

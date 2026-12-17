@@ -199,6 +199,9 @@ func TestModes(t *testing.T) {
 	}
 }
 
+// FuzzFormat renders random output in every format, and checks that the
+// output is the same as the reference renderer's (format_ref_test.go).
+//
 // covers: TERM-FORMAT-001, TERM-FORMAT-005, TERM-FORMAT-006
 func FuzzFormat(f *testing.F) {
 	f.Add([]byte("hi  \r\n\x1b[31mred\x1b[0m\x1b[5Cx\r\n\x1b[44m\x1b[K"), uint16(0xffff))
@@ -216,6 +219,7 @@ func FuzzFormat(f *testing.F) {
 			t.Fatalf("html = %q", h)
 		}
 		_ = format(t, term, FormatOptions{Format: FormatVT, Extras: Extra(extras), Pwd: "p"})
+		sameAsReference(t, term, Extra(extras))
 		_ = term.ClearSequence()
 	})
 }

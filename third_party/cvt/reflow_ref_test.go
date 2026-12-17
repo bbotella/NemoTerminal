@@ -7,6 +7,25 @@ package cvt
 
 import uv "github.com/charmbracelet/ultraviolet"
 
+// refRow is one row during the reference reflow.
+type refRow struct {
+	line uv.Line
+	wrap Wrap
+}
+
+// isBlankRefRow reports whether the row has nothing in it.
+func isBlankRefRow(r refRow) bool {
+	if r.wrap != NoWrap {
+		return false
+	}
+	for i := range r.line {
+		if !isBlank(&r.line[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 	oldW, oldH := s.buf.Width(), s.buf.Height()
 	if width <= 0 || height <= 0 || oldW <= 0 || oldH <= 0 {
@@ -19,16 +38,16 @@ func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 
 	sb := s.scrollback
 	keep := sb != nil && sb.sink == nil && sb.maxLines > 0
-	var rows []wrapRow
+	var rows []refRow
 	if keep {
-		rows = make([]wrapRow, 0, sb.Len()+oldH)
+		rows = make([]refRow, 0, sb.Len()+oldH)
 		for i := 0; i < sb.Len(); i++ {
-			rows = append(rows, wrapRow{sb.Line(i), sb.Wrap(i)})
+			rows = append(rows, refRow{sb.Line(i), sb.Wrap(i)})
 		}
 	}
 	first := len(rows)
 	for y := 0; y < oldH; y++ {
-		rows = append(rows, wrapRow{s.buf.Lines[y][:min(max(s.used[y], 0), oldW)], s.wrap[y]})
+		rows = append(rows, refRow{s.buf.Lines[y][:min(max(s.used[y], 0), oldW)], s.wrap[y]})
 	}
 	curRow, curCol := first+s.cur.Y, s.cur.X
 	out := rows
@@ -41,7 +60,7 @@ func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 
 	// Blank lines below the cursor give way before content scrolls off.
 	drop := max(0, len(out)-len(rows)) + max(0, oldH-height)
-	for drop > 0 && len(out)-1 > curRow && isBlankRow(out[len(out)-1]) {
+	for drop > 0 && len(out)-1 > curRow && isBlankRefRow(out[len(out)-1]) {
 		out = out[:len(out)-1]
 		drop--
 	}
@@ -51,7 +70,7 @@ func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 		lines := make([]uv.Line, top)
 		wraps := make([]Wrap, top)
 		for i, r := range out[:top] {
-			lines[i] = rowText(r, width)
+			lines[i] = rowText(r.line, r.wrap, width)
 			if r.wrap == NoWrap {
 				// Kept lines are stored without trailing blanks.
 				lines[i] = lines[i][:len(lines[i]):len(lines[i])]
@@ -91,8 +110,8 @@ func (s *Screen) reflowRef(width, height int, phantom bool) bool {
 	return phantom
 }
 
-func rewrapRef(rows []wrapRow, oldW, width, curRow, curCol int) (out []wrapRow, row, col int, phantom bool) {
-	out = make([]wrapRow, 0, len(rows))
+func rewrapRef(rows []refRow, oldW, width, curRow, curCol int) (out []refRow, row, col int, phantom bool) {
+	out = make([]refRow, 0, len(rows))
 	row, col = -1, 0
 	var cells, arena uv.Line
 	// newRow returns an empty row with room for width cells, carved out of
@@ -118,11 +137,11 @@ func rewrapRef(rows []wrapRow, oldW, width, curRow, curCol int) (out []wrapRow, 
 		cursorHere := curRow >= i && curRow <= j
 		// A line that is one row and fits is kept as it is.
 		if i == j && rows[i].wrap == NoWrap {
-			if text := rowText(rows[i], oldW); len(text) <= width {
+			if text := rowText(rows[i].line, rows[i].wrap, oldW); len(text) <= width {
 				if cursorHere {
 					row, col = len(out), min(curCol, width-1)
 				}
-				out = append(out, wrapRow{text, NoWrap})
+				out = append(out, refRow{text, NoWrap})
 				i++
 				continue
 			}
@@ -134,7 +153,7 @@ func rewrapRef(rows []wrapRow, oldW, width, curRow, curCol int) (out []wrapRow, 
 			if k == curRow {
 				off = len(cells) + curCol
 			}
-			cells = append(cells, rowText(rows[k], oldW)...)
+			cells = append(cells, rowText(rows[k].line, rows[k].wrap, oldW)...)
 		}
 
 		start := len(out)
@@ -152,7 +171,7 @@ func rewrapRef(rows []wrapRow, oldW, width, curRow, curCol int) (out []wrapRow, 
 				if x < width {
 					kind = SoftWrapSpacer
 				}
-				out = append(out, wrapRow{finish(cur), kind})
+				out = append(out, refRow{finish(cur), kind})
 				cur, x = newRow(), 0
 			}
 			if off >= idx && off < idx+w {
@@ -169,7 +188,7 @@ func rewrapRef(rows []wrapRow, oldW, width, curRow, curCol int) (out []wrapRow, 
 			x += w
 			idx += w
 		}
-		out = append(out, wrapRow{finish(cur), NoWrap})
+		out = append(out, refRow{finish(cur), NoWrap})
 		if off >= len(cells) {
 			// The cursor is past the end of the text.
 			row, col = len(out)-1, x+off-len(cells)

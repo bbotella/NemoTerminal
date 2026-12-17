@@ -21,6 +21,13 @@ import (
 // lines).
 const DefaultScrollbackLines = 100_000
 
+// MaxScrollbackBytes bounds the memory the scrollback's lines take
+// (TERM-VT-001: 64 MiB): their text, cell widths and styles, and a header
+// for each. 100,000 lines fit within it unless they average about 600
+// bytes, such as lines of hundreds of wide characters, or of over 600
+// columns.
+const MaxScrollbackBytes = cvt.DefaultScrollbackBytes
+
 // TextOptions select how Text renders the terminal (TERM-FORMAT-001).
 type TextOptions struct {
 	Trim   bool // drop the spaces that end each line
@@ -99,6 +106,7 @@ func New(o Options) Terminal {
 	}
 	t := &cvtTerm{e: cvt.NewEmulator(o.Cols, o.Rows), done: make(chan struct{})}
 	t.e.SetScrollbackSize(o.ScrollbackLines)
+	t.e.Scrollback().SetMaxBytes(MaxScrollbackBytes)
 	// Without a theme the terminal has no default colors to report, so
 	// color queries go unanswered (TERM-THEME-001, observed).
 	t.e.SetDefaultColors(nil, nil, nil)

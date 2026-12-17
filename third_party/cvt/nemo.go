@@ -139,7 +139,8 @@ func (e *Emulator) SetDefaultColors(fg, bg, cur color.Color) {
 // never negative (it may pass Width: a wide character in the last column
 // marks its second half, and readers cut the bound to Width). The cursor
 // must be on the screen, and the scrollback must hold no more lines than its
-// limit, each with a wrap state. It is meant for tests and fuzzing.
+// limit, each with a wrap state, and (past its newest line) no more bytes
+// than its limit. It is meant for tests and fuzzing.
 func (e *Emulator) CheckState() error {
 	w, h := e.Width(), e.Height()
 	for i := range e.scrs {
@@ -169,8 +170,18 @@ func (e *Emulator) CheckState() error {
 		if sb.Len() > sb.MaxLines() {
 			return fmt.Errorf("scrollback holds %d lines, limit %d", sb.Len(), sb.MaxLines())
 		}
-		if len(sb.wraps) != len(sb.lines) {
-			return fmt.Errorf("scrollback has %d wrap states for %d lines", len(sb.wraps), len(sb.lines))
+		if len(sb.wraps) != len(sb.rows) || sb.n > len(sb.rows) {
+			return fmt.Errorf("scrollback has %d wrap states and %d lines in room for %d", len(sb.wraps), sb.n, len(sb.rows))
+		}
+		size := 0
+		for i := range sb.n {
+			size += sb.row(i).size()
+		}
+		if size != sb.bytes {
+			return fmt.Errorf("scrollback counts %d bytes, its lines take %d", sb.bytes, size)
+		}
+		if sb.n > 1 && size > sb.maxBytes {
+			return fmt.Errorf("scrollback takes %d bytes, limit %d", size, sb.maxBytes)
 		}
 	}
 	return nil

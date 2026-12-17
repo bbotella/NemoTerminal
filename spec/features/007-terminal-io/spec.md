@@ -81,7 +81,13 @@ client's `env` option cannot set either variable, also when the setting leaves t
 Verification: unit
 Every byte the process writes MUST be fed, in order, to the block's VT emulator (`internal/vt`), which
 keeps the screen, the alternate screen and the scrollback (up to 64 MiB of text, at least 100,000
-lines). Replies the emulator generates (DA, DSR, …) MUST be written back to the PTY.
+lines). Replies the emulator generates (DA, DSR, …) MUST be written back to the PTY. The scrollback keeps
+the newest 100,000 rows, and drops older rows sooner when the rows it keeps would take more than 64 MiB
+(67108864 bytes), counting their text, cell widths, styles and hyperlinks and a fixed header per row
+(nemo-choice): rows that average under about 600 bytes, as rows of up to a few hundred columns do, all fit.
+A soft-wrapped line is bounded the same way, row by row, however long it is. Rows are stored compactly: a
+row of plain text takes about its length in bytes plus a header, and styles are stored once per run of
+cells that share them.
 
 ### TERM-WRITE-001: block.method write
 Verification: diff
@@ -190,9 +196,10 @@ other than ASCII is designated). Source: observed. `extra_keyboard`, `extra_kitt
 ### TERM-FORMAT-008: Bounded rendering
 Verification: unit
 Source: nemo-choice. `format` MUST NOT hold the emulator for the time it takes to render: it takes a snapshot of the
-rows (sharing the scrollback's rows, which the emulator stops overwriting in place until each has been replaced,
-and copying the screen's) and renders it afterwards, one line at a time, straight into the output, without
-building an intermediate copy of the whole history. Rendering stops as soon as the output passes a limit. With
+rows (sharing the scrollback's rows, which never change once stored, and copying the screen's) and renders it
+afterwards, one line at a time, straight into the output, without building an intermediate copy of the whole
+history: each scrollback row is unpacked only while it is rendered, so a long line rendered under `unwrap`
+holds one row at a time. Rendering stops as soon as the output passes a limit. With
 `max_bytes` 0 or absent the limit is the size of one control message (1 MiB), since a longer output cannot fit in
 the reply: it fails with `too_large` (`control response exceeds 1048576 bytes`) before the reply is encoded, as
 TERM-FORMAT-002 describes. With a positive `max_bytes`, the limit is 64 MiB (67108864 bytes) of output; a longer

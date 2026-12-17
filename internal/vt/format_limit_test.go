@@ -109,3 +109,25 @@ func BenchmarkFormatColorfulScrollback(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkFormatPlainScrollback renders a full 100,000-line scrollback of
+// 76-column text.
+func BenchmarkFormatPlainScrollback(b *testing.B) {
+	term := New(Options{Cols: 80, Rows: 24, ScrollbackLines: 100_000})
+	b.Cleanup(func() { term.Close() })
+	line := strings.Repeat("abcdefghijklmnopqrstuvwxyz0123456789ABCD", 2)[:76] + "\r\n"
+	chunk := []byte(strings.Repeat(line, 1000))
+	for i := 0; i < 101; i++ {
+		term.Write(chunk)
+	}
+	for _, f := range []string{FormatText, FormatVT} {
+		b.Run(f, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := term.Format(FormatOptions{Format: f}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

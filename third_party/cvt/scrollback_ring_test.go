@@ -100,8 +100,7 @@ func TestScrollbackTrimsBlanks(t *testing.T) {
 	}
 }
 
-// A snapshot's lines stay as they were while new lines replace them, and
-// lines are reused in place again once each has been replaced.
+// A snapshot's lines stay as they were while new lines replace them.
 //
 // covers: TERM-FORMAT-008
 func TestScrollbackSnapshot(t *testing.T) {
@@ -109,21 +108,31 @@ func TestScrollbackSnapshot(t *testing.T) {
 	for i := range 5 {
 		sb.Push(testLine(strings.Repeat(fmt.Sprint(i), 4), 10))
 	}
-	lines, wraps := sb.Snapshot()
-	if len(lines) != 3 || len(wraps) != 3 {
-		t.Fatalf("snapshot has %d lines and %d wraps", len(lines), len(wraps))
+	sb.pushRow(testLine("wrapped", 7), 7, SoftWrap)
+	snap := sb.Snapshot()
+	if snap.Len() != 3 {
+		t.Fatalf("snapshot has %d lines", snap.Len())
 	}
 	for i := range 7 {
 		if i == 2 {
-			sb.SetMaxLines(3) // setLines moves the lines around
+			sb.SetMaxLines(2) // moves the lines around
+		}
+		if i == 4 {
+			sb.Clear()
 		}
 		sb.Push(testLine(strings.Repeat(string(rune('a'+i)), 2), 10))
 	}
-	got := []string{lineText(lines[0]), lineText(lines[1]), lineText(lines[2])}
-	if fmt.Sprint(got) != "[2222 3333 4444]" {
+	var got []string
+	for i := range snap.Len() {
+		got = append(got, lineText(snap.Line(i)))
+		if n := snap.LineLen(i); n != len(snap.AppendLine(nil, i)) {
+			t.Fatalf("line %d: LineLen %d", i, n)
+		}
+	}
+	if fmt.Sprint(got) != "[3333 4444 wrapped]" {
 		t.Fatalf("snapshot changed to %q", got)
 	}
-	if sb.fresh != 0 {
-		t.Fatalf("%d replacements still copy", sb.fresh)
+	if snap.Wrap(0) != NoWrap || snap.Wrap(2) != SoftWrap {
+		t.Fatalf("snapshot wraps %v %v", snap.Wrap(0), snap.Wrap(2))
 	}
 }
