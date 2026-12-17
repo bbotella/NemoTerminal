@@ -66,13 +66,14 @@ showed MUST keep running on the server.
 | `cmd/nemo` | Entry point; routes to the server, CLI, attach or bridge | everything |
 | `internal/server` | Session tree, RPC dispatch, events, limits; PTY spawning (Unix; ConPTY later) | vt, keyenc, persist, osc, lua, proto, clientcore (for `Endpoint` only) |
 | `internal/keyenc` | Key events to terminal input bytes | — |
+| `internal/terminfo` | The `xterm-rex` entry, the pane TERM decision, `terminfo setup`/`remove`/`status` | — |
 | `internal/vt` | `Terminal` interface; `ghostty` (cgo) and fallback implementations | — |
 | `internal/osc` | OSC 7501/7577 parsers and validators (pure, fuzzed) | — |
 | `internal/persist` | Snapshot store, versioned format | — |
 | `internal/lua` | Lua 5.1 VM host, `rex`/`nemo` global tables | proto |
 | `pkg/proto` | Wire types generated from `spec/api`, envelope, data-stream framing | — |
 | `pkg/clientcore` | Connection, target resolution, keymap engine, actions. **No server imports.** | proto |
-| `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore |
+| `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore, terminfo |
 | `internal/attach` | Single-pane relay | clientcore |
 | `internal/ghostty` | AppleScript bridge; builds on every platform, `nemo ghostty` refuses to run off macOS | clientcore |
 

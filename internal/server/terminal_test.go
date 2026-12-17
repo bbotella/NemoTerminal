@@ -261,3 +261,37 @@ func TestNoTokenWithoutRestore(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// TestPaneTerm checks that panes get the TERM the server was started with,
+// that a client cannot replace it, and that the terminal-type override
+// variables reach panes while other REX_*/NEMO_* variables do not.
+//
+// covers: TERM-ENV-001, TI-PICK-003
+func TestPaneTerm(t *testing.T) {
+	t.Setenv("REX_TERM", "auto")
+	t.Setenv("NEMO_TERM", "auto")
+	t.Setenv("REX_OTHER", "leaked")
+	ts := startServer(t, func(c *Config) { c.Term = "xterm-rex" })
+	c := dial(t, ts)
+	script := `printf 'TERM=%s\nCT=%s\nRT=%s\nNT=%s\nO=%s\nEND\n' "$TERM" "$COLORTERM" "$REX_TERM" "$NEMO_TERM" "$REX_OTHER"`
+	cr := c.createSession("term", &layout{Block: &blockSpec{Options: map[string]any{
+		"command": []string{"/bin/sh", "-c", script},
+		"env":     map[string]string{"TERM": "vt100"},
+		"exit":    map[string]any{"on_completion": false},
+	}}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	var text string
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(text, "END") {
+		if time.Now().After(deadline) {
+			t.Fatalf("program output never appeared: %q", text)
+		}
+		time.Sleep(50 * time.Millisecond)
+		text = c.capture(sid, bid)
+	}
+	for _, want := range []string{"TERM=xterm-rex", "CT=truecolor", "RT=auto", "NT=auto", "O=\n"} {
+		if !strings.Contains(text+"\n", want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}

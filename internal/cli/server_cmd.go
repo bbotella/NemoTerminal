@@ -15,6 +15,7 @@ import (
 
 	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/internal/server"
+	"github.com/bbotella/NemoTerminal/internal/terminfo"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
 )
@@ -48,11 +49,16 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			}
 			level := slog.LevelInfo
 			_ = level.UnmarshalText([]byte(logLevel))
+			logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+			// The pane TERM is chosen once, at start (TI-PICK-002).
+			term := terminfo.Decide(terminfo.FromOS())
+			logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
 			srv, err := server.New(server.Config{
+				Term:   term.Term,
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
 				ResumePolicy: newRulesPolicy(),
 				Version:      Version, Commit: Commit, BuiltAt: built,
-				Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})),
+				Logger: logger,
 			})
 			if err != nil {
 				return err

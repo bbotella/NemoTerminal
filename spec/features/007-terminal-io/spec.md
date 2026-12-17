@@ -30,11 +30,13 @@ itself, so how the shell is reached differs, not what it reads.)
 
 ### TERM-ENV-001: Environment
 Verification: conformance
-The child environment MUST include `TERM=xterm-256color`, `COLORTERM=truecolor`, `REX_BLOCK`,
-`REX_SESSION`, `REX_SERVER` (the server's `unix://` endpoint) and the `NEMO_*` equivalents. It MUST also
-include `OSC7577_TOKEN` (see OSC7577 TOKEN requirements). Variables that pointed at another
-multiplexer's pane are removed: `REX_*` and `NEMO_*` from the server's own environment, `TMUX` and
-`TMUX_PANE`.
+The child environment MUST include `TERM`, `COLORTERM=truecolor`, `REX_BLOCK`, `REX_SESSION`, `REX_SERVER`
+(the server's `unix://` endpoint) and the `NEMO_*` equivalents. `TERM` is the terminal type the server
+chose when it started (TI-PICK-001, TI-PICK-002 in 018-terminfo): `xterm-256color` unless the account is
+set up for `xterm-rex` or `NEMO_TERM`/`REX_TERM` names another type; a client's `env` option cannot replace
+it. It MUST also include `OSC7577_TOKEN` (see OSC7577 TOKEN requirements). Variables that pointed at
+another multiplexer's pane are removed: `REX_*` and `NEMO_*` from the server's own environment, except
+`REX_TERM` and `NEMO_TERM` (TI-PICK-003), `TMUX` and `TMUX_PANE`.
 
 ### TERM-VT-001: Terminal state
 Verification: unit

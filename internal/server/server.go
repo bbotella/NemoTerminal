@@ -54,6 +54,9 @@ type Config struct {
 	Version, Commit, BuiltAt string
 	// Logger receives diagnostics (default: discard).
 	Logger *slog.Logger
+	// Term is the TERM new panes get (TERM-ENV-001, TI-PICK-002); empty
+	// means xterm-256color.
+	Term string
 }
 
 // Server is a running nemo server.

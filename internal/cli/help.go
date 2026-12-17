@@ -78,7 +78,7 @@ var rootGroups = []struct {
 	{"resources", "Resources:", []string{"session", "window", "block", "client"}},
 	{"automation", "Automation:", []string{"events", "wait", "api", "actions"}},
 	{"server", "Server:", []string{"server", "config", "keymap", "whoami", "ghostty"}},
-	{"other", "Other:", []string{"completion", "skill", "help", "version"}},
+	{"other", "Other:", []string{"completion", "terminfo", "skill", "help", "version"}},
 }
 
 // groupCommands lists a group's available commands in the group's order.

@@ -1,0 +1,69 @@
+# covers: TI-SHOW-001 TI-CLI-001 TI-PICK-002 TI-SETUP-001 TI-SETUP-002 TI-SETUP-003 TI-REMOVE-001 TI-STATUS-002
+# terminfo needs no server and works in the scenario's HOME. A server that
+# is already running keeps the TERM it chose when it started. The ssh on
+# PATH reads $HOME/.ssh/config (ssh itself reads the account's, whatever
+# HOME says), and is only ever run with -V or -G, which connect nowhere.
+
+[!exec:tic] skip 'no tic'
+[!exec:/usr/bin/ssh] skip 'no ssh'
+chmod 755 bin/ssh
+env PATH=$WORK/bin:$PATH
+
+cli terminfo show
+stdout '^xterm-rex\|'
+! cli terminfo show extra
+! cli terminfo bogus
+cli terminfo
+
+cli terminfo status --json
+stdout '"term": "xterm-256color"'
+stdout '"entry": ""'
+stdout '"guard_file_state": "missing"'
+stdout '"downgrade_in_effect": false'
+
+cli terminfo setup --dry-run --json
+stdout '"status": "would install"'
+! exists home/.terminfo
+! exists home/.ssh/config
+
+cli terminfo setup --json
+stdout '"dry_run": false'
+stdout '"status": "installed"'
+stdout '"status": "written"'
+stdout '"status": "added"'
+stdout '"downgrade_in_effect": true'
+exists home/.terminfo/x/xterm-rex
+exists home/.terminfo/78/xterm-rex
+grep '^Include "' home/.ssh/config
+
+cli terminfo setup --json
+stdout '"status": "already installed"'
+stdout '"status": "already current"'
+stdout '"status": "already first"'
+
+cli terminfo status --json
+stdout '"term": "xterm-rex"'
+stdout '"guard": "active"'
+stdout '"guard_file_state": "current"'
+
+# The server was started before setup, so its panes keep xterm-256color.
+cli new ti --shell none -- /bin/sh -c 'echo T=$TERM C=$COLORTERM; sleep 30'
+sleep 500ms
+cli capture -s ti --trim
+stdout '^T=xterm-256color C=truecolor$'
+
+cli terminfo remove --json
+stdout '"status": "removed"'
+! grep 'Include' home/.ssh/config
+exists home/.terminfo/x/xterm-rex
+
+cli terminfo remove --json
+stdout '"status": "absent"'
+cli terminfo status --json
+stdout '"term": "xterm-256color"'
+
+-- bin/ssh --
+#!/bin/sh
+c="$HOME/.ssh/config"
+[ -f "$c" ] || c=/dev/null
+exec /usr/bin/ssh -F "$c" "$@"

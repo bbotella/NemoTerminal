@@ -32,6 +32,8 @@ func TestHelpTextOwnWords(t *testing.T) {
 	synopsis := regexp.MustCompile(`^"[a-z][a-z-]*( [A-Z\[(][^"]*)?"$`)
 	files, _ := filepath.Glob("*.go")
 	more, _ := filepath.Glob("../../cmd/*/*.go")
+	ti, _ := filepath.Glob("../terminfo/*.go")
+	more = append(more, ti...)
 	for _, f := range append(files, more...) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
