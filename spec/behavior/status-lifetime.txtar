@@ -38,7 +38,10 @@ exit 0
 # Collect what the terminal writes back. Only the three exact queries are
 # answered: BEL, ST and ESC-plus-another-byte terminated.
 stty raw -echo
-dd bs=1 <&0 2>/dev/null >"$1" &
+# A background command's stdin is /dev/null in some shells (dash) before
+# its redirections apply, so the terminal is read through fd 3.
+exec 3<&0
+dd bs=1 <&3 2>/dev/null >"$1" &
 p=$!
 sleep 0.3
 printf '\033]7501;?\007'

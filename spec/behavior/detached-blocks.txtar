@@ -6,6 +6,7 @@ cli api call -s det session.new_block '{"flavor":"com.superlogical.terminal.shel
 stdout '^\{"block_id":"block:[0-9a-f-]+","revision":1\}$'
 cli block ls -s det
 golden blocks
+sleep 500ms
 cli capture -s det -b bg --trim
 stdout '^bg-ok$'
 ! cli focus -s det bg

@@ -104,14 +104,14 @@
       "principal": {
         "kind": "peer",
         "transport": "unix",
-        "display": "uid 501",
-        "uid": 501,
-        "gid": 20,
+        "display": "uid $UID",
+        "uid": $UID,
+        "gid": $GID,
         "pid":<pid>
       },
       "info": {
         "kind": "cli",
-        "platform": "macos",
+        "platform": "$PLATFORM",
         "name": "rex",
         "version": "<version>"
       },

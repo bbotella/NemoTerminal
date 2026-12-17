@@ -180,6 +180,12 @@ func TestScenarios(t *testing.T) {
 			// started as sh (bash on macOS, sh or dash on Linux), differ
 			// between machines.
 			st.norm.Replace[fmt.Sprintf("uid %d over ", os.Getuid())] = "uid $UID over "
+			st.norm.Replace[fmt.Sprintf(`"display": "uid %d"`, os.Getuid())] = `"display": "uid $UID"`
+			st.norm.Replace[fmt.Sprintf(`"uid": %d,`, os.Getuid())] = `"uid": $UID,`
+			st.norm.Replace[fmt.Sprintf(`"gid": %d,`, os.Getgid())] = `"gid": $GID,`
+			for _, p := range []string{"macos", "linux"} {
+				st.norm.Replace[`"platform": "`+p+`"`] = `"platform": "$PLATFORM"`
+			}
 			for _, sh := range []string{"sh", "bash", "dash"} {
 				st.norm.Replace[`"name":"`+sh+`"}`] = `"name":"$SH"}`
 			}
