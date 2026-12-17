@@ -35,3 +35,14 @@ stdout '^1 +[0-9a-f]{6} +\S+ +one-split +placed '
 stdout '^4 +[0-9a-f]{6} +\S+ +two-split +placed '
 ! cli split -s sh -w nosuch
 stderr 'window scope: window "nosuch" not found'
+
+# A csh-family shell is not handed the command: it starts directly, with its
+# arguments as given, even with --interactive.
+[exec:tcsh] cli run -s sh --shell tcsh --label tcsh --keep-open --wait -- sh -c 'echo "tcsh-ok $0 $#"' x y
+[exec:tcsh] cli capture -s sh -b tcsh --trim
+[exec:tcsh] stdout '^tcsh-ok x 1$'
+[exec:tcsh] cli run -s sh --shell tcsh --interactive --label tcshi --keep-open --wait -- sh -c 'echo tcsh-i-ok'
+[exec:tcsh] cli capture -s sh -b tcshi --trim
+[exec:tcsh] stdout '^tcsh-i-ok$'
+[exec:tcsh] ! cli run -s sh --shell tcsh -- nemo-no-such-command
+[exec:tcsh] stderr 'executable "nemo-no-such-command" not found in PATH'

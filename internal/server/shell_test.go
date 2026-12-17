@@ -110,3 +110,126 @@ func TestCommandThroughLoginShell(t *testing.T) {
 		t.Errorf("interactive with shell none = %+v", pe)
 	}
 }
+
+// fakeShells writes stand-ins for shells that are not POSIX: "csh" and
+// "nu" fail, as the real ones do, on any argument holding the POSIX form
+// "$@" and otherwise exit 9 without running anything; "fish" accepts only
+// the fish form (flags, -c 'exec $argv', then the command) and runs the
+// command with FAKE_FISH=1. log records every start of either.
+func fakeShells(t *testing.T) (dir, log string) {
+	t.Helper()
+	dir = shortDir(t)
+	log = filepath.Join(dir, "shell.log")
+	rejecting := `#!/bin/sh
+echo "$0 $*" >> "` + log + `"
+for a; do case "$a" in *'$@'*) echo "Illegal variable name." >&2; exit 1 ;; esac; done
+exit 9
+`
+	fish := `#!/bin/sh
+echo "$0 $*" >> "` + log + `"
+while [ $# -gt 0 ]; do
+  case $1 in
+  -l|-i) shift ;;
+  -c) [ "$2" = 'exec $argv' ] || { echo "fake fish: bad script: $2" >&2; exit 9; }; shift 2; break ;;
+  *) echo "fake fish: unexpected $1" >&2; exit 9 ;;
+  esac
+done
+FAKE_FISH=1 exec "$@"
+`
+	for name, src := range map[string]string{"csh": rejecting, "nu": rejecting, "fish": fish} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, log
+}
+
+// Only shells known to take POSIX syntax get `exec "$@"`; fish gets its
+// own form; any other shell is not handed the command at all.
+//
+// covers: TERM-SHELL-001
+func TestSpawnArgsShellKinds(t *testing.T) {
+	dir, _ := fakeShells(t)
+	csh, nu, fish := filepath.Join(dir, "csh"), filepath.Join(dir, "nu"), filepath.Join(dir, "fish")
+	// A link is judged by the file it points to.
+	link := filepath.Join(dir, "myshell")
+	if err := os.Symlink("/bin/sh", link); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name  string
+		shell string
+		opts  TerminalOptions
+		path  string
+		argv  []string
+	}{
+		{"csh", csh, TerminalOptions{Command: []string{"sh", "-c", "x"}}, "/bin/sh", []string{"/bin/sh", "-c", "x"}},
+		{"csh interactive", csh, TerminalOptions{Command: []string{"sh"}, Interactive: true}, "/bin/sh", []string{"/bin/sh"}},
+		{"nushell", nu, TerminalOptions{Command: []string{"sh"}}, "/bin/sh", []string{"/bin/sh"}},
+		{"tcsh", "/bin/tcsh", TerminalOptions{Command: []string{"sh"}}, "/bin/sh", []string{"/bin/sh"}},
+		{"fish", fish, TerminalOptions{Command: []string{"echo", "a b"}}, fish,
+			[]string{"fish", "-l", "-c", "exec $argv", "echo", "a b"}},
+		{"fish interactive", fish, TerminalOptions{Command: []string{"echo"}, Interactive: true}, fish,
+			[]string{"fish", "-l", "-i", "-c", "exec $argv", "echo"}},
+		{"link to sh", link, TerminalOptions{Command: []string{"echo"}}, link,
+			[]string{"myshell", "-l", "-c", `exec "$@"`, "nemo-run", "echo"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SHELL", tc.shell)
+			path, argv, _, err := spawnArgs(tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if real, _ := filepath.EvalSymlinks(path); path != tc.path && real != tc.path {
+				t.Errorf("path = %s, want %s", path, tc.path)
+			}
+			if !slices.Equal(argv, tc.argv) {
+				t.Errorf("argv = %q, want %q", argv, tc.argv)
+			}
+		})
+	}
+}
+
+// A command runs, and sees what it should, whatever the login shell is.
+//
+// covers: TERM-SHELL-001, TERM-SPAWN-001
+func TestCommandWithNonPOSIXShell(t *testing.T) {
+	dir, log := fakeShells(t)
+	shells := []string{filepath.Join(dir, "csh"), filepath.Join(dir, "nu"), filepath.Join(dir, "fish")}
+	for _, real := range []string{"/bin/tcsh", "/bin/csh"} {
+		if _, err := os.Stat(real); err == nil {
+			shells = append(shells, real)
+		}
+	}
+	for _, shell := range shells {
+		t.Run(filepath.Base(filepath.Dir(shell))+"/"+filepath.Base(shell), func(t *testing.T) {
+			t.Setenv("SHELL", shell)
+			ts := startServer(t, nil)
+			c := dial(t, ts)
+			probe := `echo "ran argc=$# fish=${FAKE_FISH-no}"; read x`
+			for _, interactive := range []bool{false, true} {
+				o := map[string]any{"command": []string{"sh", "-c", probe, "x", "a b"}}
+				if interactive {
+					o["interactive"] = true
+				}
+				cr := c.createSession("s", &layout{Block: &blockSpec{Options: o}})
+				bid := cr.InitialWindows[0].BlockIDs[0]
+				want := "ran argc=1 fish=no"
+				if filepath.Base(shell) == "fish" {
+					want = "ran argc=1 fish=1"
+				}
+				deadline := time.Now().Add(5 * time.Second)
+				for !strings.Contains(c.capture(cr.SessionID, bid), want) {
+					if time.Now().After(deadline) {
+						t.Fatalf("interactive=%v: screen = %q, want %q", interactive, c.capture(cr.SessionID, bid), want)
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			if b, _ := os.ReadFile(log); strings.Contains(string(b), "Illegal") || strings.Contains(string(b), "/csh ") || strings.Contains(string(b), "/nu ") {
+				t.Errorf("a shell that is not POSIX was given the command: %s", b)
+			}
+		})
+	}
+}

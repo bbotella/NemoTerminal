@@ -316,7 +316,8 @@ The command runs in the user's login shell environment: the terminal is created 
 `session.new_block` (TREE-DETACHED-001), flavor `com.superlogical.terminal.shell`, label `exec.session`,
 `exit.on_completion` false, `interactive` from the option, and a `command` that the shell runs after its
 login (and, with `interactive`, interactive) startup files, so the command finds programs on the `PATH`
-those files set. That command is `/bin/sh -c SCRIPT nemo-exec` followed by the variable changes
+those files set; with a login shell that TERM-SHELL-001 does not hand commands to (the csh family, for
+instance), the command starts directly and no startup file is read. That command is `/bin/sh -c SCRIPT nemo-exec` followed by the variable changes
 (`NAME=VALUE` or `-NAME`), `--` and argv; SCRIPT applies the changes, then erases the screen and the
 scrollback (`CSI H`, `CSI 2 J`, `CSI 3 J`, which TERM-ED-001 erases in place), then replaces itself with
 argv (`exec`). Whatever the startup files or prompt hooks printed, a message of the day for instance, is

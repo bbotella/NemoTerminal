@@ -409,3 +409,34 @@ func TestBlockHandleOnServer(t *testing.T) {
 		t.Errorf("not found: %+v", out)
 	}
 }
+
+// rex.exec.session runs its command whatever the login shell is: shells
+// that are not POSIX are not handed the command (TERM-SHELL-001).
+//
+// covers: LUA-EXEC-003, TERM-SHELL-001
+func TestExecSessionNonPOSIXShell(t *testing.T) {
+	dir, log := fakeShells(t)
+	shells := []string{filepath.Join(dir, "csh"), filepath.Join(dir, "fish")}
+	if _, err := os.Stat("/bin/tcsh"); err == nil {
+		shells = append(shells, "/bin/tcsh")
+	}
+	for _, shell := range shells {
+		t.Run(filepath.Base(shell), func(t *testing.T) {
+			fakeHome(t, shell)
+			ts, _ := startConfigServer(t, execSessionLua)
+			c := dial(t, ts)
+			sid := c.createSession("work", cmdBlock("sleep", "30")).SessionID
+			for _, interactive := range []bool{false, true} {
+				var r execResult
+				runAction(t, c, sid, "run", map[string]any{"argv": []string{"sh", "-c", `echo "one $PAGER ${GONE-unset}"; echo two >&2; exit 4`},
+					"opts": map[string]any{"interactive": interactive, "env": map[string]any{"GONE": false}}}, &r)
+				if r.Output != "one cat unset\ntwo" || r.Code != 4 || r.OK || r.TimedOut {
+					t.Errorf("interactive=%v: %+v", interactive, r)
+				}
+			}
+			if b, _ := os.ReadFile(log); strings.Contains(string(b), "/csh ") {
+				t.Errorf("csh was given the command: %s", b)
+			}
+		})
+	}
+}

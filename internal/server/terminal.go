@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,9 +149,27 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	return nil
 }
 
-// runScript is the script a shell runs to start a command: it replaces
-// itself with the command, so the command keeps the shell's process.
-const runScript = `exec "$@"`
+// The scripts a shell runs to start a command: each replaces the shell with
+// the command, so the command keeps the shell's process (TERM-SHELL-001).
+// POSIX shells take the command as "$@" after a $0 placeholder; fish has no
+// $0 and puts every argument after the script in $argv.
+const (
+	posixRunScript = `exec "$@"`
+	fishRunScript  = `exec $argv`
+)
+
+// shellKind is the quoting style of a shell, from its name or, for a link
+// such as /bin/sh, the name of the file it points to. It is "" for a shell
+// nemo cannot hand a command to safely (csh, tcsh, nushell, elvish, ...).
+func shellKind(path string) string {
+	if k := shellKinds[strings.TrimPrefix(baseName(path), "-")]; k != "" {
+		return k
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return shellKinds[baseName(real)]
+	}
+	return ""
+}
 
 // spawnArgs works out what a terminal block starts (TERM-SPAWN-001,
 // TERM-SHELL-001): the executable's path, its argv (argv[0] included) and,
@@ -202,6 +221,19 @@ func spawnArgs(opts TerminalOptions) (path string, argv []string, kind string, e
 	if path, err = lookPath(shell); err != nil {
 		return "", nil, "", err
 	}
+	var script []string
+	switch shellKind(path) {
+	case "posix":
+		script = []string{"-c", posixRunScript, "nemo-run"}
+	case "fish":
+		script = []string{"-c", fishRunScript}
+	default:
+		// A shell whose syntax nemo cannot rely on (the csh family,
+		// nushell, elvish, unknown ones): the command starts directly,
+		// without startup files, as the reference does for csh and tcsh.
+		// interactive then has nothing to apply to.
+		return direct()
+	}
 	argv = []string{baseName(shell)}
 	if login {
 		argv = append(argv, "-l")
@@ -209,7 +241,7 @@ func spawnArgs(opts TerminalOptions) (path string, argv []string, kind string, e
 	if opts.Interactive {
 		argv = append(argv, "-i")
 	}
-	argv = append(argv, "-c", runScript, "nemo-run")
+	argv = append(argv, script...)
 	return path, append(argv, command...), "", nil
 }
 
