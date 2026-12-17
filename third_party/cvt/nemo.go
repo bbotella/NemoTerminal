@@ -5,6 +5,7 @@ package cvt
 // exposes state that nemo's capture formats read.
 
 import (
+	"fmt"
 	"image/color"
 	"io"
 	"sort"
@@ -129,4 +130,48 @@ func (e *Emulator) Reply(s string) {
 // a query for that color then goes unanswered.
 func (e *Emulator) SetDefaultColors(fg, bg, cur color.Color) {
 	e.defaultFg, e.defaultBg, e.defaultCur = fg, bg, cur
+}
+
+// CheckState reports the first inconsistency it finds in the emulator's
+// bookkeeping, or nil. The main screen and the current one (the alternate
+// screen is sized when it is entered) must have a Width×Height buffer with
+// rows of Width cells, one wrap state per row and one used bound per row,
+// never negative (it may pass Width: a wide character in the last column
+// marks its second half, and readers cut the bound to Width). The cursor
+// must be on the screen, and the scrollback must hold no more lines than its
+// limit, each with a wrap state. It is meant for tests and fuzzing.
+func (e *Emulator) CheckState() error {
+	w, h := e.Width(), e.Height()
+	for i := range e.scrs {
+		s := &e.scrs[i]
+		if i > 0 && s != e.scr {
+			continue
+		}
+		if s.buf.Width() != w || s.buf.Height() != h || len(s.buf.Lines) != h {
+			return fmt.Errorf("screen %d buffer is %dx%d (%d rows), want %dx%d", i, s.buf.Width(), s.buf.Height(), len(s.buf.Lines), w, h)
+		}
+		if len(s.wrap) != h || len(s.used) != h {
+			return fmt.Errorf("screen %d has %d wrap states and %d used bounds for %d rows", i, len(s.wrap), len(s.used), h)
+		}
+		for y, line := range s.buf.Lines {
+			if len(line) != w {
+				return fmt.Errorf("screen %d row %d has %d cells, want %d", i, y, len(line), w)
+			}
+			if s.used[y] < 0 {
+				return fmt.Errorf("screen %d row %d used bound %d is negative", i, y, s.used[y])
+			}
+		}
+	}
+	if p := e.scr.cur.Position; p.X < 0 || p.X >= w || p.Y < 0 || p.Y >= h {
+		return fmt.Errorf("cursor at %v outside %dx%d", p, w, h)
+	}
+	if sb := e.Scrollback(); sb != nil {
+		if sb.Len() > sb.MaxLines() {
+			return fmt.Errorf("scrollback holds %d lines, limit %d", sb.Len(), sb.MaxLines())
+		}
+		if len(sb.wraps) != len(sb.lines) {
+			return fmt.Errorf("scrollback has %d wrap states for %d lines", len(sb.wraps), len(sb.lines))
+		}
+	}
+	return nil
 }

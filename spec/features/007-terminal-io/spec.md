@@ -332,6 +332,15 @@ the height shrinks, blank rows below the cursor are dropped first and then rows 
 scrollback; when the height grows, rows come back from the scrollback. The alternate screen is not
 reflowed: it is cut or padded and its soft wraps are dropped when the width changes.
 
+### TERM-RESIZE-004: Reflow cost
+Verification: unit
+Source: nemo-choice. A resize MUST cost time and memory in proportion to what the emulator keeps afterwards (the
+screen and at most a full scrollback at the new size), not to the length of the scrollback divided by the new
+width. Lines are wrapped anew from the newest backwards, and the work stops once the new screen and a full
+scrollback exist; for a line that crosses that point only the rows that are kept are built, after counting its
+rows without storing them. The result is the same as wrapping every line: the same rows, soft wraps, cursor and
+pending-wrap state (TERM-RESIZE-003).
+
 ### CLI-IO-001: block send, send-key and capture
 Verification: conformance
 `block send`, `block send-key` and `block capture` are the top-level `send`, `send-key` and `capture` under
