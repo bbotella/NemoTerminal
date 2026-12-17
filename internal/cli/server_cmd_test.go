@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,5 +84,30 @@ func TestNemoEnvWinsOverRex(t *testing.T) {
 	t.Setenv("NEMO_STATE_DIR", "")
 	if got := env("STATE_DIR"); got != "/rex/state" {
 		t.Errorf("env(STATE_DIR) = %q, want the REX_ fallback", got)
+	}
+}
+
+// covers: CLI-SKILL-017
+func TestClientEnvNotADefault(t *testing.T) {
+	t.Setenv("NEMO_CLIENT", "client:bogus")
+	t.Setenv("REX_CLIENT", "client:bogus")
+	// Never reach a real server: a socket path in an empty directory.
+	dir := t.TempDir()
+	for _, k := range []string{"REX_SERVER", "REX_RUNTIME_DIR", "REX_STATE_DIR", "REX_BLOCK", "REX_SESSION"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("NEMO_RUNTIME_DIR", dir)
+	t.Setenv("NEMO_STATE_DIR", dir)
+	g := &globals{server: "unix://" + filepath.Join(dir, "none.sock"), timeout: time.Second}
+	cmd := newActionsCmd(g)
+	cmd.SetArgs(nil)
+	var out, errb strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&errb)
+	// Without a server the command fails to connect, but it must not fail
+	// with the "client actions" refusal that only -C may trigger.
+	_ = cmd.Execute()
+	if strings.Contains(errb.String()+out.String(), "client actions are not available") {
+		t.Errorf("NEMO_CLIENT/REX_CLIENT treated as -C: %s", errb.String())
 	}
 }

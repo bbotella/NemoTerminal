@@ -10,5 +10,5 @@
 - [x] T7 `skill remove`, including older skill directories (CLI-SKILL-011)
 - [x] T8 guide, `skill show`, `__internal skill`, `__internal session-start` (CLI-SKILL-014, CLI-SKILL-015)
 - [x] T9 `NEMO_*` over `REX_*` in the CLI (OPS-ENV-001)
-- [ ] T10 record DEV-006 (guide and hook text are nemo's own) in `spec/deviations.md`
-- [ ] T11 `NEMO_CLIENT`/`REX_CLIENT` default for `-C` (open question)
+- [x] T10 record that the guide and hook text are nemo's own (DEV-008)
+- [x] T11 `NEMO_CLIENT`/`REX_CLIENT` are not a default for `-C`, as observed (CLI-SKILL-017)

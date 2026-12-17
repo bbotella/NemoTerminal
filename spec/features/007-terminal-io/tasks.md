@@ -9,4 +9,4 @@
 - [x] T7 non-blocking writes, kill escalation (TERM-WRITE-002, TERM-CLOSE-001)
 - [x] T8 unit tests for T7 and env precedence
 - [x] T9 the data stream `/api/data` (spike S2), needed by 013-attach
-- [ ] T10 resize from attached clients (TERM-RESIZE-001)
+- [x] T10 resize from attached clients (TERM-RESIZE-001)

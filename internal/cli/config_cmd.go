@@ -248,7 +248,7 @@ func newActionsCmd(g *globals) *cobra.Command {
 		Short: "Show which actions the server (or a chosen client) can perform",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if g.client != "" || env("CLIENT") != "" {
+			if g.client != "" { // only -C; the env variable is not read (CLI-SKILL-017)
 				return exitErr(exitTarget, errors.New("client actions are not available: nemo has no app clients yet"))
 			}
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {

@@ -235,10 +235,7 @@ func runScript(ctx context.Context, cmd *cobra.Command, g *globals, o *doOpts, c
 	if err != nil {
 		return err
 	}
-	clientID := g.client
-	if clientID == "" {
-		clientID = env("CLIENT")
-	}
+	clientID := g.client // only -C: NEMO_CLIENT/REX_CLIENT are not read, as observed
 	dir := ""
 	if o.eval == "" {
 		dir = nlua.ScriptDir(chunk)
@@ -466,13 +463,10 @@ func printRawResult(w io.Writer, raw json.RawMessage, indent bool) error {
 	return printResult(w, v, indent)
 }
 
-// targetClient resolves -C (or NEMO_CLIENT/REX_CLIENT); without one, the
-// server picks the default app client (LUA-DO-002).
+// targetClient resolves -C; without it the server picks the default app
+// client (LUA-DO-002). NEMO_CLIENT/REX_CLIENT are not read, as observed.
 func targetClient(ctx context.Context, g *globals, cc *nlua.ConnCaller) (string, error) {
 	q := g.client
-	if q == "" {
-		q = env("CLIENT")
-	}
 	raw, err := cc.Call(ctx, "target.resolve", map[string]any{"kinds": []string{"client"}, "queries": []string{q}})
 	var out struct {
 		Results []struct {

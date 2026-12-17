@@ -162,11 +162,15 @@ Wherever the CLI reads one of its variables (`BLOCK`, `SESSION`, `SERVER`, `CONF
 `NEMO_name` and falls back to `REX_name` when that is unset or empty, so a `NEMO_*` value always wins
 (constitution §4.3). The server sets both names in every pane (TERM-ENV-001).
 
+### CLI-SKILL-017: No client default from the environment
+Verification: unit
+`-C` is the only way to pick a client. `NEMO_CLIENT` and `REX_CLIENT` are not read as its default: with
+`REX_CLIENT` set to an unknown client, the reference's `open`, `actions` and `do -e` behave exactly as
+without it (observed).
+
 ## Open questions
-- `NEMO_CLIENT`/`REX_CLIENT` as a default for `-C` (the reference sets `REX_CLIENT` in its panes) is not
-  read yet; to be settled with the client features.
-- `NEMO_RUNTIME_DIR` and `NEMO_STATE_DIR` have no `REX_*` alias; the reference's own names for these
-  are not observed yet.
+- None open. (Settled: `REX_CLIENT` is not a default for `-C`, see CLI-SKILL-017; `NEMO_RUNTIME_DIR` and
+  `NEMO_STATE_DIR` accept `REX_*` aliases like the other variables.)
 
 ## Changelog
 - 2026-12-17: first draft from the reference's observed behaviour.

@@ -162,3 +162,33 @@ func TestDataStreamExit(t *testing.T) {
 		t.Fatalf("late attach: exit %v, snapshot %q", exit, snap)
 	}
 }
+
+// covers: TERM-RESIZE-001
+func TestDataStreamResizeReachesProgram(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	cr := c.createSession("winch", cmdBlock("/bin/sh", "-c", "while read x; do stty size; done"))
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	c.call("session.attach", map[string]any{"session_id": sid}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d, err := c.OpenTerminal(ctx, sid, bid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Resize(ctx, 77, 33); err != nil {
+		t.Fatal(err)
+	}
+	// The program sees the new size once the frame is handled; ask until it does.
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(c.capture(sid, bid), "33 77") {
+		if time.Now().After(deadline) {
+			t.Fatalf("stty never reported 33 77; screen:\n%s", c.capture(sid, bid))
+		}
+		if err := d.Input(ctx, []byte("\n")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
