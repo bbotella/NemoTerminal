@@ -44,6 +44,8 @@ The validation infrastructure is built first, so every later feature starts by w
   handles, from the docs (Rex 1.0.1 lacks them: re-verify when it ships them); actions run concurrently, each in its own coroutine.
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
+- [x] **018-terminfo**: `nemo terminfo status|setup|remove|show`, nemo's own `xterm-rex` entry, and the TERM
+  a new pane gets.
 - [x] **017-layout-ops**: `move`, `swap`, `focus` (blocks, windows, directions), `window move`, `session move`,
   and the matching control methods.
 
@@ -56,5 +58,5 @@ and nemo. Known open items, none blocking:
   the docs.
 
 ## Later (not phase 0)
-SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo` (DEV-025), Windows, the
+SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo host` and `--system` (DEV-025), Windows, the
 compositor TUI (Option A), and phase 1 onwards (client core and native apps).
