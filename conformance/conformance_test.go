@@ -176,9 +176,8 @@ func TestScenarios(t *testing.T) {
 			if u := os.Getenv("USER"); u != "" {
 				st.norm.Replace[" acting as "+u] = " acting as $USER"
 			}
-			// The user's uid, and the name the platform gives a process
-			// started as sh (bash on macOS, sh or dash on Linux), differ
-			// between machines.
+			// The user's ids, the platform and the name of a process
+			// started as sh differ between machines.
 			st.norm.Replace[fmt.Sprintf("uid %d over ", os.Getuid())] = "uid $UID over "
 			st.norm.Replace[fmt.Sprintf(`"display": "uid %d"`, os.Getuid())] = `"display": "uid $UID"`
 			st.norm.Replace[fmt.Sprintf(`"uid": %d,`, os.Getuid())] = `"uid": $UID,`
@@ -186,7 +185,13 @@ func TestScenarios(t *testing.T) {
 			for _, p := range []string{"macos", "linux"} {
 				st.norm.Replace[`"platform": "`+p+`"`] = `"platform": "$PLATFORM"`
 			}
-			for _, sh := range []string{"sh", "bash", "dash"} {
+			// A process started as sh is named after the file run: sh on
+			// Linux, bash on macOS, whose /bin/sh runs bash.
+			shNames := []string{"sh"}
+			if runtime.GOOS == "darwin" {
+				shNames = []string{"bash"}
+			}
+			for _, sh := range shNames {
 				st.norm.Replace[`"name":"`+sh+`"}`] = `"name":"$SH"}`
 			}
 			mu.Lock()

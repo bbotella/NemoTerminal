@@ -39,13 +39,8 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
 
 ## Install
 
-nemo needs Go 1.27 or later and runs on macOS and Linux.
-
-```sh
-go install github.com/bbotella/NemoTerminal/cmd/nemo@latest
-```
-
-Or from a checkout:
+nemo needs Go 1.27 or later and runs on macOS and Linux. Build it from a checkout (`go install …@latest`
+does not work yet: the vendored terminal engine is wired in with a `replace` directive, which it ignores):
 
 ```sh
 git clone https://github.com/bbotella/NemoTerminal.git
@@ -157,7 +152,7 @@ make ghostty-test   # the same tests with the libghostty-vt engine (needs make g
 ```
 
 CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux and
-macOS for every push and pull request.
+macOS for every push to `main` and every pull request.
 
 The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
 the real Rex, each in an isolated server with its own home and socket; it never touches a server you are
