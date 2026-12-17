@@ -5,6 +5,7 @@ package cvt
 import (
 	"image/color"
 	"io"
+	"slices"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -101,7 +102,10 @@ func NewEmulator(w, h int) *Emulator {
 	t.scrs[1].cb = &t.cb
 	t.parser = ansi.NewParser()
 	t.parser.SetParamsSize(parser.MaxParamsSize)
-	t.parser.SetDataSize(1024 * 1024 * 4) // 4MB data buffer
+	// nemo patch: the data buffer starts small and grows as a sequence's
+	// payload needs it, up to the same 4 MiB (see growData), instead of
+	// taking 4 MiB for every terminal up front.
+	t.parser.SetDataSize(minSeqData)
 	t.parser.SetHandler(ansi.Handler{
 		Print:     t.handlePrint,
 		Execute:   t.handleControl,
@@ -309,6 +313,30 @@ func (e *Emulator) Close() error {
 	return e.pw.CloseWithError(io.EOF) //nolint:wrapcheck
 }
 
+// The parser's buffer for a sequence's payload (OSC, DCS, APC, ...) starts
+// at minSeqData and grows to at most maxSeqData; past that the payload is
+// cut, as the parser does when its buffer is full (nemo patch).
+const (
+	minSeqData = 4 << 10
+	maxSeqData = 4 << 20
+)
+
+// growData makes room for the next payload byte (nemo patch). The parser
+// keeps what it collected in a buffer of a fixed size, so a full one is
+// copied into one four times larger, up to maxSeqData. A buffer left large
+// by an earlier sequence goes back to minSeqData when the next one starts.
+func (e *Emulator) growData() {
+	d := e.parser.Data()
+	switch {
+	case len(d) == 0 && cap(d) > minSeqData:
+		e.parser.SetDataSize(minSeqData)
+	case len(d) == cap(d) && cap(d) < maxSeqData:
+		saved := slices.Clone(d)
+		e.parser.SetDataSize(min(cap(d)*4, maxSeqData))
+		copy(e.parser.Data(), saved)
+	}
+}
+
 // Write writes data to the terminal output buffer.
 func (e *Emulator) Write(p []byte) (n int, err error) {
 	if e.closed.Load() {
@@ -338,6 +366,9 @@ func (e *Emulator) Write(p []byte) (n int, err error) {
 					continue
 				}
 			}
+		}
+		if s := e.parser.State(); s >= parser.DcsStringState && s <= parser.ApcStringState {
+			e.growData()
 		}
 		e.parser.Advance(p[i])
 		i++
