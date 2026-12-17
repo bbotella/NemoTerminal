@@ -128,6 +128,7 @@ func newRoot(g *globals) *cobra.Command {
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
+		newGhosttyCmd(g),
 	)
 	return root
 }
