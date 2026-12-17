@@ -6,29 +6,56 @@ A server keeps its sessions across restarts. Programs do not survive a restart; 
 
 ## Requirements
 
-- **PERSIST-SAVE-001** The server saves its sessions shortly after every tree change and once more when it
-  stops, before it ends any program. A snapshot holds, per session: ID, label, active window, creation time;
-  per window: ID, label, layer ID, focused and zoomed blocks, layout (split IDs, directions, ratios); per
-  block: ID, label, creator, flavor, terminal size and the directory of its foreground process.
-- **PERSIST-SAVE-002** The snapshot is written atomically (write, sync, rename). Files are mode 0600 and
-  directories 0700.
-- **PERSIST-PATH-001** A server's snapshot lives at `<state dir>/servers/<id>/`, where `<id>` is derived from
-  the server's endpoint, so servers that share a state directory keep separate snapshots and a client can
-  find one from the endpoint alone. (Rex also uses `servers/<64 hex>/snapshot`; nemo's file format is its
-  own, see DEV-006.)
-- **PERSIST-RESTORE-001** At start the server restores every saved session with the same session, window,
-  split and block IDs, labels and layout, before it accepts connections. Each block starts the user's shell
-  in its saved directory, or in the home directory when that directory no longer exists. (Programs that
-  resume are feature 010.)
-- **PERSIST-RESTORE-002** Session revisions after a restore start above any revision a client saw before
-  it: nemo uses `generation × 10⁹` (observed on Rex: `2000000003` after one restart).
-- **PERSIST-FORMAT-001** The snapshot carries a format version.
-- **PERSIST-FORMAT-002** A server that finds a snapshot with a newer format version refuses to use it and
-  never overwrites it; it starts empty and does not save.
-- **PERSIST-OFF-001** `server run --restore=false` restores nothing and saves nothing; the saved sessions
-  stay for the next normal start.
-- **PERSIST-DISCARD-001** `server stop --discard [--state-dir DIR]` deletes the saved sessions once the
-  server has stopped, or at once when no server runs. If the stop is refused, nothing is deleted.
+### PERSIST-SAVE-001
+Verification: unit
+The server saves its sessions shortly after every tree change and once more when it
+stops, before it ends any program. A snapshot holds, per session: ID, label, active window, creation time;
+per window: ID, label, layer ID, focused and zoomed blocks, layout (split IDs, directions, ratios); per
+block: ID, label, creator, flavor, terminal size and the directory of its foreground process.
+
+### PERSIST-SAVE-002
+Verification: unit
+The snapshot is written atomically (write, sync, rename). Files are mode 0600 and
+directories 0700.
+
+### PERSIST-PATH-001
+Verification: unit
+A server's snapshot lives at `<state dir>/servers/<id>/`, where `<id>` is derived from
+the server's endpoint, so servers that share a state directory keep separate snapshots and a client can
+find one from the endpoint alone. (Rex also uses `servers/<64 hex>/snapshot`; nemo's file format is its
+own, see DEV-006.)
+
+### PERSIST-RESTORE-001
+Verification: unit
+At start the server restores every saved session with the same session, window,
+split and block IDs, labels and layout, before it accepts connections. Each block starts the user's shell
+in its saved directory, or in the home directory when that directory no longer exists. (Programs that
+resume are feature 010.)
+
+### PERSIST-RESTORE-002
+Verification: unit
+Session revisions after a restore start above any revision a client saw before
+it: nemo uses `generation × 10⁹` (observed on Rex: `2000000003` after one restart).
+
+### PERSIST-FORMAT-001
+Verification: unit
+The snapshot carries a format version.
+
+### PERSIST-FORMAT-002
+Verification: unit
+A server that finds a snapshot with a newer format version refuses to use it and
+never overwrites it; it starts empty and does not save.
+
+### PERSIST-OFF-001
+Verification: unit
+`server run --restore=false` restores nothing and saves nothing; the saved sessions
+stay for the next normal start.
+
+### PERSIST-DISCARD-001
+Verification: unit
+`server stop --discard [--state-dir DIR]` deletes the saved sessions once the
+server has stopped, or at once when no server runs. If the stop is refused, nothing is deleted.
+
 
 ## Not saved
 

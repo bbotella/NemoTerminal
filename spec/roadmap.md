@@ -5,7 +5,7 @@ pure-protocol features, whose spec is their `protocols/` file (see `README.md`, 
 The validation infrastructure is built first, so every later feature starts by writing failing tests.
 
 ## M0: validation foundation
-- [ ] **000-harness**: the isolated reference-Rex runner, the testscript setup running against
+- [x] **000-harness**: the isolated reference-Rex runner, the testscript setup running against
   nemo and Rex, the normaliser, golden record/check, `tools/spectrace`, `tools/rexschema` and
   `tools/sockproxy`, plus `spec/deviations.md`.
 - [x] **001-osc7501**: Program Status protocol parser, record store and limits (pure package with
@@ -41,7 +41,7 @@ The validation infrastructure is built first, so every later feature starts by w
 
 ## M4: automation parity
 - [ ] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`.
-- [ ] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
+- [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
 
 ## Later (not phase 0)

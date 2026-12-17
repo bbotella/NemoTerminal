@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// covers: PERSIST-SAVE-001, PERSIST-SAVE-002, PERSIST-PATH-001
+// covers: PERSIST-SAVE-001, PERSIST-SAVE-002, PERSIST-PATH-001, PERSIST-FORMAT-001
 func TestRoundTrip(t *testing.T) {
 	dir := Dir(t.TempDir(), "unix:///tmp/x.sock")
 	if s, err := Load(dir); s != nil || err != nil {

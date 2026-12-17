@@ -81,6 +81,28 @@ The harness consults that file and reports the difference as `deviation`, not `f
 - CI fails if a requirement marked `approved` or later has no covering test, or if a test cites an unknown
   ID.
 
+### Running spectrace
+```
+go run ./tools/spectrace                    # markdown report on stdout
+go run ./tools/spectrace -json              # the same report as JSON
+go run ./tools/spectrace -o spec/TRACE.md   # write the trace file
+go run ./tools/spectrace -check             # the CI gate
+go run ./tools/spectrace -check -strict     # also fail on every uncovered requirement
+```
+- A requirement is a markdown heading of level 2 to 4 under `spec/` whose text starts with an ID
+  (`### EVT-WAIT-001: title` or `### EVT-WAIT-001 — title`), outside fenced code blocks. Its `Status:`,
+  `Source:` and `Verification:` lines follow the heading; a `Status:` line before a file's first
+  requirement applies to every requirement in that file without its own.
+- Citations are `// covers: ID, ID` lines in `*_test.go` files (commas or spaces; any text after the IDs is
+  ignored) and `# covers: ID ID` lines in `spec/behavior/*.txtar`. `research/` and hidden directories are
+  skipped.
+- The report has one row per feature directory or spec file, with covered, uncovered, `manual` and
+  `withdrawn` counts; those last two are not counted for coverage. It then lists cited-but-undefined IDs,
+  IDs defined twice, the uncovered IDs and, per requirement, the tests that cover it.
+- `-check` exits 1 if a test cites an undefined ID, if an ID is defined twice, or if a requirement with
+  status `approved`, `implemented` or `verified` is uncovered. Other uncovered requirements are printed as
+  warnings on stderr; `-strict` turns them into errors.
+
 ## 6. Performance budgets (initial; refined after the first Rex measurements)
 | Metric | Budget |
 |---|---|
