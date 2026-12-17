@@ -46,14 +46,13 @@ Recommendation: adopt it, in steps, starting as an opt-in build. Details at the 
   x86_64 (gnu ABI), wasm32 and others.
 
 ## What the reference uses
-`go version -m` on the reference binary (it reads the module list Go embeds in every binary; nothing is
-disassembled) shows `go.mitchellh.com/libghostty v0.0.0-20261123035439-5bbe1d0d0990`: Go bindings for
-libghostty-vt by Ghostty's author. They are MIT, written with cgo, link the static library through
+`go version -m` on the reference binary (it reads the build information Go embeds in every binary, as
+constitution §4.2 allows; nothing is disassembled) shows
+`go.mitchellh.com/libghostty v0.0.0-20261123035439-5bbe1d0d0990`: Go bindings for libghostty-vt by
+Ghostty's author. They are MIT, written with cgo, link the static library through
 pkg-config, and have no other Go dependencies. Their README states that the Go API is not stable yet.
 That version of the bindings builds Ghostty at commit `74d1983f27eb004ef442c8353bd703eba19c93b6`, a
-snapshot of `main` from before `vt-1.1.0`. The symbol and type names visible with `strings` (terminal,
-formatter, snapshot encoder and decoder, key, mouse and Kitty graphics APIs, `vt_write_until`, compress)
-match these bindings. No libghostty-vt version string is embedded.
+snapshot of `main` from before `vt-1.1.0`.
 
 The spike uses the newest bindings, `v0.0.0-20261210190507-cb560b30038f` (pin: Ghostty
 `eab9d18bcf61cf4899616fdc6ece62db7914f26d`), against the `vt-1.1.0` release. The only header difference
