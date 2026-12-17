@@ -32,9 +32,19 @@ bytes (decoded from base64url). Bytes after the ticket are ignored.
 
 ### DATA-HS-002: Accept
 Verification: conformance
-On success the server sends ACCEPT: `0x81`, a 16-byte channel ID, a little-endian u32 (60000 observed;
-nemo sends the ticket lifetime in milliseconds), and the 8-byte channel nonce, little-endian. 29 bytes in
-all. Data frames follow.
+On success the server sends ACCEPT, 32 bytes in all:
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0 | 1 | `0x81` |
+| 1 | 16 | channel ID: random, different on every data connection, unrelated to the ticket |
+| 17 | 3 | zero |
+| 20 | 4 | little-endian u32, always 60000 in the reference; nemo sends the ticket lifetime in milliseconds, which is the same value |
+| 24 | 8 | little-endian u64 channel nonce, random per connection |
+
+In `rex.data.terminal.v1` the nonce is the number that marks the stream's in-band control messages
+(DATA-TERM-001), so a program cannot forge one without knowing it. nemo's own subprotocol does not use it
+in-band; it is random and never zero. Data frames follow.
 
 ### DATA-HS-003: Reject
 Verification: conformance
@@ -52,11 +62,27 @@ The close reason text is `data handshake rejected`.
 
 ### DATA-TERM-001: rex.data.terminal.v1
 Verification: conformance
-Source: rex-observed, nemo-choice for the refusal. In the reference, the first data frame of
-`rex.data.terminal.v1` is a terminal snapshot serialised in libghostty-vt's own format (it starts with
-the bytes `GHOSTSNP`). nemo cannot produce that format until it uses libghostty-vt (architecture,
-phase 1), so nemo refuses `rex.data.terminal.v1`: `data.connect` naming it succeeds, and the data
-connection is rejected with reason `0x07`. Listed as DEV-005.
+Source: rex-observed, nemo-choice for the refusal. In the reference, the frames of
+`rex.data.terminal.v1` after ACCEPT are (informative; observed on Rex 1.0.1):
+- The first is a terminal snapshot serialised in libghostty-vt's own format (it starts with the bytes
+  `GHOSTSNP`).
+- After it, each binary message is a run of the program's output bytes exactly as written, with no type
+  byte or header: echoed input, CR LF, escape sequences such as OSC 0 and OSC 7501, and BEL all arrive
+  verbatim. A message holds whatever one read returned.
+- Server events that concern the stream are carried in-band in the same byte stream, as an APC string
+  `ESC _ rex1 ; NONCE ; JSON ESC \`, where NONCE is the ACCEPT nonce in decimal and JSON is an object with
+  a `type`. Seen: `{"type":"resize","cols":…,"rows":…,"cell_width_px":…,…}` after a block resize, and
+  `{"type":"child_exited","exit_code":N}` when the program exits. The connection stays open after the
+  exit; a connection opened after the exit gets the snapshot followed by the same `child_exited` message.
+  Bell, title and program-status sequences are not turned into such messages.
+- No client-to-server message was found to do anything: raw bytes, and bytes prefixed with `0x02`,
+  `0x03`, `0x04`, `0x10`, `0x11` or `0x20`, neither reached the program nor closed the connection.
+- An idle connection stayed open for 150 s without any server message, so the u32 60000 of ACCEPT is not
+  an idle timeout of the server's (its meaning is still not known).
+
+nemo cannot produce the snapshot format until it uses libghostty-vt (architecture, phase 1), so nemo
+refuses `rex.data.terminal.v1`: `data.connect` naming it succeeds, and the data connection is rejected
+with reason `0x07`. Listed as DEV-005.
 
 ### DATA-TERM-002: nemo.data.terminal.v1
 Verification: unit
@@ -79,8 +105,15 @@ Source: nemo-choice. A data connection whose unsent OUTPUT exceeds 8 MiB is clos
 reattaches and gets a fresh snapshot. A slow data client never slows the program or other clients.
 
 ## Open questions
-- Q1: the meaning of ACCEPT's 16-byte field and the u32 (60000) are inferred, not confirmed.
-- Q2: frames of `rex.data.terminal.v1` after the snapshot are not yet probed.
+- Q1 (settled, except the u32's purpose): ACCEPT is 32 bytes, not 29 as first recorded. Comparing ten
+  connections showed a 16-byte field that is random per connection and unrelated to the ticket, then three
+  zero bytes, then the u32 60000 (unchanged when the ticket was used 5 s after it was issued, and not
+  enforced as an idle timeout in 150 s), then an 8-byte nonce that reappears in decimal in the in-band
+  control messages (DATA-TERM-001). nemo now sends the same layout (DATA-HS-002). What the u32 is for
+  could not be observed.
+- Q2 (settled): frames after the snapshot are raw output plus in-band APC control messages
+  (DATA-TERM-001). The client-to-server message format could not be found by probing.
 
 ## Changelog
 - 2026-12-17: first draft from spike S2.
+- 2026-12-17: ACCEPT corrected to 32 bytes; `rex.data.terminal.v1` frames after the snapshot documented.

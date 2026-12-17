@@ -30,14 +30,19 @@ const (
 	FrameResize   byte = 0x21
 
 	TicketBytes = 16
-	AcceptBytes = 1 + 16 + 4 + 8
+	// AcceptBytes is the size of ACCEPT: type, channel ID, three zero
+	// bytes, lifetime, nonce (DATA-HS-002).
+	AcceptBytes = 1 + 16 + 3 + 4 + 8
 )
 
-// Accept is the server's ACCEPT message.
+// Accept is the server's ACCEPT message (DATA-HS-002).
 type Accept struct {
+	// ChannelID is random per data connection.
 	ChannelID [16]byte
-	Lifetime  uint32
-	Nonce     uint64
+	// Lifetime is the u32 that follows; the reference always sends 60000.
+	Lifetime uint32
+	// Nonce marks the stream's in-band control messages.
+	Nonce uint64
 }
 
 // Marshal encodes an ACCEPT message.
@@ -45,8 +50,9 @@ func (a Accept) Marshal() []byte {
 	b := make([]byte, AcceptBytes)
 	b[0] = DataAccept
 	copy(b[1:17], a.ChannelID[:])
-	binary.LittleEndian.PutUint32(b[17:21], a.Lifetime)
-	binary.LittleEndian.PutUint64(b[21:29], a.Nonce)
+	// b[17:20] stay zero.
+	binary.LittleEndian.PutUint32(b[20:24], a.Lifetime)
+	binary.LittleEndian.PutUint64(b[24:32], a.Nonce)
 	return b
 }
 
@@ -60,8 +66,8 @@ func ParseAccept(b []byte) (Accept, error) {
 		return a, errors.New("malformed data handshake reply")
 	}
 	copy(a.ChannelID[:], b[1:17])
-	a.Lifetime = binary.LittleEndian.Uint32(b[17:21])
-	a.Nonce = binary.LittleEndian.Uint64(b[21:29])
+	a.Lifetime = binary.LittleEndian.Uint32(b[20:24])
+	a.Nonce = binary.LittleEndian.Uint64(b[24:32])
 	return a, nil
 }
 
