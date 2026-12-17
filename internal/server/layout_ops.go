@@ -397,8 +397,8 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		return nil, blockNotFound(*req.AnchorBlockID)
 	}
 	if src != dst { // TREE-CAP-003: a block from elsewhere adds a pane
-		if n := len(dst.blocks()) + 1; n > maxPanes {
-			return nil, errPaneCap(dst.ID, n)
+		if n, max := len(dst.blocks())+1, s.paneLimit(); n > max {
+			return nil, errPaneCap(dst.ID, n, max)
 		}
 	}
 	if src == nil {
@@ -779,8 +779,8 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 			return nil, proto.Errorf("not_found", "window %s not found", *req.BeforeWindowID)
 		}
 	}
-	if len(dst.Windows) >= maxWindows { // TREE-CAP-002
-		return nil, errWindowCap("moving another in")
+	if max := s.windowLimit(); len(dst.Windows) >= max { // TREE-CAP-002
+		return nil, errWindowCap(max, "moving another in")
 	}
 	blocks := w.blocks()
 	// Leave the source session. It stays even when this was its last window

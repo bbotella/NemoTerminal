@@ -521,7 +521,8 @@ checked (nemo-choice; nemo makes none today).
 
 ### TREE-CAP-001: At most 64 sessions
 Verification: unit, conformance
-Source: rex-observed. `session.create` on a server that already has 64 or more sessions fails with
+Source: rex-observed. The limit of 64 is the default; `limits.sessions` changes it
+(CFG-SET-004, nemo-choice, DEV-053), and the messages name the limit in force. `session.create` on a server that already has 64 or more sessions fails with
 `conflict` (409), message `server already has its maximum of 64 sessions; destroy one before creating
 another`, and creates nothing. The limit is checked only there: restoring saved sessions at start-up
 (PERSIST-RESTORE-001) restores every one, even beyond 64, and later creations are refused until fewer
@@ -530,7 +531,8 @@ destination. `nemo new` and `nemo session new` print the error and exit 1, as ev
 
 ### TREE-CAP-002: At most 64 windows per session
 Verification: unit, conformance
-Source: rex-observed. A session holds at most 64 windows. `session.new_window` on a session that has 64
+Source: rex-observed. The limit of 64 is the default; `limits.windows` changes it
+(CFG-SET-004, nemo-choice, DEV-053), and the messages name the limit in force. A session holds at most 64 windows. `session.new_window` on a session that has 64
 fails with `conflict`, message `limit reached: the session already has its maximum of 64 windows; close one
 before opening another`; `session.transfer_window` into such a session fails with the same message
 ending `close one before moving another in`. `session.create` with more than 64 `initial_windows` fails
@@ -538,7 +540,8 @@ with that first message prefixed by `initial_windows[64]: ` and creates nothing.
 
 ### TREE-CAP-003: At most 64 panes per window
 Verification: unit, conformance
-Source: rex-observed. A window holds at most 64 placed blocks. A request that would leave a window with
+Source: rex-observed. The limit of 64 is the default; `limits.panes` changes it
+(CFG-SET-004, nemo-choice, DEV-053), and the messages name the limit in force. A window holds at most 64 placed blocks. A request that would leave a window with
 more fails with `conflict`, message `limit reached: window WINDOW_ID would have N panes, more than its
 maximum of 64; close a pane or use another window`, and changes nothing: `session.new_split` (N counts
 the blocks of its layout), `session.new_window` and `session.create` with a layout of more than 64 blocks

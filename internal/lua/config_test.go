@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -620,5 +621,40 @@ rex.action{ name = "small", title = "S", run = function() assert(#string.rep("ab
 	}
 	if _, err := c.RunAction(context.Background(), RunRequest{Name: "small"}); err != nil {
 		t.Errorf("small string.rep: %v", err)
+	}
+}
+
+// TestTerminalAndLimitSettings checks the shapes the terminal.* and limits.*
+// settings take: good values are kept, others are errors and kept out.
+//
+// covers: CFG-SET-003, CFG-SET-004
+func TestTerminalAndLimitSettings(t *testing.T) {
+	c := load(t, `rex.set("limits.sessions", 200)
+rex.set("limits.windows", 1)
+rex.set("limits.panes", 100000)
+rex.set("terminal.program", "rex")
+rex.set("terminal.program_version", false)
+rex.set("limits.sessions", 0)
+rex.set("limits.windows", 1.5)
+rex.set("limits.panes", "10")
+rex.set("limits.panes", 100001)
+rex.set("terminal.program", 42)
+rex.set("terminal.program", "a=b")
+`)
+	var kept []string
+	for _, s := range c.Settings {
+		kept = append(kept, fmt.Sprintf("%s=%v", s.Key, s.Value))
+	}
+	if got, want := strings.Join(kept, " "), "limits.sessions=200 limits.windows=1 limits.panes=100000 terminal.program=rex terminal.program_version=false"; got != want {
+		t.Errorf("kept %s\nwant %s", got, want)
+	}
+	errs := 0
+	for _, d := range c.Diagnostics {
+		if d.Severity == "error" {
+			errs++
+		}
+	}
+	if errs != 6 {
+		t.Errorf("%d errors, want 6: %v", errs, c.Diagnostics)
 	}
 }

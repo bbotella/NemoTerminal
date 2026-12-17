@@ -249,7 +249,8 @@ an action takes any arguments.
 Verification: unit
 `rex.set(key, value)` sets a dotted setting while the file loads. The keys nemo knows are
 `resume.defaults`, `resume.trust` and everything below `resume.trust.`, which feature 010 reads
-(RESUME-RULE-060), and `terminal.program` and `terminal.program_version` (CFG-SET-003). Any other key is a warning: `rex.set: this version of Rex does not know the setting
+(RESUME-RULE-060), `terminal.program` and `terminal.program_version` (CFG-SET-003), and `limits.sessions`, `limits.windows`
+and `limits.panes` (CFG-SET-004). Any other key is a warning: `rex.set: this version of Rex does not know the setting
 "KEY", so this line has no effect`.
 
 ### CFG-SET-002: Setting shapes
@@ -269,6 +270,15 @@ Source: nemo-choice
 `TERM_PROGRAM_VERSION` (TERM-ENV-003). Each takes a string of 1 to 64 printable characters without
 `=`, or `false` for none; anything else is an error and records nothing. The last line setting a key
 wins. `config check` lists them among the settings, and the resume rules do not see them.
+
+### CFG-SET-004: Tree limits
+Verification: unit
+Source: nemo-choice (DEV-053)
+`limits.sessions`, `limits.windows` and `limits.panes` replace the tree's limits (TREE-CAP-001..003), 64 each
+by default: the sessions of the server, the windows of a session, the panes of a window. Each takes a whole
+number from 1 to 100000; anything else is an error and records nothing. The last line setting a key wins.
+The limits in force are those of the configuration the server last read successfully, checked whenever
+something would be added; lowering one closes nothing, it only refuses more.
 
 ## The server
 

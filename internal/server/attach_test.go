@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -458,4 +460,45 @@ func TestCapsOnChanges(t *testing.T) {
 	// Moves within the window and swaps across windows are allowed.
 	c.call("session.move_block", map[string]any{"session_id": sid, "block_id": blocks[2].BlockID, "anchor_block_id": blocks[0].BlockID, "side": "before"}, nil)
 	c.call("session.swap_blocks", map[string]any{"session_id": sid, "block_id": nw.BlockIDs[0], "other_block_id": a}, nil)
+}
+
+// TestLimitsFromConfig checks that the limits.* settings replace the
+// default limits, upward and downward, and that the refusals name them.
+//
+// covers: CFG-SET-004, TREE-CAP-001, TREE-CAP-002, TREE-CAP-003
+func TestLimitsFromConfig(t *testing.T) {
+	dir := shortDir(t)
+	path := filepath.Join(dir, "init.lua")
+	src := "rex.set(\"limits.sessions\", 70)\nrex.set(\"limits.windows\", 2)\nrex.set(\"limits.panes\", 1)\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := startServer(t, func(c *Config) { c.ConfigPath = path })
+	c := dial(t, ts)
+	// 70 sessions, past the default of 64.
+	var first string
+	for i := 0; i < 70; i++ {
+		cr := c.createDetached(fmt.Sprint("s", i), nil)
+		if i == 0 {
+			first = cr.SessionID
+		}
+	}
+	if err := c.callAny("session.create", map[string]any{"label": "over"}); err == nil ||
+		err.Message != "server already has its maximum of 70 sessions; destroy one before creating another" {
+		t.Fatalf("71st session: %v", err)
+	}
+	c.attach(first)
+	c.call("session.destroy", map[string]any{"session_id": first}, nil)
+	// Two windows, one pane each.
+	cr := c.createSession("w", cmdBlock("sleep", "60"))
+	if err := c.callAny("session.new_split", map[string]any{"session_id": cr.SessionID,
+		"anchor_id": cr.InitialWindows[0].BlockIDs[0], "direction": "horizontal", "side": "after",
+		"layout": cmdBlock("sleep", "60")}); err == nil || !strings.Contains(err.Message, "more than its maximum of 1;") {
+		t.Errorf("second pane: %v", err)
+	}
+	c.call("session.new_window", map[string]any{"session_id": cr.SessionID, "layout": cmdBlock("sleep", "60")}, nil)
+	if err := c.callAny("session.new_window", map[string]any{"session_id": cr.SessionID, "layout": cmdBlock("sleep", "60")}); err == nil ||
+		!strings.Contains(err.Message, "maximum of 2 windows") {
+		t.Errorf("third window: %v", err)
+	}
 }

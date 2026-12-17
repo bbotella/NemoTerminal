@@ -802,7 +802,20 @@ func argsSchema(v lua.LValue) (any, error) {
 // and resume.trust with what lies below it (feature 010 reads them).
 func knownSetting(key string) bool {
 	return key == "resume.defaults" || key == "resume.trust" || strings.HasPrefix(key, "resume.trust.") ||
-		key == "terminal.program" || key == "terminal.program_version"
+		key == "terminal.program" || key == "terminal.program_version" ||
+		key == "limits.sessions" || key == "limits.windows" || key == "limits.panes"
+}
+
+// maxLimit bounds the limits.* settings (CFG-SET-004).
+const maxLimit = 100000
+
+// limitValue checks a limits.* value: a whole number from 1 to maxLimit.
+func limitValue(key string, v lua.LValue) string {
+	n, ok := v.(lua.LNumber)
+	if !ok || float64(n) != math.Trunc(float64(n)) || n < 1 || n > maxLimit {
+		return fmt.Sprintf("rex.set: %q takes a whole number from 1 to %d", key, maxLimit)
+	}
+	return ""
 }
 
 // termProgramValue checks a terminal.program or terminal.program_version
@@ -840,6 +853,8 @@ func settingShape(key string, v lua.LValue) string {
 	switch {
 	case key == "terminal.program" || key == "terminal.program_version":
 		return termProgramValue(key, v)
+	case strings.HasPrefix(key, "limits."):
+		return limitValue(key, v)
 	case key == "resume.defaults":
 		if v.Type() != lua.LTBool {
 			return fmt.Sprintf("rex.set: %q takes true or false, not %s", key, typeName(v))

@@ -76,11 +76,11 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if perr != nil {
 		return nil, perr
 	}
-	if len(sess.Windows) >= maxWindows { // TREE-CAP-002
-		return nil, errWindowCap("opening another")
+	if max := s.windowLimit(); len(sess.Windows) >= max { // TREE-CAP-002
+		return nil, errWindowCap(max, "opening another")
 	}
-	if n := req.Layout.count(); n > maxPanes { // TREE-CAP-003
-		return nil, errPaneCap(proto.NewID("window"), n)
+	if n, max := req.Layout.count(), s.paneLimit(); n > max { // TREE-CAP-003
+		return nil, errPaneCap(proto.NewID("window"), n, max)
 	}
 	root, blocks, _, perr := s.buildLayout(sess, req.Layout)
 	if perr != nil {
@@ -169,8 +169,8 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 		}
 		return nil, proto.Errorf("not_found", "anchor %q not found", anchorID)
 	}
-	if n := len(w.blocks()) + req.Layout.count(); n > maxPanes { // TREE-CAP-003
-		return nil, errPaneCap(w.ID, n)
+	if n, max := len(w.blocks())+req.Layout.count(), s.paneLimit(); n > max { // TREE-CAP-003
+		return nil, errPaneCap(w.ID, n, max)
 	}
 	sub, blocks, splits, perr := s.buildLayout(sess, req.Layout)
 	if perr != nil {
