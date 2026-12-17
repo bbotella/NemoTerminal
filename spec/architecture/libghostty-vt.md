@@ -1,0 +1,234 @@
+# Decision note: libghostty-vt as nemo's terminal engine (spike S3, second round)
+
+Status: spike done, decision pending (recommendation below). Date: 2026-12-17.
+This is a decision note, not a feature spec: it adds no requirement IDs. It extends the S3 outcome in
+`../architecture.md`, which chose `charm.land/cvt` for phase 0 and deferred libghostty-vt.
+
+## Question
+Should nemo's server keep its terminal state in libghostty-vt (Ghostty's terminal library, written in Zig,
+with a C API) through cgo, as the reference does, instead of the patched pure-Go cvt in `third_party/cvt`?
+The trigger is DEV-005: the reference's data stream (`rex.data.terminal.v1`, DATA-TERM-001) opens with a
+snapshot in libghostty-vt's own binary format, which nemo cannot produce, so nemo refuses that subprotocol.
+
+## Short answer
+- It works. An adapter of about 500 lines implements the whole `vt.Terminal` interface over libghostty-vt
+  behind the `ghostty` build tag. With it, `internal/server` passes, and so does the whole conformance
+  suite in nemo mode. Two golden captures that the reference produced (html and vt formats) match it byte
+  for byte.
+- It can produce the `GHOSTSNP` snapshot, so DEV-005 could be closed (see "Closing DEV-005").
+- It is faster at parsing output: 15% to 75% less server CPU on single-block workloads.
+- It costs memory: about 82 MiB RSS for one busy block against 33 to 45 MiB, and up to eight times more
+  with many blocks. The reference shows the same numbers. Most of it is uncompressed scrollback pages,
+  which an idle compression pass shrinks about 37 times (measured directly; see Memory).
+- The price is build and supply-chain weight: a pinned Zig toolchain, cgo, a C library that can crash
+  the server, and Go bindings whose author makes no API promises yet.
+
+Recommendation: adopt it, in steps, starting as an opt-in build. Details at the end.
+
+## What libghostty-vt is (as of 1.1.0)
+- The terminal core of Ghostty: VT parser, screen, scrollback, reflow, modes, formatter (plain, VT and
+  HTML), Kitty graphics, key and mouse encoders, search, selection, and a snapshot encoder and decoder.
+  Its only runtime dependency is libc.
+- Releases are tagged `vt-X.Y.Z`, separately from the Ghostty app. The latest is `vt-1.1.0` (commit
+  `58deb5fb92503433c9da25047f9e7932b0ef1a2c`, 2026-12-10). Signed source tarballs, plus a tarball of the
+  Zig packages the build needs, are published with SHA-256 sums for each release, so an offline,
+  checksum-pinned build is possible.
+- Versioning: semantic versioning of the C ABI from 1.0, enforced by an ABI check in upstream CI. Minor
+  releases only add. The snapshot byte format is versioned on its own (envelope: the 8 bytes `GHOSTSNP`,
+  then a u16 format version, currently 1) and is outside the ABI promise.
+- Toolchain: each release needs one Zig minor version. 1.1.0 needs Zig 0.17.x (we used 0.17.1).
+- Licence: MIT. Code linked into the library: highway (Apache-2.0 or BSD-3-Clause), simdutf (Apache-2.0
+  or MIT), translate_c (MIT), uucode (MIT and Unicode-3.0), wuffs (Apache-2.0 or MIT). All are
+  permissive and compatible with Apache-2.0. Unicode-3.0 is permissive too, but constitution §5.3 does
+  not list it by name, so it should be recorded when the dependency is added. Binary releases must carry
+  the MIT notices (`NOTICE`).
+- Platforms tested upstream: Linux x86_64 and aarch64 (glibc and musl), macOS 14+, FreeBSD, Windows
+  x86_64 (gnu ABI), wasm32 and others.
+
+## What the reference uses
+`go version -m` on the reference binary (it reads the module list Go embeds in every binary; nothing is
+disassembled) shows `go.mitchellh.com/libghostty v0.0.0-20261123035439-5bbe1d0d0990`: Go bindings for
+libghostty-vt by Ghostty's author. They are MIT, written with cgo, link the static library through
+pkg-config, and have no other Go dependencies. Their README states that the Go API is not stable yet.
+That version of the bindings builds Ghostty at commit `74d1983f27eb004ef442c8353bd703eba19c93b6`, a
+snapshot of `main` from before `vt-1.1.0`. The symbol and type names visible with `strings` (terminal,
+formatter, snapshot encoder and decoder, key, mouse and Kitty graphics APIs, `vt_write_until`, compress)
+match these bindings. No libghostty-vt version string is embedded.
+
+The spike uses the newest bindings, `v0.0.0-20261210190507-cb560b30038f` (pin: Ghostty
+`eab9d18bcf61cf4899616fdc6ece62db7914f26d`), against the `vt-1.1.0` release. The only header difference
+between those two Ghostty commits is the version number.
+
+## Build recipe (what the spike did)
+`tools/ghostty/build-libghostty-vt.sh` (or `make ghostty`) does the following, all inside a cache
+directory (default `~/.cache/nemo/ghostty`, or `NEMO_GHOSTTY_CACHE`), never in the repository or
+system-wide:
+1. Downloads Zig 0.17.1 for the host from ziglang.org and checks its SHA-256 (the sums of the four
+   supported hosts are written in the script).
+2. Downloads `libghostty-vt-1.1.0.tar.gz` and `libghostty-vt-1.1.0-deps.tar.gz` from
+   `release.files.ghostty.org` and checks their SHA-256.
+3. Runs `zig build --prefix <cache>/libghostty-vt-1.1.0-<target> --system <deps> -Doptimize=ReleaseFast
+   -Dcpu=baseline [-Dtarget=<triple>]` with a new, empty Zig global cache.
+4. Prints `PKG_CONFIG_PATH=...`. Then: `PKG_CONFIG_PATH=... go build -tags ghostty ./cmd/nemo`.
+
+`make ghostty-test` runs the tagged unit and conformance tests. Neither target is part of `make check`.
+
+Measured on an M-series Mac (arm64), while other jobs were loading the machine:
+
+| Step | Result |
+|---|---|
+| Zig 0.17.1 tarball | 52 MiB download, 435 MiB unpacked |
+| libghostty-vt sources and deps | 4.4 + 5.8 MiB download |
+| Build, native (macOS arm64) | 117 s wall, 129 s user CPU, 1.1 GiB peak RSS; build tree 257 MiB |
+| Outputs | `libghostty-vt.a` 12.8 MiB, `libghostty-vt.1.1.0.dylib` 2.3 MiB (debug info kept) |
+| Cross build, `x86_64-linux-gnu` | 109 s; `.a` 23 MiB |
+| `go build -tags ghostty ./cmd/nemo` (native) | 26 MiB binary against 21 MiB pure Go; links only libSystem, as today |
+| Cross `go build` for linux/amd64, `CC="zig cc -target x86_64-linux-gnu"` | works; 43 MiB, dynamically linked to glibc |
+| Same with `x86_64-linux-musl` and `-extldflags -static` | works; 44 MiB, fully static (22 MiB without the tag). Not run, as no Linux host was at hand |
+
+So Zig serves as both the library's compiler and the C cross-compiler for cgo. Every target needs its own
+library build, about two minutes each, and the results can be cached by version and target.
+
+## The adapter
+`internal/vt/ghostty.go` (`//go:build ghostty`) implements `vt.Terminal` as `ghosttyTerm`. `vt.New` now
+picks the engine at build time (`engine_cvt.go` / `ghostty.go`), and `vt.Engine` names it. Default
+builds are unchanged and need no cgo.
+
+| Interface | How | State |
+|---|---|---|
+| Write | `VTWrite`; when OSC handlers are registered, `VTWriteUntil` stops at each OSC start and end so the raw string reaches the handler | complete |
+| Replies (DA, DSR, ...) | the write-pty effect hands them to a queue that a goroutine drains, so Write never blocks (TERM-VT-001) | complete |
+| Resize / Size | `Resize` (same 1000×500 clamp as DEV-007); reflow is the library's | complete; one reflow difference, below |
+| Text / Format | the library's formatter in plain, VT and HTML, streamed into a writer that stops at the limit; every vt extra maps to a formatter extra | complete; small differences, below |
+| SetTheme | default foreground, background, cursor and the 256-colour palette; the reference's first 16 colours are set at creation | complete |
+| Modes | `Mode` for each entry of the reference's mode table; grapheme clustering (2027) turned on by default, as the reference reports it | complete |
+| AltScreen, Title, bell | active-screen query, title-changed and bell effects | complete |
+| Colour scheme query (CSI ? 996 n) | colour-scheme effect, answered from the theme | complete |
+| ClearSequence | as the cvt engine, but the C API does not expose the scrolling region, so a region set by the program is reset rather than restored | gap |
+| Snapshot (DATA-TERM-002 repaint) | VT formatter limited to the screen by a selection, plus cursor position and visibility | complete; tested by repainting into a second terminal |
+| NativeSnapshot (new, optional interface) | `ghostty_snapshot_encode`: the `GHOSTSNP` format, with scrollback, modes, title, palette and parser state | complete; round trip tested |
+| Scrollback compression | a goroutine compresses history in small steps when the terminal goes quiet, as the reference does | added; see Memory |
+
+## Test results
+`go test -tags ghostty ./internal/vt/ ./internal/server/` and
+`NEMO_IMPL=nemo go test -tags ghostty ./conformance/` (the suite now builds the nemo under test with the
+same tag):
+
+| Suite | Result |
+|---|---|
+| `internal/server` | all pass |
+| conformance, nemo mode | all pass, including the reference goldens for `capture --format html`/`vt` and `clear` |
+| `internal/vt` | 3 failures, listed below (the same with `-race`, which reports no races); tests that inspect cvt's internals skip through `asCVT` |
+| `FuzzFormat`, `FuzzReflow` under the tag, 20 s each | no crash in about 3 million inputs each. Both reach their cvt-only checks after the first write or resize and then skip, so this tests that the library survives arbitrary input, not that its output is right |
+| default build, `make check`, and `CGO_ENABLED=0 go build ./...` | pass, unchanged |
+
+The three `internal/vt` failures by cause, and the gaps fixed during the spike:
+1. **Engine: the scrollback line limit is approximate** (`TestFormatWhileWriting`). libghostty-vt prunes
+   history a page at a time, so a 50-line limit keeps 100. The 64 MiB byte limit also binds sooner than
+   in cvt, because the library stores every cell of a row: at 80 columns, 64 MiB holds about 96,000
+   rows, a little under TERM-VT-001's 100,000. The reference shares this behaviour.
+2. **Engine and bug: vt extras** (`TestVTExtras`). The OSC 7 that the pwd extra writes carries a stray
+   NUL byte before its terminator. That is a libghostty-vt 1.1.0 formatter bug, seen with the
+   library's own API too; to be reported upstream. Also, the charsets extra does not re-designate G1 when
+   it is the default.
+3. **Engine: growing the height does not pull rows back from the scrollback in one case**
+   (`TestReflowHeightUsesScrollback`), when the cursor was moved to the top before the resize.
+   TERM-RESIZE-003 was observed on the reference, which also uses libghostty-vt, so the next step is to
+   repeat the case against the reference: the library may have changed since the reference's version, or
+   the test may encode cvt's behaviour.
+4. Fixed during the spike (adapter gaps, now closed): OSC 7501 never reached its handler, because the
+   library parses 7501 itself; grapheme clustering was off by default; Format built the whole output
+   before checking its limit; the vt format dropped trailing blank rows. A reference golden pointed to the
+   last one: the formatter keeps those rows only when trim is off.
+
+## Benchmarks
+`tools/bench -runs 3 -only out-lines,out-base64,out-color,out-longline,out-parallel,scrollback,churn`
+with `nemo-go` (default build), `nemo-ghostty` (`-tags ghostty`, before idle compression was added) and the
+reference. Medians of 3. The machine had a load average of about 25 from other work, so treat
+differences under about 15% as noise. CPU is the server's own (`cpu_ms`).
+
+| Workload | Server CPU ms (go / ghostty / rex) | Wall ms until quiet (go / ghostty / rex) | Peak RSS MiB (go / ghostty / rex) |
+|---|---|---|---|
+| out-lines (3M short lines) | 2710 / 2320 / 3280 | 2804 / 3056 / 3693 | 33 / 85 / 109 |
+| out-base64 (86 MiB) | 2110 / 910 / 1310 | 2341 / 1169 / 1760 | 45 / 82 / 131 |
+| out-color (SGR-heavy, 40 MiB) | 1610 / 770 / 1780 | 1740 / 1900 / 1804 | 76 / 86 / 108 |
+| out-longline (4 × 4 MiB lines) | 420 / 110 / 270 | 1058 / 860 / 1391 | 40 / 83 / 108 |
+| out-parallel (32 blocks) | 30610 / 41310 / 80600 | 14783 / 16511 / 19658 | 251 / 2087 / 2161 |
+| scrollback (20 blocks × 500k lines) | 167180 / 130930 / 203680 | 23343 / 22026 / 26493 | 400 / 1314 / 1362 |
+| churn (60 sessions × 3) | create p50 3.47 / 3.43 / 18.55 ms | — | 66 / 44 / 71 |
+
+Reading:
+- Parsing is cheaper in libghostty-vt: from 15% less CPU on short lines to 75% less on long lines. Wall
+  time is mostly bound by the program producing the output. out-parallel used more CPU with ghostty in
+  this run; a second run gave 87,610 ms for the same binary, so that workload is too noisy on a loaded
+  machine to rank the engines.
+- Memory is the cost, and the reference's numbers say it pays the same. One busy block holds about 64 MiB
+  of history pages, the byte limit. cvt packs its scrollback (`third_party/cvt`, packed storage), so it
+  stays at 33 to 76 MiB for one block and 400 MiB for twenty.
+- Idle sessions (churn) were lighter with ghostty: 44 MiB against 66 MiB after three rounds.
+
+### Memory and compression
+Measured directly on one 80×24 terminal holding 96,000 rows of scrollback (its 64 MiB limit): 63.7 MiB
+resident before `Compress(Full)` and 1.7 MiB after (1.3 MiB of it compressed), in 9 to 13 ms. Reading it
+back as text afterwards took 25 ms. The `GHOSTSNP` snapshot of that terminal is 6.5 MiB. The adapter now
+compresses incrementally once a second while a terminal is quiet. A second benchmark run with that change
+showed no lower RSS, because the harness samples RSS as soon as output stops, before the first idle pass.
+A workload that samples a few seconds later is needed to show the gain. Without compression, an
+always-busy block costs about 64 MiB.
+
+## Closing DEV-005
+`NativeSnapshot()` already produces what the reference sends first on `rex.data.terminal.v1`. To close
+DEV-005:
+1. Server: for `rex.data.terminal.v1`, send `NativeSnapshot()` as the first binary message and then the
+   program's raw output, taking both under the terminal lock as DATA-TERM-002 does. Carry resize and exit
+   events in-band as `ESC _ rex1 ; NONCE ; JSON ESC \` (DATA-TERM-001). `VTWriteUntil` with the ground
+   boundary gives safe points to insert them. Keep `nemo.data.terminal.v1` for older clients.
+2. Compatibility: the reference's decoder must accept our snapshots. Both write snapshot format version 1,
+   but a conformance test that connects the reference's own client (attach) to nemo is needed. The format
+   is outside libghostty-vt's ABI promise, so pin the library to the version the reference ships, or
+   check that the format version matches at startup.
+3. Size: a full 100,000-line history is about 6.5 MiB per attach, against a screen-only repaint today.
+   That is acceptable on a local socket, but it should be measured over SSH.
+4. Still unobserved: what the client sends back on that subprotocol (data-stream Q2).
+
+## Costs and risks
+- **Toolchain:** builds of the tagged binary need Zig 0.17.x and a C toolchain (Zig provides one). Zig is
+  pre-1.0, and every libghostty-vt minor release may move to a new Zig. The script pins both by checksum.
+- **cgo:** builds are slower (a cached library still links about 13 MiB of objects). `go install` from the
+  module proxy cannot work without the library, so releases need a build step. `-race` works on darwin and
+  linux.
+- **Cross-compiling:** shown above for linux/amd64 (glibc and static musl) from macOS. linux/arm64 should be the
+  same recipe with `aarch64-linux-musl`. CI needs one library build per target, about 2 minutes each,
+  cached by version and target, plus Zig as `CC`.
+- **API stability and pinning:** the C ABI is semver-stable, but the Go bindings are not. Pin the bindings
+  by pseudo-version in go.mod, and the library by release tarball and SHA-256 in the script. Bump both
+  together, and only on purpose. If the Go API churns, writing our own thin cgo layer against the C header
+  is a contained fallback: the adapter uses about 35 functions.
+- **Crash isolation:** a fault in C (a crash, an assertion in a debug build, memory corruption) takes down
+  the whole server and every session; Go's recover cannot catch it. Mitigations: ship ReleaseFast builds
+  (Zig safety checks off, so a bug corrupts state instead of aborting, which is no better); fuzz the
+  adapter with the existing `FuzzFormat`/`FuzzReflow` targets under the tag; and rely on persistence so a
+  restart restores sessions. Running each terminal in a helper process would isolate faults, but it would
+  cost a copy of every output byte and is not justified now. The reference makes the same trade.
+- **Supply chain:** about 1 GiB of toolchain and build cache per machine, and two download hosts
+  (ziglang.org, release.files.ghostty.org), both checked by SHA-256. The minisign signatures can be
+  verified too, if minisign is available.
+
+## Recommendation and migration plan
+Adopt libghostty-vt as the engine, but keep cvt as the default until the steps below are done:
+1. (This change) Keep the `ghostty` tag and `make ghostty` / `make ghostty-test` as opt-in. Add a CI job
+   that builds the library for linux/amd64 and darwin/arm64, then runs `make ghostty-test`.
+2. Fix the gaps: report the OSC 7 NUL bug upstream; settle the resize case and the G1 charset against the
+   reference; decide whether TERM-VT-001's "at least 100,000 lines" stays a requirement or becomes
+   "64 MiB of pages", as the reference behaves; make the cvt-only unit tests engine-neutral where they
+   test behaviour rather than cvt's bookkeeping.
+3. Add a memory workload to tools/bench that samples RSS after an idle period, and tune idle compression
+   until a quiet block sits near cvt's footprint.
+4. Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag, and test it against the
+   reference's attach client. If it interoperates, close DEV-005 (in `deviations.md`, in that change).
+5. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
+   library on macOS. Amend constitution §5.1 if "one static binary" needs a footnote for macOS, where only
+   system libraries are linked dynamically, as today. Keep cvt building for one release as a fallback
+   (`-tags !ghostty`), then remove `third_party/cvt` and DEV-003.
+6. Later, the phase 1 client core can reuse the same library and bindings for its own terminal state and
+   snapshot decoding (`architecture.md`, native apps).

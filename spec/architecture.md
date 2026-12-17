@@ -95,3 +95,5 @@ Outcomes:
   libghostty-vt needs Zig and cgo and arrives with the phase 1 client core; the interface keeps the swap
   local. nemo carries cvt in `third_party/cvt` with a patch (listed at the top of its `wrap.go`) that
   records soft wraps and reflows the main screen on resize, which upstream cvt does not do (DEV-003).
+  A second round prototyped a libghostty-vt engine behind the opt-in `ghostty` build tag; its findings,
+  measurements and the proposed migration are in `architecture/libghostty-vt.md`.
