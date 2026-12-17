@@ -1,6 +1,6 @@
 # 012: the config file (init.lua)
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
 snapshot (rex-docs). Scope: what a headless phase-0 server and CLI can do. There is no app yet, so the
 server never matches keys itself: it serves the merged keymap to clients (`client.keymap`), and actions
 that only an app can perform fail as they do on a reference server with no app connected.

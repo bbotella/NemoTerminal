@@ -27,20 +27,22 @@ The validation infrastructure is built first, so every later feature starts by w
 
 ## M2: survives restarts
 - [x] **009-persistence**: snapshot store and restore of the tree, labels, cwd and scrollback policy.
-- [ ] **010-resume**: OSC 7577 integration, resume rules (`resume.*` settings, `rex.match.*`), and safe
+- [x] **010-resume**: OSC 7577 integration, resume rules (`resume.*` settings, `rex.match.*`), and safe
   relaunch.
 - [x] **011-status**: OSC 7501 integration, so that status shows in `ls`, inspect output and events.
 
 ## M3: daily driver inside Ghostty (Option B)
-- [ ] **012-config-lua**: `init.lua` loading, `rex.bind`/`unbind`, sequences, modes, `rex.action`,
-  `rex.set`, `config check|reload`, `keymap`.
-- [ ] **013-attach** (K1): `nemo attach -b`, covering snapshot paint, scrollback replay, raw relay, resize
-  and key routing through `client.key`.
-- [ ] **014-ghostty-bridge** (G1): `nemo ghostty`, mirroring the layout through AppleScript, with the
-  mirror-state tests from L8.
+- [x] **012-config-lua**: `init.lua` loading, `rex.bind`/`unbind`, sequences, modes, `rex.action`,
+  `rex.set`, `config check|reload`, `keymap`. Key matching for typed input is deferred (DEV-020).
+- [x] **013-attach** (K1): `nemo attach -b`, covering snapshot paint, scrollback replay, raw relay and
+  resize. Key routing through `client.key` is deferred (DEV-020).
+- [x] **014-ghostty-bridge** (G1): `nemo ghostty`, mirroring the layout and focus through AppleScript, with the
+  mirror-state tests from L8. The live check on Ghostty (T4) waits for the Automation permission prompt to
+  be approved by hand.
 
 ## M4: automation parity
-- [ ] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`.
+- [x] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`. `rex.exec.session` and block
+  handles wait for a reference that has them (absent in Rex 1.0.1); actions run one at a time (DEV-014).
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
 

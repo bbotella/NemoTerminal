@@ -1,6 +1,6 @@
 # 015: Lua actions and scripts (nemo do)
 
-Status: draft. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
+Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
 snapshot (rex-docs). Builds on 012 (the `rex` table, actions) and 008 (events).
 
 Two places run Lua: **actions** defined in init.lua run inside the server, on behalf of the client that

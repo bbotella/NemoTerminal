@@ -1,6 +1,6 @@
 # 014: Ghostty bridge
 
-Status: draft. Source: nemo-choice (Option B in `architecture.md`). macOS only: it uses Ghostty 1.4's
+Status: implemented. Source: nemo-choice (Option B in `architecture.md`). macOS only: it uses Ghostty 1.4's
 AppleScript dictionary (windows, tabs, `split` with a surface configuration, `focus`, `select tab`).
 
 `nemo ghostty -s SESSION` makes Ghostty the window manager of a session. The server stays the source of

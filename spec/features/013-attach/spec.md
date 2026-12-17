@@ -1,6 +1,6 @@
 # 013: nemo attach
 
-Status: draft. Source: nemo-choice (Rex 1.0.1 has no attach command; its apps play this role).
+Status: implemented. Source: nemo-choice (Rex 1.0.1 has no attach command; its apps play this role).
 
 `nemo attach` shows one block in the terminal it runs in. It is the unit of Option B: the Ghostty bridge
 (014) runs one attach per Ghostty split.
