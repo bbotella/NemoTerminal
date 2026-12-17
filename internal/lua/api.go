@@ -808,16 +808,16 @@ func knownSetting(key string) bool {
 		key == "terminal.engine"
 }
 
-// knownEngines are the terminal.engine values (CFG-SET-005); internal/vt
+// KnownEngines are the terminal.engine values (CFG-SET-005); internal/vt
 // has the same list, which this package may not import (ARCH-BOUNDARY-001).
-var knownEngines = []string{"cvt", "libghostty-vt"}
+var KnownEngines = []string{"cvt", "libghostty-vt"}
 
 // engineValue checks a terminal.engine value (CFG-SET-005): one of
-// knownEngines that the build has, when has can tell.
+// KnownEngines that the build has, when has can tell.
 func engineValue(key string, v lua.LValue, has func(string) bool) string {
 	str, ok := v.(lua.LString)
-	if !ok || !slices.Contains(knownEngines, string(str)) {
-		return fmt.Sprintf("rex.set: %q takes %q or %q", key, knownEngines[0], knownEngines[1])
+	if !ok || !slices.Contains(KnownEngines, string(str)) {
+		return fmt.Sprintf("rex.set: %q takes %q or %q", key, KnownEngines[0], KnownEngines[1])
 	}
 	if has != nil && !has(string(str)) {
 		return fmt.Sprintf("rex.set: this nemo was built without the %s engine, so %q has no effect", str, key)

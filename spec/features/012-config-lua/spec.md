@@ -289,7 +289,9 @@ which every build has, or `"libghostty-vt"`, which only builds with the `ghostty
 in a build that has it, cvt otherwise. Any other value is an error, and so is an engine the running build
 lacks; either records nothing, and panes get the default. The configuration the
 server last read successfully applies when a pane starts, and a pane keeps its engine for its life, so
-changing the setting affects only panes started afterwards.
+changing the setting affects only panes started afterwards. Until they are closed, the libghostty-vt engine
+has the known gaps listed in spec/architecture/libghostty-vt.md ("Test results"); among them, its
+scrollback keeps somewhat under TERM-VT-001's 100,000 lines at 64 MiB.
 
 ## The server
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"os"
 	"path/filepath"
@@ -525,5 +526,13 @@ func TestEngineFromConfig(t *testing.T) {
 	}
 	if got := vt.EngineOf(b.term.vt); got != "cvt" {
 		t.Errorf("engine %q, want cvt", got)
+	}
+}
+
+// TestEngineListsAgree checks that internal/lua, which may not import
+// internal/vt, knows the same engines (CFG-SET-005).
+func TestEngineListsAgree(t *testing.T) {
+	if fmt.Sprint(nlua.KnownEngines) != fmt.Sprint(vt.KnownEngines) {
+		t.Errorf("lua knows %v, vt %v", nlua.KnownEngines, vt.KnownEngines)
 	}
 }

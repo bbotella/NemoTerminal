@@ -196,8 +196,8 @@ func TestSnapshotAltScreen(t *testing.T) {
 // cvt's own bookkeeping when another engine is built in (the ghostty tag).
 // knownGap skips a test whose check the libghostty-vt engine does not meet
 // yet: gap is the numbered item under "Test results" in
-// spec/architecture/libghostty-vt.md, to be closed before that engine
-// becomes the default anywhere. Under cvt the test runs as before.
+// spec/architecture/libghostty-vt.md, to be closed before release builds
+// switch to the ghostty tag. Under cvt the test runs as before.
 func knownGap(t testing.TB, gap int, what string) {
 	t.Helper()
 	if Engine != "cvt" {

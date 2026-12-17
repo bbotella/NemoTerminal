@@ -124,8 +124,8 @@ same tag):
 
 The three `internal/vt` failures by cause, and the gaps fixed during the spike. Under the tag, the
 three tests skip with a pointer to their item here (`knownGap`), so that `make ghostty-test` can gate CI;
-under cvt they run as before. Each must be closed, or the test or spec corrected, before libghostty-vt
-becomes the default engine of any build:
+under cvt they run as before. Each must be closed, or the test or spec corrected, before release builds
+switch to the tag (step 6 below); until then they hold for the libghostty-vt engine (CFG-SET-005):
 1. **Engine: the scrollback line limit is approximate** (`TestFormatWhileWriting`). libghostty-vt prunes
    history a page at a time, so a 50-line limit keeps 100. The 64 MiB byte limit also binds sooner than
    in cvt, because the library stores every cell of a row: at 80 columns, 64 MiB holds about 96,000
@@ -218,7 +218,7 @@ DEV-005:
   verified too, if minisign is available.
 
 ## Recommendation and migration plan
-Adopt libghostty-vt as the engine, but keep cvt as the default until the steps below are done. Decided
+Adopt libghostty-vt as the engine; release builds switch to it only once the steps below are done. Decided
 with the maintainer: plain source builds stay pure Go with cvt only, so `go build` and `go install` need
 no C toolchain; builds with the tag carry both engines, default to libghostty-vt, and keep cvt one line of
 configuration away (`terminal.engine`, CFG-SET-005).
