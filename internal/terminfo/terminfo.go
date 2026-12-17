@@ -129,6 +129,9 @@ func (e Env) FindEntry() string {
 type Decision struct {
 	Term   string
 	Reason string
+	// TimedOut is set when ssh did not answer in time and the fallback was
+	// chosen for that reason (TI-GUARD-004); the server logs it as a warning.
+	TimedOut bool
 }
 
 // Decide picks the TERM for new panes (TI-PICK-001): the name given in
@@ -153,26 +156,38 @@ func (e Env) forced() (Decision, bool) {
 type AutoResult struct {
 	Decision
 	Entry string // the compiled entry found, or ""
+	// Owner tells whether the entry found is nemo's own build or another
+	// program's (TI-ENTRY-003); OwnerNone when there is no entry.
+	Owner Owner
 	SSH   SSHState
 }
 
-// Auto applies the automatic rule (TI-PICK-001): xterm-rex once the entry
-// is installed and ssh cannot carry the name to a host without it, either
-// thanks to the guard, or simply because PATH has no ssh program.
+// Auto applies the automatic rule (TI-PICK-001): xterm-rex once nemo's own
+// entry is the one installed and ssh cannot carry the name to a host
+// without it, either thanks to the guard, or simply because PATH has no ssh
+// program. Another program's xterm-rex describes features nemo's panes
+// lack, so it means xterm-256color (TI-PICK-004).
 func Auto(e Env) AutoResult {
 	r := AutoResult{Entry: e.FindEntry()}
 	if r.Entry == "" {
-		r.Decision = Decision{Fallback, "the " + Name + " entry is not installed for this account"}
+		r.Decision = Decision{Term: Fallback, Reason: "the " + Name + " entry is not installed for this account"}
+		return r
+	}
+	r.Owner = dirOwner(entryDir(r.Entry), Name)
+	if r.Owner != OwnerNemo {
+		r.Decision = Decision{Term: Fallback, Reason: "the " + Name + " entry installed here is not nemo's (probably the reference Rex's), and it lists features nemo's panes lack"}
 		return r
 	}
 	r.SSH = e.ProbeSSH()
-	switch r.SSH.Guard {
-	case GuardNoClient:
-		r.Decision = Decision{Name, Name + " is installed, and no ssh client could take the name elsewhere"}
-	case GuardActive:
-		r.Decision = Decision{Name, Name + " is installed, and ssh is guarded"}
+	switch {
+	case r.SSH.TimedOut:
+		r.Decision = Decision{Term: Fallback, Reason: "ssh did not answer within " + SSHTimeout.String() + ", so it is not known to be guarded", TimedOut: true}
+	case r.SSH.Guard == GuardNoClient:
+		r.Decision = Decision{Term: Name, Reason: Name + " is installed, and no ssh client could take the name elsewhere"}
+	case r.SSH.Guard == GuardActive:
+		r.Decision = Decision{Term: Name, Reason: Name + " is installed, and ssh is guarded"}
 	default:
-		r.Decision = Decision{Fallback, "ssh would pass " + Name + " on to hosts that may lack the entry"}
+		r.Decision = Decision{Term: Fallback, Reason: "ssh would pass " + Name + " on to hosts that may lack the entry"}
 	}
 	return r
 }

@@ -52,7 +52,11 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 			// The pane TERM is chosen once, at start (TI-PICK-002).
 			term := terminfo.Decide(terminfo.FromOS())
-			logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
+			if term.TimedOut {
+				logger.Warn("terminal type for new panes: ssh was too slow to answer", "term", term.Term, "reason", term.Reason)
+			} else {
+				logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
+			}
 			srv, err := server.New(server.Config{
 				Term:   term.Term,
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,

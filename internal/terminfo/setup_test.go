@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testEnv is an Env on a fresh temporary home directory, whose PATH holds
@@ -21,6 +22,10 @@ func testEnv(t *testing.T) Env {
 	if real, _ := os.UserHomeDir(); home == real || !strings.HasPrefix(home, os.TempDir()) {
 		t.Fatalf("refusing to use %s as a test home", home)
 	}
+	// Real ssh runs can be slow on a loaded machine; TestSSHTimeout sets its
+	// own limit.
+	SSHTimeout = 30 * time.Second
+	t.Cleanup(func() { SSHTimeout = DefaultSSHTimeout })
 	return Env{
 		Home:      home,
 		ConfigDir: filepath.Join(home, ".config", "nemo"),
@@ -190,7 +195,7 @@ func TestDecide(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(p, synthEntry(Name+"|test", map[string]string{MarkerCap: Revision}), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Entry, but no ssh client at all.

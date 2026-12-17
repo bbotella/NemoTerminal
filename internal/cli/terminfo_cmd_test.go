@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/terminfo"
 )
@@ -21,6 +22,9 @@ func terminfoHome(t *testing.T) (home string, haveTools bool) {
 	tic, terr := exec.LookPath("tic")
 	ssh, serr := exec.LookPath("ssh")
 	home = skillHome(t)
+	// Real ssh runs can be slow on a loaded machine.
+	terminfo.SSHTimeout = 30 * time.Second
+	t.Cleanup(func() { terminfo.SSHTimeout = terminfo.DefaultSSHTimeout })
 	for _, k := range []string{"NEMO_TERM", "REX_TERM", "TERMINFO_DIRS"} {
 		t.Setenv(k, "")
 	}
@@ -186,5 +190,45 @@ func TestTerminfoSetupFailure(t *testing.T) {
 	code, out, errs := nemo(t, "terminfo", "setup")
 	if code != exitFailure || !strings.Contains(out, "below other settings; put it first") || !strings.Contains(errs, "SetEnv") {
 		t.Fatalf("setup with the Include line below a SetEnv: %d\n%s%s", code, out, errs)
+	}
+}
+
+// covers: TI-SETUP-005, TI-REMOVE-002, TI-STATUS-001
+func TestTerminfoOtherEntry(t *testing.T) {
+	home, ok := terminfoHome(t)
+	if !ok {
+		t.Skip("tic or ssh missing")
+	}
+	// A made-up entry under nemo's name stands for another program's.
+	src := filepath.Join(t.TempDir(), "other.ti")
+	if err := os.WriteFile(src, []byte("xterm-rex|made-up entry of another program,\n\tam, cols#80, smkx=\\E[?1h\\E=,\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(os.Getenv("PATH"), "tic"), "-x", "-o", filepath.Join(home, ".terminfo"), src)
+	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "TERMINFO="}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("tic: %v %s", err, out)
+	}
+	code, out, _ := nemo(t, "terminfo", "status")
+	if code != 0 || !strings.HasPrefix(out, "term: xterm-256color (") || !strings.Contains(out, "a different xterm-rex that nemo did not write") ||
+		!strings.Contains(out, "\nNot ready: a different xterm-rex") || !strings.Contains(out, "Fix it with: nemo terminfo setup --force") {
+		t.Errorf("status:\n%s", out)
+	}
+	code, out, _ = nemo(t, "terminfo", "setup")
+	if code != 0 || !strings.HasPrefix(out, "kept ") || !strings.Contains(out, "--force replaces it\n") || !strings.Contains(out, "wrote the ssh guard") {
+		t.Errorf("setup: %d\n%s", code, out)
+	}
+	code, out, _ = nemo(t, "terminfo", "setup", "--force")
+	if code != 0 || !strings.HasPrefix(out, "saved the other entry as ") || !strings.Contains(out, "\ninstalled xterm-rex in ") {
+		t.Errorf("setup --force: %d\n%s", code, out)
+	}
+	code, out, _ = nemo(t, "terminfo", "remove")
+	if code != 0 || !strings.Contains(out, "put back the entry setup --force had replaced: ") || strings.Contains(out, "kept the xterm-rex entry") {
+		t.Errorf("remove: %d\n%s", code, out)
+	}
+	code, out, _ = nemo(t, "terminfo", "status", "--json")
+	var rep map[string]any
+	if err := json.Unmarshal([]byte(out), &rep); code != 0 || err != nil || rep["entry_owner"] != "other" || rep["term"] != "xterm-256color" {
+		t.Errorf("status --json after remove: %v\n%s", err, out)
 	}
 }

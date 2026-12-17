@@ -12,6 +12,9 @@
 - [x] T6 `terminfo remove`, `status` (text and JSON), `show`, the command tree (TI-REMOVE-001,
   TI-STATUS-001, TI-STATUS-002, TI-SHOW-001, TI-CLI-001)
 - [x] T7 conformance scenario `terminfo-setup`, run in all three modes
+- [x] T10 review a0dba21: mark nemo's build (TI-ENTRY-003); keep another program's `xterm-rex` unless
+  `--force`, saving it as `FILE.orig` for remove (TI-SETUP-005, TI-REMOVE-002); panes get
+  `xterm-256color` while it is installed (TI-PICK-004); 2 s limit on ssh runs (TI-GUARD-004)
 - [ ] T8 `terminfo host install/forget/ls` and the `--system` variants, with the SSH transport (DEV-025)
 - [ ] T9 `TERM_PROGRAM`/`TERM_PROGRAM_VERSION`, which the reference sets in every pane (observed:
   `rex`/`1.0.1`) and nemo does not yet set: needs a decision on the value (TERM-ENV-001)

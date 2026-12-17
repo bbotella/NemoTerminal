@@ -59,9 +59,13 @@ anywhere. A running server made its choice when it started, from its own environ
 
 func printTerminfoStatus(w io.Writer, r terminfo.Report) {
 	fmt.Fprintf(w, "term: %s (%s)\n", r.AutoTerm, r.AutoReason)
-	if r.Entry != "" {
+	switch {
+	case r.EntryOwner == "other":
+		fmt.Fprintf(w, "entry: %s, a different %s that nemo did not write (probably the reference Rex's)\n", r.Entry, terminfo.Name)
+		fmt.Fprintf(w, "entry: programs started with TERM=%s use it; nemo leaves it alone and gives its panes %s\n", terminfo.Name, terminfo.Fallback)
+	case r.Entry != "":
 		fmt.Fprintf(w, "entry: %s\n", r.Entry)
-	} else {
+	default:
 		fmt.Fprintf(w, "entry: no %s here\n", terminfo.Name)
 		for _, d := range r.Searched {
 			fmt.Fprintf(w, "searched: %s\n", d)
@@ -129,7 +133,12 @@ compiled entry is written and the command fails. A second run repairs whatever i
 
 Servers started afterwards give new panes xterm-rex, provided entry and guard are both there.
 --entry-only writes just the compiled entry and does not touch ssh, for tools that want to ask the
-user before they edit ssh settings.`,
+user before they edit ssh settings.
+
+An xterm-rex in ~/.terminfo that nemo did not compile (the reference Rex installs one under the same
+name) is left where it is, and the rest of the setup still runs; panes then get xterm-256color,
+because that entry promises features nemo's panes lack. --force replaces it after saving each of its
+files as FILE.orig, which "nemo terminfo remove" puts back.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			res, err := terminfo.Setup(terminfo.FromOS(), o)
@@ -139,6 +148,7 @@ user before they edit ssh settings.`,
 	f := c.Flags()
 	f.BoolVar(&o.EntryOnly, "entry-only", false, "write just the compiled entry; panes keep xterm-256color until a guard exists")
 	f.BoolVar(&o.DryRun, "dry-run", false, "say what would change and write nothing")
+	f.BoolVar(&o.Force, "force", false, "replace an xterm-rex nemo did not write, keeping a copy of it as FILE.orig")
 	f.BoolVar(&asJSON, "json", false, "print what was done as JSON")
 	return c
 }
@@ -152,7 +162,9 @@ func newTerminfoRemoveCmd(g *globals) *cobra.Command {
 the TERM of the shell again, and servers started afterwards give new panes xterm-256color.
 
 The compiled entry stays in ~/.terminfo, because shells that already run with TERM=xterm-rex
-still need it; delete those files yourself if you want them gone.`,
+still need it; delete those files yourself if you want them gone. Where "setup --force" replaced
+another program's xterm-rex, the copy it saved as FILE.orig is put back instead, unless that file
+has been replaced again since.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			res, err := terminfo.Remove(terminfo.FromOS(), dryRun)
@@ -195,7 +207,19 @@ func reportTerminfo(g *globals, res *terminfo.Result, err error, asJSON bool) er
 		fmt.Fprintln(w, "dry run: no file is written")
 	}
 	if e := res.Entry; e != nil {
+		for _, p := range e.Saved {
+			if res.DryRun {
+				fmt.Fprintf(w, "would save the other entry as %s\n", p)
+			} else {
+				fmt.Fprintf(w, "saved the other entry as %s, for remove to put back\n", p)
+			}
+		}
 		switch e.Status {
+		case terminfo.StOtherKept:
+			for _, p := range e.Kept {
+				fmt.Fprintf(w, "kept %s: a different %s that nemo did not write (probably the reference Rex's)\n", p, terminfo.Name)
+			}
+			fmt.Fprintf(w, "programs started with TERM=%s use that entry, so nemo gives its panes %s; --force replaces it\n", terminfo.Name, terminfo.Fallback)
 		case terminfo.StAlreadyInstalled:
 			fmt.Fprintf(w, "%s in %s is up to date\n", terminfo.Name, e.Directory)
 		case terminfo.StWouldInstall:
@@ -236,7 +260,21 @@ func reportTerminfo(g *globals, res *terminfo.Result, err error, asJSON bool) er
 		}
 	}
 	if res.Entry == nil && res.Guard != nil {
-		fmt.Fprintf(w, "kept the %s entry, which running shells may still use\n", terminfo.Name)
+		o := res.Original
+		if o != nil {
+			for _, p := range o.Restored {
+				fmt.Fprintf(w, "put back the entry setup --force had replaced: %s\n", p)
+			}
+			for _, p := range o.Deleted {
+				fmt.Fprintf(w, "deleted %s, which nemo had added next to it\n", p)
+			}
+			for _, p := range o.Left {
+				fmt.Fprintf(w, "left %s alone: the file it was saved from has been replaced since\n", p)
+			}
+		}
+		if o == nil || len(o.Restored) == 0 {
+			fmt.Fprintf(w, "kept the %s entry, which running shells may still use\n", terminfo.Name)
+		}
 	}
 	if v := res.Verification; v != nil && v.DowngradeInEffect {
 		fmt.Fprintln(w, v.Message)

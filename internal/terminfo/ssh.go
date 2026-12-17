@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,7 +40,22 @@ type SSHState struct {
 	// downgrades the name; it tells "something earlier wins" apart from
 	// "the guard is wrong".
 	WorksAlone bool
+	// TimedOut is set when ssh -V or ssh -G took longer than SSHTimeout
+	// (TI-GUARD-004).
+	TimedOut bool
 }
+
+// DefaultSSHTimeout bounds each ssh run. ssh -G evaluates the whole ssh
+// configuration, including the user's own Match exec commands, and the
+// server waits for it at start (TI-GUARD-004).
+const DefaultSSHTimeout = 2 * time.Second
+
+// SSHTimeout is the limit in use. Only tests change it, so that a loaded
+// machine running real ssh does not make them fail.
+var SSHTimeout = DefaultSSHTimeout
+
+// ticTimeout bounds a tic run.
+const ticTimeout = 10 * time.Second
 
 // lookPath finds an executable in the Env's PATH.
 func (e Env) lookPath(name string) string {
@@ -72,16 +88,25 @@ func (e Env) environ(set ...string) []string {
 	return append(out, set...)
 }
 
-func (e Env) run(name string, args []string, set ...string) (stdout, stderr []byte, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// errTimedOut is returned by run when the command did not finish in time.
+var errTimedOut = errors.New("did not answer in time")
+
+func (e Env) run(timeout time.Duration, name string, args []string, set ...string) (stdout, stderr []byte, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	// A child that keeps the output open (a Match exec command, say) must
+	// not hold the caller past the deadline.
+	cmd.WaitDelay = 200 * time.Millisecond
 	cmd.Env = e.environ(append([]string{"HOME=" + e.Home, "PATH=" + e.Path}, set...)...)
 	cmd.Dir = os.TempDir()
 	var o, eb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &eb
 	cmd.Stdin = nil
 	err = cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		err = errTimedOut
+	}
 	return o.Bytes(), eb.Bytes(), err
 }
 
@@ -109,11 +134,15 @@ func (e Env) ProbeSSH() SSHState {
 		s.Guard = GuardNoClient
 		return s
 	}
-	_, verr, _ := e.run(s.Client, []string{"-V"})
+	_, verr, err := e.run(SSHTimeout, s.Client, []string{"-V"})
+	if errors.Is(err, errTimedOut) {
+		s.Guard, s.Detail, s.TimedOut = GuardAbsent, "ssh -V did not answer within "+SSHTimeout.String(), true
+		return s
+	}
 	s.Version = strings.TrimSpace(firstLine(string(verr)))
 	s.SetEnvOK = setEnvSupported(s.Version)
-	s.Guard, s.Detail = e.probe(nil)
-	if s.Guard != GuardActive {
+	s.Guard, s.Detail, s.TimedOut = e.probe(nil)
+	if s.Guard != GuardActive && !s.TimedOut {
 		if b, err := os.ReadFile(e.GuardPath()); err == nil {
 			s.WorksAlone = e.guardWorksAlone(b)
 		}
@@ -123,17 +152,20 @@ func (e Env) ProbeSSH() SSHState {
 
 // probe runs `ssh -G` (with extra arguments) as a pane with TERM=xterm-rex
 // would, and reports whether TERM is replaced by xterm-256color.
-func (e Env) probe(extra []string) (state, detail string) {
+func (e Env) probe(extra []string) (state, detail string, timedOut bool) {
 	args := append([]string{"-G"}, extra...)
 	args = append(args, "--", probeHost)
-	out, _, err := e.run(e.lookPath("ssh"), args, "TERM="+Name)
+	out, _, err := e.run(SSHTimeout, e.lookPath("ssh"), args, "TERM="+Name)
+	if errors.Is(err, errTimedOut) {
+		return GuardAbsent, "ssh -G did not answer within " + SSHTimeout.String(), true
+	}
 	if err != nil {
-		return GuardAbsent, "ssh -G failed: " + err.Error()
+		return GuardAbsent, "ssh -G failed: " + err.Error(), false
 	}
 	if downgrades(out) {
-		return GuardActive, ""
+		return GuardActive, "", false
 	}
-	return GuardAbsent, "ssh -G would pass TERM on unchanged"
+	return GuardAbsent, "ssh -G would pass TERM on unchanged", false
 }
 
 // downgrades reports whether `ssh -G` output sets TERM=xterm-256color.
@@ -165,7 +197,7 @@ func (e Env) guardWorksAlone(guard []byte) bool {
 	if cerr := f.Close(); werr != nil || cerr != nil {
 		return false
 	}
-	st, _ := e.probe([]string{"-F", f.Name()})
+	st, _, _ := e.probe([]string{"-F", f.Name()})
 	return st == GuardActive
 }
 

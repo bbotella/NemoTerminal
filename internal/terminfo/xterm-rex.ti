@@ -20,6 +20,10 @@
 # printer and memory-lock capabilities, and the direct-colour RGB flag
 # (truecolour is announced with Tc and setrgbf/setrgbb instead, so that
 # ncurses keeps using the 256-colour palette for setaf/setab).
+#
+# Nemo=REVISION is not a terminal feature: it marks this build as nemo's, so
+# that "nemo terminfo setup" can tell it from another program's xterm-rex
+# and never replaces that one unasked. Programs ignore it.
 xterm-rex|nemo|nemo pane (xterm-compatible VT engine),
 	am, bce, ccc, hs, msgr, npc, xenl,
 	colors#256, cols#80, it#8, lines#24, pairs#32767,
@@ -172,6 +176,7 @@ xterm-rex|nemo|nemo pane (xterm-compatible VT engine),
 	kPRV6=\E[5;6~,
 	kPRV7=\E[5;7~,
 	AX, Su, Tc, XT,
+	Nemo=1,
 	BD=\E[?2004l, BE=\E[?2004h, PE=\E[201~, PS=\E[200~,
 	Cr=\E]112\007, Cs=\E]12;%p1%s\007,
 	E3=\E[3J, Ms=\E]52;%p1%s;%p2%s\007,

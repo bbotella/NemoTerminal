@@ -487,6 +487,7 @@ var filled = map[string]bool{"clear": true, "ed": true, "el": true, "el1": true,
 var declared = map[string]string{
 	"npc":   "the engine needs no padding character",
 	"pairs": "colour pairs are a curses notion; any foreground/background combination works",
+	"Nemo":  "marks nemo's own build (TI-ENTRY-003), no terminal feature",
 }
 
 // keyFor maps a key capability to the key event that sends it.
