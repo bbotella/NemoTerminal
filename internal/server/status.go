@@ -37,6 +37,8 @@ func (t *termBlock) scanStatus(p []byte) {
 			t.statusDrop(func(s *status.Store) []string { return s.Reset() }, "reset")
 		case bytes.HasPrefix(ev.body, []byte("7501;")):
 			t.handleStatus(ev.body[len("7501;"):], ev.term)
+		case bytes.HasPrefix(ev.body, []byte("7577;")):
+			t.handleResume(ev.body[len("7577;"):])
 		case bytes.HasPrefix(ev.body, []byte("133;A")):
 			t.statusDrop(func(s *status.Store) []string { return s.PromptStart() }, "prompt")
 		}

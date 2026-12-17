@@ -46,7 +46,15 @@ func (s *Server) restoreSessions() {
 		}
 	}
 	n := len(s.sessions)
+	pending := s.pendingResumes
+	s.pendingResumes = nil
 	s.mu.Unlock()
+	if len(pending) > 0 {
+		// The in-flight marks are on disk before any attempt
+		// (OSC7577-RESTORE-007).
+		s.saveSnapshot()
+		s.startResumes(pending)
+	}
 	if snap != nil {
 		s.log.Info("restored saved sessions", "sessions", n, "generation", s.generation)
 	}
@@ -92,6 +100,9 @@ func (s *Server) restoreNode(pn *persist.Node, parent *Node, w *Window, sess *Se
 		}
 		if pb.Cols > 0 && pb.Rows > 0 {
 			b.term.resize(pb.Cols, pb.Rows)
+		}
+		if p := s.chooseResume(b.term, pb.Resume, b.term.cmd.Path); p != nil {
+			s.pendingResumes = append(s.pendingResumes, p)
 		}
 		n.Block = b
 		return n
@@ -184,6 +195,7 @@ func (s *Server) saveSnapshot() {
 	// Directories are read without the lock: it can take a process lookup.
 	for _, p := range cwds {
 		p.pb.Cwd = p.t.cwd()
+		p.pb.Resume = p.t.persistResume()
 	}
 	if err := persist.Save(dir, snap); err != nil {
 		s.log.Error("saving sessions", "err", err)

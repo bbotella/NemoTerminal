@@ -1,0 +1,447 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/osc/resume"
+	"github.com/bbotella/NemoTerminal/internal/persist"
+)
+
+// Program resume (feature 010). Programs report the command that brings
+// them back (OSC 7577); a policy decides which reports are trusted; a
+// restart runs the chosen trusted command in the user's shell.
+
+// ResumeInput is what a policy decides on.
+type ResumeInput struct {
+	Reported    []string // argv the program reported; empty for detection
+	Launch      []string // the process's command line as read from the OS, nil if unreadable
+	ProgramPath string   // the process's executable path, "" if unknown
+	Cwd         string
+	Home        string
+	Wrapped     bool // the process's parent is neither a shell nor itself
+}
+
+// ResumeDecision is a policy's verdict.
+type ResumeDecision struct {
+	Trusted         bool
+	Rule            string
+	Command         []string
+	ReportedCommand []string
+	UntrustedReason string
+}
+
+// ResumePolicy decides which programs resume (resume rules).
+type ResumePolicy interface {
+	Evaluate(ResumeInput) ResumeDecision
+	// Detect decides for a program that did not report; false means no
+	// rule names it.
+	Detect(ResumeInput) (ResumeDecision, bool)
+}
+
+// trustNothing is the policy when none is configured.
+type trustNothing struct{}
+
+func (trustNothing) Evaluate(in ResumeInput) ResumeDecision {
+	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
+}
+func (trustNothing) Detect(ResumeInput) (ResumeDecision, bool) { return ResumeDecision{}, false }
+
+// ownerGrace is how long a record outlives its owner (observed: about 2 s),
+// so that a program that ended just before the server did still resumes.
+const ownerGrace = 1500 * time.Millisecond
+
+// resumeMeta is what the server keeps beside a protocol record.
+type resumeMeta struct {
+	ownerName   string
+	launch      []string
+	programPath string
+	wrapped     bool
+	depth       int    // distance from the pane's first process; smaller wins
+	pid         int    // detected records: the foreground process
+	cwd         string // detected records: its directory
+	decision    ResumeDecision
+}
+
+type resumeState struct {
+	mu    sync.Mutex
+	store *resume.Store
+	meta  map[int]*resumeMeta
+}
+
+func (t *termBlock) rs() *resumeState {
+	t.resumeOnce.Do(func() {
+		t.resumeSt = &resumeState{store: resume.NewStore(resume.StoreConfig{UID: os.Getuid()}), meta: map[int]*resumeMeta{}}
+	})
+	return t.resumeSt
+}
+
+func (s *Server) policy() ResumePolicy {
+	if s.cfg.ResumePolicy != nil {
+		return s.cfg.ResumePolicy
+	}
+	return trustNothing{}
+}
+
+// handleResume applies one OSC 7577 body (RESUME-SRV-001). Runs on the read
+// loop's goroutine.
+func (t *termBlock) handleResume(payload []byte) {
+	rep, out := resume.Verify(payload, t.token, time.Now())
+	if out == resume.Ignored {
+		return
+	}
+	st := t.rs()
+	var meta *resumeMeta
+	if out == resume.Accepted && !rep.Clear {
+		meta = t.inspectOwner(rep.Pid, rep.Argv, rep.Cwd)
+	}
+	st.mu.Lock()
+	out = st.store.Apply(rep, out)
+	switch {
+	case out == resume.Accepted && meta != nil:
+		st.meta[rep.Pid] = meta
+	case out != resume.Ignored:
+		if _, ok := st.store.Get(rep.Pid); !ok {
+			delete(st.meta, rep.Pid)
+		}
+	}
+	st.mu.Unlock()
+	if out == resume.Ignored {
+		return
+	}
+	reason := "report"
+	if rep.Clear || out == resume.Rejected {
+		reason = "clear"
+	}
+	t.emitResume(reason)
+	if meta != nil {
+		go t.watchOwner(rep.Pid)
+	}
+	t.srv.requestSave()
+}
+
+// inspectOwner reads what the policy needs about the reporting process.
+func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resumeMeta {
+	p := procInfo(pid, "")
+	m := &resumeMeta{ownerName: p.Name, launch: procArgv(pid), programPath: p.Path}
+	if cwd == "" {
+		cwd = p.Cwd
+	}
+	root := 0
+	if t.cmd != nil && t.cmd.Process != nil {
+		root = t.cmd.Process.Pid
+	}
+	parent := procParent(pid)
+	m.wrapped = parent > 0 && !isShell(procInfo(parent, "").Name) && procInfo(parent, "").Path != p.Path && parent != root
+	m.depth = 64
+	for d, q := 0, pid; q > 1 && d < 64; d, q = d+1, procParent(q) {
+		if q == root {
+			m.depth = d
+			break
+		}
+	}
+	home, _ := os.UserHomeDir()
+	m.decision = t.srv.policy().Evaluate(ResumeInput{Reported: reported, Launch: m.launch,
+		ProgramPath: m.programPath, Cwd: cwd, Home: home, Wrapped: m.wrapped})
+	return m
+}
+
+func isShell(name string) bool {
+	name = strings.TrimPrefix(filepath.Base(name), "-")
+	_, ok := shellKinds[name]
+	return ok
+}
+
+// shellKinds are the shells a program can be started through, by quoting
+// style (RESUME-SRV-004).
+var shellKinds = map[string]string{
+	"bash": "posix", "zsh": "posix", "sh": "posix", "dash": "posix", "ash": "posix", "ksh": "posix",
+	"mksh": "posix", "oksh": "posix", "pdksh": "posix", "yash": "posix", "fish": "fish",
+}
+
+// watchOwner drops pid's record shortly after the process ends, unless the
+// server is stopping (records survive a server stop) (RESUME-SRV-002).
+func (t *termBlock) watchOwner(pid int) {
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-t.procDone:
+			return // the pane ended: its records go with it, or the server is stopping
+		case <-tick.C:
+		}
+		if err := syscall.Kill(pid, 0); err == nil || err == syscall.EPERM {
+			st := t.rs()
+			st.mu.Lock()
+			_, ok := st.store.Get(pid)
+			st.mu.Unlock()
+			if !ok {
+				return // replaced or cleared
+			}
+			continue
+		}
+		select {
+		case <-t.procDone:
+			return
+		case <-time.After(ownerGrace):
+		}
+		if t.srv.isStopping() {
+			return
+		}
+		st := t.rs()
+		st.mu.Lock()
+		removed := st.store.Clear(pid)
+		delete(st.meta, pid)
+		st.mu.Unlock()
+		if removed {
+			t.emitResume("owner_exited")
+			t.srv.requestSave()
+		}
+		return
+	}
+}
+
+// resumeRecords renders the records (RESUME-SRV-003); full adds the
+// command (the API method), which events leave out.
+func (t *termBlock) resumeRecords(full bool) []any {
+	st := t.rs()
+	st.mu.Lock()
+	recs := st.store.List()
+	metas := make([]*resumeMeta, len(recs))
+	for i, r := range recs {
+		metas[i] = st.meta[r.Pid]
+	}
+	st.mu.Unlock()
+	chosen := -1
+	for i, m := range metas {
+		if m != nil && m.decision.Trusted && (chosen < 0 || m.depth < metas[chosen].depth) {
+			chosen = i
+		}
+	}
+	out := []any{}
+	for i, r := range recs {
+		m := metas[i]
+		if m == nil {
+			m = &resumeMeta{decision: ResumeDecision{Command: r.Argv, UntrustedReason: "no_rule"}}
+		}
+		out = append(out, recordJSON(r.Pid, m, r.Argv, r.Cwd, r.Time, "", i == chosen, full))
+	}
+	if len(recs) == 0 {
+		if d, m, ok := t.detected(); ok {
+			out = append(out, recordJSON(m.pid, m, nil, m.cwd, time.Now().Unix(), "detected", d, full))
+		}
+	}
+	return out
+}
+
+func recordJSON(pid int, m *resumeMeta, argv []string, cwd string, at int64, source string, chosen, full bool) obj {
+	d := m.decision
+	program := ""
+	switch {
+	case len(argv) > 0:
+		program = filepath.Base(argv[0])
+	case len(d.Command) > 0:
+		program = filepath.Base(d.Command[0])
+	}
+	r := o("owner", o("pid", pid, "name", m.ownerName), "program", program)
+	if len(argv) > 0 && filepath.IsAbs(argv[0]) {
+		r = append(r, kv{"program_path", argv[0]})
+	}
+	if cwd != "" {
+		r = append(r, kv{"cwd", cwd})
+	}
+	r = append(r, kv{"reported_at", time.Unix(at, 0).UTC().Format(time.RFC3339)})
+	if d.Trusted {
+		r = append(r, kv{"chosen", chosen}, kv{"trusted", true})
+	}
+	if d.Rule != "" {
+		r = append(r, kv{"rule", d.Rule})
+	}
+	if source != "" {
+		r = append(r, kv{"source", source})
+	}
+	if !d.Trusted && d.UntrustedReason != "" {
+		r = append(r, kv{"untrusted_reason", d.UntrustedReason})
+	}
+	if full {
+		cmd := d.Command
+		if cmd == nil {
+			cmd = []string{}
+		}
+		r = append(r, kv{"command", cmd})
+		if len(d.ReportedCommand) > 0 {
+			r = append(r, kv{"reported_command", d.ReportedCommand})
+		}
+	}
+	return r
+}
+
+// detected asks the policy about the foreground program when nothing
+// reported (RESUME-SRV-005).
+func (t *termBlock) detected() (chosen bool, m *resumeMeta, ok bool) {
+	fg := t.foreground()
+	if fg <= 0 || t.cmd == nil || t.cmd.Process == nil || fg == t.cmd.Process.Pid {
+		return false, nil, false
+	}
+	p := procInfo(fg, "")
+	argv := procArgv(fg)
+	home, _ := os.UserHomeDir()
+	m = &resumeMeta{ownerName: p.Name, launch: argv, programPath: p.Path, pid: fg, cwd: p.Cwd}
+	d, named := t.srv.policy().Detect(ResumeInput{Launch: argv, ProgramPath: p.Path, Cwd: p.Cwd, Home: home})
+	if !named {
+		return false, nil, false
+	}
+	m.decision = d
+	m.launch = argv
+	return d.Trusted, m, true
+}
+
+func (t *termBlock) emitResume(reason string) {
+	recs := t.resumeRecords(false)
+	t.srv.blockEvent(t.block, "program_resume_changed", o("records", recs, "reason", reason))
+}
+
+// persistResume returns the block's records for the snapshot. The token is
+// never saved (OSC7577-TOKEN-005).
+func (t *termBlock) persistResume() []persist.ResumeRecord {
+	st := t.rs()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out []persist.ResumeRecord
+	for _, r := range st.store.List() {
+		pr := persist.ResumeRecord{Pid: r.Pid, Time: r.Time, Argv: r.Argv, Cwd: r.Cwd, UID: r.UID, InFlight: r.InFlight}
+		if m := st.meta[r.Pid]; m != nil {
+			pr.OwnerName, pr.Launch, pr.ProgramPath, pr.Wrapped, pr.Depth = m.ownerName, m.launch, m.programPath, m.wrapped, m.depth
+		}
+		out = append(out, pr)
+	}
+	if len(out) == 0 {
+		if _, m, ok := t.detected(); ok && m.decision.Trusted {
+			out = append(out, persist.ResumeRecord{Pid: m.pid, Time: time.Now().Unix(), UID: os.Getuid(),
+				OwnerName: m.ownerName, Launch: m.launch, ProgramPath: m.programPath, Detected: true, Cwd: m.cwd})
+		}
+	}
+	return out
+}
+
+// pendingResume is a restored block's program to start.
+type pendingResume struct {
+	t      *termBlock
+	pid    int
+	args   []string
+	reason string
+}
+
+// chooseResume re-evaluates a restored block's saved records under the
+// rules in force now and picks at most one to resume (RESUME-SRV-006).
+// Records saved in flight are dropped (OSC7577-RESTORE-007).
+func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell string) *pendingResume {
+	if len(saved) == 0 || os.Getuid() == 0 {
+		return nil
+	}
+	home, _ := os.UserHomeDir()
+	var best *persist.ResumeRecord
+	var bestCmd []string
+	for i := range saved {
+		r := &saved[i]
+		if r.InFlight {
+			continue
+		}
+		in := ResumeInput{Reported: r.Argv, Launch: r.Launch, ProgramPath: r.ProgramPath, Cwd: r.Cwd, Home: home, Wrapped: r.Wrapped}
+		var d ResumeDecision
+		if r.Detected {
+			d, _ = s.policy().Detect(in)
+		} else {
+			d = s.policy().Evaluate(in)
+		}
+		if !d.Trusted || len(d.Command) == 0 {
+			continue
+		}
+		if best == nil || r.Depth < best.Depth {
+			best, bestCmd = r, d.Command
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	if _, ok := shellKinds[filepath.Base(shell)]; !ok {
+		s.log.Info("not resuming: shell cannot start programs", "shell", filepath.Base(shell))
+		return nil
+	}
+	cmd, err := resume.BuildCommand(resume.Record{Pid: best.Pid, Time: best.Time, Argv: bestCmd, Cwd: best.Cwd, UID: best.UID},
+		resume.RestoreEnv{UID: os.Getuid(), Env: os.Environ(), FallbackDir: home})
+	if err != nil {
+		s.log.Info("not resuming", "program", filepath.Base(bestCmd[0]), "err", err)
+		return nil
+	}
+	path := cmd.Args[0]
+	if !filepath.IsAbs(path) {
+		if best.ProgramPath != "" && filepath.Base(best.ProgramPath) == path {
+			path = best.ProgramPath
+		} else if p, err := resume.LookPath(path, os.Getenv("PATH"), isExecutable); err == nil {
+			path = p
+		} else {
+			s.log.Info("not resuming: program not found", "program", path)
+			return nil
+		}
+	}
+	if !isExecutable(path) {
+		s.log.Info("not resuming: program file missing", "program", filepath.Base(path))
+		return nil
+	}
+	args := append([]string{path}, cmd.Args[1:]...)
+	// The in-flight mark is persisted before the attempt.
+	st := t.rs()
+	st.mu.Lock()
+	st.store.Load([]resume.Record{{Pid: best.Pid, Time: best.Time, Argv: bestCmd, Cwd: best.Cwd, UID: best.UID}})
+	st.store.Begin(best.Pid)
+	st.meta[best.Pid] = &resumeMeta{ownerName: best.OwnerName, launch: best.Launch, programPath: best.ProgramPath,
+		decision: ResumeDecision{Trusted: true, Command: bestCmd}}
+	st.mu.Unlock()
+	return &pendingResume{t: t, pid: best.Pid, args: args}
+}
+
+func isExecutable(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0
+}
+
+// startResumes runs the chosen programs through each block's shell, after
+// the in-flight marks were saved. The attempt consumes the record: a
+// resumed program that still wants to come back reports again.
+func (s *Server) startResumes(list []*pendingResume) {
+	for _, p := range list {
+		line := shellLine(p.t.shellKind, p.args)
+		s.log.Info("resuming saved program", "program", filepath.Base(p.args[0]))
+		_, _ = p.t.write([]byte(line + "\r"))
+		st := p.t.rs()
+		st.mu.Lock()
+		st.store.Clear(p.pid)
+		delete(st.meta, p.pid)
+		st.mu.Unlock()
+	}
+	if len(list) > 0 {
+		s.requestSave()
+	}
+}
+
+// shellLine quotes argv for the shell kind (RESUME-SRV-004).
+func shellLine(kind string, argv []string) string {
+	q := make([]string, len(argv))
+	for i, a := range argv {
+		if kind == "fish" {
+			a = strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(a)
+			q[i] = "'" + a + "'"
+		} else {
+			q[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(q, " ")
+}

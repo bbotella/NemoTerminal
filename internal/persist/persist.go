@@ -67,6 +67,26 @@ type Block struct {
 	Cwd     string `json:"cwd,omitempty"` // the process's directory when saved
 	Cols    int    `json:"cols,omitempty"`
 	Rows    int    `json:"rows,omitempty"`
+	// Resume holds the block's program resume records (feature 010). They
+	// may hold secrets, hence the file mode (OSC7577-SEC-004).
+	Resume []ResumeRecord `json:"resume,omitempty"`
+}
+
+// ResumeRecord is a saved resume record with what the rules need to judge
+// it again at restore. The pane's token is never saved.
+type ResumeRecord struct {
+	Pid         int      `json:"pid"`
+	Time        int64    `json:"time"`
+	Argv        []string `json:"argv,omitempty"`
+	Cwd         string   `json:"cwd,omitempty"`
+	UID         int      `json:"uid"`
+	InFlight    bool     `json:"in_flight,omitempty"`
+	OwnerName   string   `json:"owner_name,omitempty"`
+	Launch      []string `json:"launch,omitempty"`
+	ProgramPath string   `json:"program_path,omitempty"`
+	Wrapped     bool     `json:"wrapped,omitempty"`
+	Depth       int      `json:"depth,omitempty"`
+	Detected    bool     `json:"detected,omitempty"`
 }
 
 // Dir is where one server keeps its snapshot below a state directory:

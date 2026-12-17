@@ -41,6 +41,9 @@ type Config struct {
 	// Restore restores saved sessions at start and saves them while
 	// running; false (as with --restore=false) does neither (PERSIST-OFF-001).
 	Restore bool
+	// ResumePolicy decides which programs resume (feature 010); nil
+	// trusts nothing.
+	ResumePolicy ResumePolicy
 	// ExitEmpty stops the server when it has no sessions and no
 	// connections (SRV-LIFE-002).
 	ExitEmpty bool
@@ -71,8 +74,11 @@ type Server struct {
 	saveMu     sync.Mutex
 	generation int64
 	finalSave  bool
-	conns      map[*conn]bool
-	stopping   bool
+	// pendingResumes are restored programs to start once the in-flight
+	// marks are saved (resume.go).
+	pendingResumes []*pendingResume
+	conns          map[*conn]bool
+	stopping       bool
 
 	ln       net.Listener
 	httpSrv  *http.Server
@@ -117,6 +123,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	sum := sha256.Sum256(conf)
 	s.configHash = hex.EncodeToString(sum[:])
+	s.loadConfig() // read init.lua at start (CFG-FILE-001; zz_config.go)
 	return s, nil
 }
 
@@ -294,3 +301,10 @@ func (s *Server) handleHelp(w http.ResponseWriter, r *http.Request) {
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// isStopping reports whether Stop has begun.
+func (s *Server) isStopping() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopping
+}

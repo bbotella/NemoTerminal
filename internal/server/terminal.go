@@ -67,6 +67,11 @@ type termBlock struct {
 	status     *statusState
 	statusDone bool
 
+	// Program resume (resume.go).
+	resumeOnce sync.Once
+	resumeSt   *resumeState
+	shellKind  string // quoting style of the pane's shell, "" if not a known shell
+
 	// The size last set, which the PTY has (the grid may be smaller).
 	reqCols, reqRows atomic.Int32
 	closeOnce        sync.Once
@@ -100,6 +105,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 		}
 		argv = []string{sh}
 		login = true
+		t.shellKind = shellKinds[baseName(sh)]
 	}
 	path, err := exec.LookPath(argv[0])
 	if err != nil {

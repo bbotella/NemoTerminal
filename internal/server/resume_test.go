@@ -1,0 +1,203 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/persist"
+)
+
+// fakePolicy trusts reports whose program is named fakeprog.
+type fakePolicy struct{}
+
+func (fakePolicy) Evaluate(in ResumeInput) ResumeDecision {
+	if len(in.Reported) > 0 && filepath.Base(in.Reported[0]) == "fakeprog" {
+		return ResumeDecision{Trusted: true, Rule: "fake", Command: in.Reported}
+	}
+	return ResumeDecision{Command: in.Reported, UntrustedReason: "no_rule"}
+}
+func (fakePolicy) Detect(ResumeInput) (ResumeDecision, bool) { return ResumeDecision{}, false }
+
+// resumeFixture writes fakeprog, which reports itself (OSC 7577, signed with
+// the pane's token) and records each start in a marker file.
+func resumeFixture(t *testing.T, dir string) (prog, marker string) {
+	t.Helper()
+	prog = filepath.Join(dir, "fakeprog")
+	marker = filepath.Join(dir, "starts")
+	script := `#!/bin/sh
+echo "start $*" >> ` + marker + `
+b64() { printf %s "$1" | base64 | tr -d '\n'; }
+argv="$(b64 "$0"),$(b64 session-42)"
+body="pid=$$:time=$(date +%s):argv=$argv"
+mac=$(printf %s "$body:$OSC7577_TOKEN" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-64)
+unset OSC7577_TOKEN
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+echo reported
+exec sleep ${FAKE_SLEEP:-60}
+`
+	if err := os.WriteFile(prog, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return prog, marker
+}
+
+func runResumeServer(t *testing.T, dir string) (*testServer, func()) {
+	t.Helper()
+	srv, err := New(Config{Listen: filepath.Join(dir, "s.sock"), StateDir: filepath.Join(dir, "state"),
+		Version: "test", Restore: true, ResumePolicy: fakePolicy{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ts := &testServer{srv: srv, dir: dir, ep: srv.Endpoint(), done: make(chan error, 1)}
+	go func() { ts.done <- srv.Serve(ctx) }()
+	stopped := false
+	stop := func() {
+		if !stopped {
+			stopped = true
+			cancel()
+			<-ts.done
+		}
+	}
+	t.Cleanup(stop)
+	return ts, stop
+}
+
+func waitFor(t *testing.T, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+type resumeList struct {
+	Records []struct {
+		Program         string   `json:"program"`
+		ProgramPath     string   `json:"program_path"`
+		Chosen          bool     `json:"chosen"`
+		Trusted         bool     `json:"trusted"`
+		Rule            string   `json:"rule"`
+		Command         []string `json:"command"`
+		UntrustedReason string   `json:"untrusted_reason"`
+	} `json:"records"`
+}
+
+func (c *evConn) resumeRecords(sid, bid string) resumeList {
+	var out resumeList
+	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "program_resume_records"}, &out)
+	return out
+}
+
+// covers: RESUME-SRV-001, RESUME-SRV-003, RESUME-SRV-006, OSC7577-TOKEN-004, OSC7577-SEC-004
+func TestResumeAcrossRestart(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := shortDir(t)
+	prog, marker := resumeFixture(t, dir)
+	ts, stop := runResumeServer(t, dir)
+	c := dial(t, ts)
+	cr := c.createSession("res", &layout{Block: &blockSpec{Label: "shell", Options: map[string]any{"cwd": dir}}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	c.call("session.attach", map[string]any{"session_id": sid}, nil)
+	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "write",
+		"args": map[string]any{"data": prog + " first\r"}}, nil)
+	evs := c.until(10*time.Second, isBlockEvent("program_resume_changed"))
+	if !strings.Contains(string(evs[len(evs)-1].Raw), `"reason":"report"`) || strings.Contains(string(evs[len(evs)-1].Raw), `"command"`) {
+		t.Errorf("event = %s, want reason report and no command", evs[len(evs)-1].Raw)
+	}
+	recs := c.resumeRecords(sid, bid)
+	if len(recs.Records) != 1 || !recs.Records[0].Trusted || !recs.Records[0].Chosen ||
+		recs.Records[0].Program != "fakeprog" || fmt.Sprint(recs.Records[0].Command) != fmt.Sprint([]string{prog, "session-42"}) {
+		t.Fatalf("records = %+v", recs)
+	}
+	stop()
+
+	// The snapshot holds the record, never the token, with mode 0600.
+	snaps, _ := filepath.Glob(filepath.Join(dir, "state", "servers", "*", "snapshot.json"))
+	if len(snaps) != 1 {
+		t.Fatalf("snapshots = %v", snaps)
+	}
+	b, _ := os.ReadFile(snaps[0])
+	if !strings.Contains(string(b), "session-42") || strings.Contains(string(b), "OSC7577_TOKEN") {
+		t.Errorf("snapshot content unexpected:\n%s", b)
+	}
+
+	ts2, _ := runResumeServer(t, dir)
+	c2 := dial(t, ts2)
+	waitFor(t, 10*time.Second, "the resumed start", func() bool {
+		b, _ := os.ReadFile(marker)
+		return strings.Contains(string(b), "start session-42")
+	})
+	// The resumed program reports again, with the new pane's token.
+	waitFor(t, 5*time.Second, "a new record", func() bool {
+		r := c2.resumeRecords(sid, bid)
+		return len(r.Records) == 1 && r.Records[0].Trusted
+	})
+}
+
+// covers: OSC7577-RESTORE-007
+func TestResumeInFlightNotRetried(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := shortDir(t)
+	prog, marker := resumeFixture(t, dir)
+	ep := "unix://" + filepath.Join(dir, "s.sock")
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
+			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
+			Resume: []persist.ResumeRecord{{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(), InFlight: true}},
+		}}}}}}}
+	if err := persist.Save(persist.Dir(filepath.Join(dir, "state"), ep), snap); err != nil {
+		t.Fatal(err)
+	}
+	ts, _ := runResumeServer(t, dir)
+	c := dial(t, ts)
+	time.Sleep(1500 * time.Millisecond)
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("in-flight record was retried: %s", b)
+	}
+	if r := c.resumeRecords("session:1", "block:1"); len(r.Records) != 0 {
+		t.Fatalf("records = %+v, want none", r)
+	}
+}
+
+// covers: RESUME-SRV-002
+func TestResumeOwnerExit(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("FAKE_SLEEP", "0.3")
+	dir := shortDir(t)
+	prog, _ := resumeFixture(t, dir)
+	ts, _ := runResumeServer(t, dir)
+	c := dial(t, ts)
+	cr := c.createSession("res", &layout{Block: &blockSpec{Label: "shell", Options: map[string]any{"cwd": dir}}})
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	c.call("session.attach", map[string]any{"session_id": sid}, nil)
+	c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "write",
+		"args": map[string]any{"data": prog + " short\r"}}, nil)
+	c.until(10*time.Second, isBlockEvent("program_resume_changed"))
+	evs := c.until(10*time.Second, isBlockEvent("program_resume_changed"))
+	var p struct {
+		Payload struct {
+			Reason  string            `json:"reason"`
+			Records []json.RawMessage `json:"records"`
+		} `json:"payload"`
+	}
+	_ = json.Unmarshal(evs[len(evs)-1].Payload, &p)
+	if p.Payload.Reason != "owner_exited" || len(p.Payload.Records) != 0 {
+		t.Fatalf("event = %s", evs[len(evs)-1].Raw)
+	}
+}

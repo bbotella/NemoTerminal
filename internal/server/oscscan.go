@@ -29,7 +29,7 @@ const (
 
 // maxScanBody bounds a watched OSC body. Longer OSC 7501 sequences are
 // refused by the protocol anyway (OSC7501-LIMIT-001).
-const maxScanBody = status.MaxSequence
+const maxScanBody = 2 * status.MaxSequence
 
 type scanEvent struct {
 	kind int // evOSC or evRIS
@@ -93,7 +93,7 @@ func (sc *oscScanner) finish(term status.Terminator, emit func(scanEvent)) {
 	if sc.tooLong {
 		return
 	}
-	if bytes.HasPrefix(sc.body, []byte("7501;")) || bytes.HasPrefix(sc.body, []byte("133;")) {
+	if bytes.HasPrefix(sc.body, []byte("7501;")) || bytes.HasPrefix(sc.body, []byte("133;")) || bytes.HasPrefix(sc.body, []byte("7577;")) {
 		emit(scanEvent{kind: evOSC, body: append([]byte(nil), sc.body...), term: term})
 	}
 }

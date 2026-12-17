@@ -60,6 +60,8 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		}
 		text := t.vt.Text(vt.TextOptions{Trim: a.Trim, Unwrap: a.Unwrap})
 		return chunk(text, a.Offset, a.MaxBytes), nil
+	case "program_resume_records": // RESUME-SRV-003
+		return o("records", t.resumeRecords(true)), nil
 	case "program_status": // STATUS-METHOD-001
 		return t.statusRecords(), nil
 	case "process": // TERM-PROCESS-001
