@@ -33,27 +33,31 @@ The validation infrastructure is built first, so every later feature starts by w
 
 ## M3: daily driver inside Ghostty (Option B)
 - [x] **012-config-lua**: `init.lua` loading, `rex.bind`/`unbind`, sequences, modes, `rex.action`,
-  `rex.set`, `config check|reload`, `keymap`. Key matching for typed input is deferred (DEV-020).
+  `rex.set`, `config check|reload`, `keymap`.
 - [x] **013-attach** (K1): `nemo attach -b`, covering snapshot paint, scrollback replay, raw relay and
-  resize. Key routing through `client.key` is deferred (DEV-020).
+  resize. Typed keys are matched against the keymap and routed through `client.key`.
 - [x] **014-ghostty-bridge** (G1): `nemo ghostty`, mirroring the layout and focus through AppleScript, with the
   mirror-state tests from L8. The live check on Ghostty (T4) waits for the Automation permission prompt to
   be approved by hand.
 
 ## M4: automation parity
 - [x] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`. `rex.exec.session` and block
-  handles wait for a reference that has them (absent in Rex 1.0.1); actions run one at a time (DEV-014).
+  handles wait for a reference that has them (absent in Rex 1.0.1); actions run concurrently, each in its own coroutine.
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
+- [x] **017-layout-ops**: `move`, `swap`, `focus` (blocks, windows, directions), `window move`, `session move`,
+  and the matching control methods.
 
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
 - 014 T4: the live check on Ghostty needs the macOS Automation prompt approved by hand; until then 014 is
   implemented but not verified (validation.md §8).
-- Deviations still open are listed in `deviations.md` (notably DEV-009, DEV-013, DEV-014, DEV-020).
+- DEV-001 (Ghostty split ratios) is open: it needs the same live Ghostty session as 014 T4.
+- Every other deviation is closed, accepted, waiting on the reference (DEV-013) or deferred (DEV-025, DEV-026);
+  see `deviations.md`.
 - 015 T8 and T10 wait for a reference release that has `rex.exec.session` and block handles.
 
 ## Later (not phase 0)
-SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp`, Windows, the
+SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo` (DEV-025), Windows, the
 compositor TUI (Option A), and phase 1 onwards (client core and native apps).
