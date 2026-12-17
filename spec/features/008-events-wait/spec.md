@@ -20,6 +20,15 @@ treat its view as stale and reattach. nemo never drops events for a slow reader:
 unwritten messages (and 64 MiB), and then disconnects the client as SRV-DISPATCH-003 describes
 (nemo-choice).
 
+### EVT-TEXT-001: Lines for people
+Verification: unit
+Without `--json`, `events` writes one line per event: local time `HH:MM:SS`, two spaces, the event type
+padded to 30 columns, the object it concerns as `…` plus the last 6 characters of its ID (a session label
+in parentheses for `session_label_changed`) padded to 26 columns, then details: `revision N`, `label L`,
+`session …S`, `window …W`, `owner …C previous …C reason R` (`none` for a missing client), the client's
+display name and `client …C`, or for block events `CREATOR.NAME` followed by the compact JSON payload.
+Trailing spaces are trimmed (observed format).
+
 ## Waiting
 
 ### EVT-WAIT-001: `wait` on a finished program

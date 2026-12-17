@@ -270,7 +270,7 @@ func TestEventsStreamsJSONLines(t *testing.T) {
 	out := &lockedBuf{}
 	root.SetOut(out)
 	root.SetErr(out)
-	root.SetArgs([]string{"-S", ep, "--autostart=false", "--timeout", "5s", "events", "-s", sid})
+	root.SetArgs([]string{"-S", ep, "--autostart=false", "--timeout", "5s", "events", "--json", "-s", sid})
 	done := make(chan error, 1)
 	go func() { done <- root.Execute() }()
 

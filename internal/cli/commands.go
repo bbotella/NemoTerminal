@@ -1120,8 +1120,17 @@ func newEventsCmd(g *globals) *cobra.Command {
 			w := cmd.OutOrStdout()
 			for ev := range c.Events() {
 				var b bytes.Buffer
-				if json.Compact(&b, ev.Payload) != nil {
-					continue
+				if asJSON {
+					if json.Compact(&b, ev.Payload) != nil {
+						continue
+					}
+				} else {
+					// One line per event for people (EVT-TEXT-001).
+					line := eventText(ev.Payload, time.Now())
+					if line == "" {
+						continue
+					}
+					b.WriteString(line)
 				}
 				b.WriteByte('\n')
 				if _, err := w.Write(b.Bytes()); err != nil {
