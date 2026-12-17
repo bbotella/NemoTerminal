@@ -237,7 +237,10 @@ configuration away (`terminal.engine`, CFG-SET-005).
    DEV-054).
 6. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
    library on macOS, once the steps above are done. Amend constitution §5.1 if "one static binary" needs a
-   footnote for macOS, where only system libraries are linked dynamically, as today. Whether cvt is later
+   footnote for macOS, where only system libraries are linked dynamically, as today. Release archives
+   carry a third-party licences file, generated at build time, with the full licence text of every
+   dependency compiled in: MIT and Unicode-3.0 require their permission notice in every copy, which
+   `NOTICE`'s copyright lines alone do not meet. Whether cvt is later
    removed, or stays as the engine of plain source builds, is decided after a release or two show how
    often the fallback is needed.
 7. Later, the phase 1 client core can reuse the same library and bindings for its own terminal state and

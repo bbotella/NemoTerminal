@@ -46,7 +46,7 @@ Where nemo knowingly differs from Rex, the spec records it as a **deviation** wi
 1. Go (latest stable release), producing one static binary (`nemo`) that is server, CLI and attach client.
    cgo is allowed only behind an interface, and only for the terminal emulator (libghostty-vt).
 2. Lua 5.1 semantics, provided by a pure-Go VM.
-3. Dependencies must be permissively licensed (MIT, BSD, Apache-2.0, ISC). Copyleft dependencies are not
+3. Dependencies must be permissively licensed (MIT, BSD, Apache-2.0, ISC, Unicode-3.0). Copyleft dependencies are not
    allowed.
 4. nemo's license is Apache-2.0, the same as Apache Cassandra (`LICENSE`, `NOTICE`). Every dependency must be
    compatible with it, so GPL/LGPL/AGPL code is not allowed. Third-party notices go in `NOTICE` when the
