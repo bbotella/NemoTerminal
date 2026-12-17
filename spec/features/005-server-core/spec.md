@@ -164,7 +164,8 @@ indented when stdout is a terminal and one compact line otherwise. `block call` 
 ### CLI-CLIENT-001: client ls
 Verification: conformance
 `client ls` prints `LABEL CLIENT KIND PRINCIPAL AGE ID`: the label or nothing, `NAME VERSION`,
-`info.kind`, `DISPLAY over TRANSPORT` with ` (you)` on the calling connection, `AGE ago`, and the short
+`info.kind`, `DISPLAY over TRANSPORT` with ` (you)` on the calling connection (` (connection lost)` for a
+client whose `connection_state` is `lost`), `AGE ago`, and the short
 ID (`--short=false` prints full IDs). Clients of kind `cli` are left out unless `--all` is given. `-q`
 prints only full IDs, one per line, of the clients the table would show. `-s SESSION` lists only clients
 attached to that session, without attaching this one. `--json` prints the `client.list` reply unfiltered.

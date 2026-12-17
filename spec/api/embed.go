@@ -8,7 +8,8 @@ package apispec
 
 import "embed"
 
-// FS holds index.json, methods/*.json and blocks/*/*.json.
+// FS holds index.json, methods/*.json and blocks/*/*.json, with the
+// blocks/*/_events.json files that a directory pattern alone would leave out.
 //
-//go:embed index.json methods blocks
+//go:embed index.json methods blocks blocks/*/_events.json
 var FS embed.FS

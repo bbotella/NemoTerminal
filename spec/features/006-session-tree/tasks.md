@@ -8,3 +8,4 @@
 - [x] T6 list_blocks/describe_block, focus, zoom, labels, close/destroy (TREE-M-BLOCKS-001, TREE-M-FOCUS-001, TREE-M-LABEL-001, TREE-M-CLOSE-001)
 - [x] T7 scenarios session-lifecycle, window-run with reference goldens
 - [x] T8 scenarios for focus/zoom/rename/close and inspect output
+- [x] T9 list order, owners, pane context and listing every session; block inspect text (TREE-M-BLOCKS-001, TREE-OWNER-003, TREE-M-RESOLVE-006, CLI-LS-001..004, CLI-BLOCK-INSPECT-001)

@@ -1,0 +1,22 @@
+{
+  "blocks": [
+    {
+      "block_id": "<block:2>",
+      "label": "w2b",
+      "creator_name": "com.superlogical.terminal",
+      "flavor": "com.superlogical.terminal.shell",
+      "host_id": "<uuid:1>",
+      "placement": "placed",
+      "window_id": "<window:1>"
+    },
+    {
+      "block_id": "<block:6>",
+      "label": "s2",
+      "creator_name": "com.superlogical.terminal",
+      "flavor": "com.superlogical.terminal.shell",
+      "host_id": "<uuid:1>",
+      "placement": "placed",
+      "window_id": "<window:1>"
+    }
+  ]
+}

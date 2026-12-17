@@ -193,42 +193,17 @@ func globalsFrom(cmd *cobra.Command) *globals {
 
 // ---- sessions ---------------------------------------------------------------
 
-func listSessions(cmd *cobra.Command, g *globals, asJSON bool) error {
-	return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-		raw, err := c.CallRaw(ctx, "session.list", nil)
-		if err != nil {
-			return err
-		}
-		if asJSON {
-			return printRaw(cmd.OutOrStdout(), raw)
-		}
-		var out struct {
-			Sessions []struct {
-				SessionID string `json:"session_id"`
-				Label     string `json:"label"`
-			} `json:"sessions"`
-		}
-		_ = json.Unmarshal(raw, &out)
-		var rows [][]string
-		for _, s := range out.Sessions {
-			rows = append(rows, []string{s.Label, shortID(s.SessionID)})
-		}
-		table(cmd.OutOrStdout(), "LABEL\tID", rows)
-		return nil
-	})
-}
-
 func newLsCmd(g *globals) *cobra.Command {
-	var asJSON bool
+	var f listFlags
 	c := &cobra.Command{
 		Use: "ls", Short: "List sessions", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Like every command, ls starts the default server or fails
 			// with exit 4 (CLI-CONN-001).
-			return listSessions(cmd, g, asJSON)
+			return listSessions(cmd, g, &f)
 		},
 	}
-	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
+	f.add(c, "sessions")
 	return c
 }
 
@@ -422,10 +397,11 @@ func destroySessions(ctx context.Context, c *clientcore.Conn, qs []string) error
 
 func newSessionCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "session", Short: "Manage sessions"}
-	var lsJSON, inspJSON bool
+	var inspJSON bool
+	var lsf listFlags
 	ls := &cobra.Command{Use: "ls", Short: "List sessions", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return listSessions(cmd, g, lsJSON) }}
-	ls.Flags().BoolVar(&lsJSON, "json", false, "write JSON")
+		RunE: func(cmd *cobra.Command, _ []string) error { return listSessions(cmd, g, &lsf) }}
+	lsf.add(ls, "sessions")
 	inspect := &cobra.Command{Use: "inspect [SESSION]", Short: "Show a session's windows and panes", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			q := ""
@@ -496,51 +472,7 @@ func newWindowCmd(g *globals) *cobra.Command {
 	newc.Flags().BoolVar(&newJSON, "json", false, "write JSON")
 	tl.flags(newc, false, true)
 
-	var lsJSON bool
-	ls := &cobra.Command{Use: "ls", Short: "List windows", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				sid, err := resolveSession(ctx, c, sess)
-				if err != nil {
-					return err
-				}
-				var view struct {
-					View json.RawMessage `json:"view"`
-				}
-				if err := c.Call(ctx, "session.attach", map[string]string{"session_id": sid}, &view); err != nil {
-					return err
-				}
-				if lsJSON {
-					return printRaw(cmd.OutOrStdout(), view.View)
-				}
-				var v struct {
-					Active  string `json:"active_window_id"`
-					Windows []struct {
-						ID     string `json:"window_id"`
-						Label  string `json:"label"`
-						Layers []struct {
-							Blocks []any `json:"blocks"`
-						} `json:"layers"`
-					} `json:"windows"`
-				}
-				_ = json.Unmarshal(view.View, &v)
-				var rows [][]string
-				for i, w := range v.Windows {
-					n := 0
-					for _, l := range w.Layers {
-						n += len(l.Blocks)
-					}
-					act := ""
-					if w.ID == v.Active {
-						act = "*"
-					}
-					rows = append(rows, []string{fmt.Sprint(i + 1), w.Label, shortID(w.ID), fmt.Sprint(n), act})
-				}
-				table(cmd.OutOrStdout(), "#\tLABEL\tID\tBLOCKS\tACTIVE", rows)
-				return nil
-			})
-		}}
-	ls.Flags().BoolVar(&lsJSON, "json", false, "write JSON")
+	ls := newWindowLsCmd(g) // list_cmds.go
 
 	rename := &cobra.Command{Use: "rename [WINDOW] LABEL", Short: "Rename a window", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -931,76 +863,8 @@ func newSendKeyCmd(g *globals) *cobra.Command {
 func newBlockCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "block", Short: "Manage panes"}
 	var sess string
-	var lsJSON bool
-	ls := &cobra.Command{Use: "ls", Short: "List panes", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
-				sid, err := resolveSession(ctx, c, sess)
-				if err != nil {
-					return err
-				}
-				var view struct {
-					View struct {
-						Windows []struct {
-							ID string `json:"window_id"`
-						} `json:"windows"`
-					} `json:"view"`
-				}
-				if err := c.Call(ctx, "session.attach", map[string]string{"session_id": sid}, &view); err != nil {
-					return err
-				}
-				raw, err := c.CallRaw(ctx, "session.list_blocks", map[string]string{"session_id": sid})
-				if err != nil {
-					return err
-				}
-				if lsJSON {
-					return printRaw(cmd.OutOrStdout(), raw)
-				}
-				var out struct {
-					Blocks []struct {
-						ID, Flavor, Label, Placement, WindowID string
-					} `json:"blocks"`
-				}
-				var raws struct {
-					Blocks []map[string]any `json:"blocks"`
-				}
-				_ = json.Unmarshal(raw, &raws)
-				_ = json.Unmarshal(raw, &out)
-				ord := map[string]int{}
-				for i, w := range view.View.Windows {
-					ord[w.ID] = i + 1
-				}
-				var rows [][]string
-				for _, b := range raws.Blocks {
-					wid, _ := b["window_id"].(string)
-					win := "-" // a detached block (TREE-DETACHED-001)
-					if wid != "" {
-						win = fmt.Sprint(ord[wid])
-					}
-					rows = append(rows, []string{win, shortID(fmt.Sprint(b["block_id"])), fmt.Sprint(b["flavor"]), fmt.Sprint(b["label"]), fmt.Sprint(b["placement"]), "-"})
-				}
-				table(cmd.OutOrStdout(), "WINDOW\tID\tFLAVOR\tLABEL\tPLACEMENT\tOWNER", rows)
-				return nil
-			})
-		}}
-	ls.Flags().BoolVar(&lsJSON, "json", false, "write JSON")
-
-	var inspJSON bool
-	inspect := &cobra.Command{Use: "inspect [BLOCK]", Short: "Describe a pane", Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return blockArgCmd(cmd, g, sess, args, func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				var d map[string]any
-				if err := c.Call(ctx, "session.describe_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, &d); err != nil {
-					return err
-				}
-				return printJSON(cmd.OutOrStdout(), struct {
-					SessionID string `json:"session_id"`
-					Block     any    `json:"block"`
-					API       any    `json:"api"`
-				}{t.SessionID, d["block"], d["api"]})
-			})
-		}}
-	inspect.Flags().BoolVar(&inspJSON, "json", false, "write JSON")
+	ls := newBlockLsCmd(g)           // list_cmds.go
+	inspect := newBlockInspectCmd(g) // list_cmds.go
 	rename := &cobra.Command{Use: "rename [BLOCK] LABEL", Short: "Rename a pane", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			q, label := args[:0], args[0] // one argument: the default block (CLI-RENAME-001)

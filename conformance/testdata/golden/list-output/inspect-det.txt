@@ -1,0 +1,12 @@
+block: <block:5>
+session: <session:1>
+label: det
+creator: com.superlogical.terminal
+flavor: com.superlogical.terminal.shell
+host: <uuid:1>
+placement: detached
+owner: -
+window: -
+methods: 20
+events: 15
+

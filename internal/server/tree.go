@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -253,19 +254,24 @@ func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, perr
 	}
 	out := []BlockInfo{}
-	for _, w := range sess.Windows {
-		// In creation order within each window, as the reference lists
-		// them (TREE-M-BLOCKS-001), not in layout order.
-		bs := slices.Clone(w.blocks())
-		slices.SortStableFunc(bs, func(a, b *Block) int { return a.created.Compare(b.created) })
-		for _, b := range bs {
-			out = append(out, s.placedBlockJSON(b))
-		}
-	}
-	for _, b := range sess.Detached {
+	for _, b := range creationOrder(sess.allBlocks()) {
 		out = append(out, s.placedBlockJSON(b))
 	}
 	return o("blocks", out), nil
+}
+
+// creationOrder sorts blocks by when they were created, whatever window
+// holds them, as the reference lists them (TREE-M-BLOCKS-001); blocks made
+// at the same instant keep the order of their (time-ordered) IDs.
+func creationOrder(bs []*Block) []*Block {
+	bs = slices.Clone(bs)
+	slices.SortStableFunc(bs, func(a, b *Block) int {
+		if c := a.created.Compare(b.created); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return bs
 }
 
 func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {

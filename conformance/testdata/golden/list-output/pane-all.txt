@@ -1,0 +1,5 @@
+SESSION  #  LABEL            ID      BLOCKS  ACTIVE
+one      1  w2               ######  2       *
+one      2  Window ########  ######  1
+two      1  Window ########  ######  2       *
+two      2  Window ########  ######  2

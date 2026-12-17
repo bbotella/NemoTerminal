@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -180,6 +181,49 @@ type resolveReq struct {
 		Session string `json:"session"`
 		Window  string `json:"window"`
 	} `json:"scope"`
+	// Context names the pane the caller runs in (TREE-M-RESOLVE-006).
+	Context *struct {
+		BlockID   *string `json:"block_id"`
+		SessionID *string `json:"session_id"`
+		ClientID  string  `json:"client_id"`
+	} `json:"context"`
+}
+
+// checkContext refuses context IDs of the wrong kind (TREE-M-RESOLVE-006).
+func checkContext(req resolveReq) *proto.Error {
+	if req.Context == nil {
+		return nil
+	}
+	if b := req.Context.BlockID; b != nil && !strings.HasPrefix(*b, "block:") {
+		return proto.Errorf("bad_request", "context block_id %q is not a block ID", *b)
+	}
+	if sid := req.Context.SessionID; sid != nil && !strings.HasPrefix(*sid, "session:") {
+		return proto.Errorf("bad_request", "context session_id %q is not a session ID", *sid)
+	}
+	return nil
+}
+
+// contextOf finds the live session (and block) a request's context names:
+// the context block's session, else the context session (TREE-M-RESOLVE-006).
+func (s *Server) contextOf(req resolveReq) (*Session, *Block) {
+	if req.Context == nil {
+		return nil, nil
+	}
+	if b := req.Context.BlockID; b != nil {
+		for _, sess := range s.sessions {
+			if blk, _ := findAnyBlock(sess, *b); blk != nil {
+				return sess, blk
+			}
+		}
+	}
+	if sid := req.Context.SessionID; sid != nil {
+		for _, sess := range s.sessions {
+			if sess.ID == *sid {
+				return sess, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 type resolveResult struct {
@@ -197,6 +241,9 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 		return nil, err
 	}
 	if perr := checkWindowScope(req); perr != nil {
+		return nil, perr
+	}
+	if perr := checkContext(req); perr != nil {
 		return nil, perr
 	}
 	s.mu.Lock()
@@ -244,8 +291,15 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	}
 	res := resolveResult{Query: q, Status: "not_found"}
 	sessionScoped := req.Scope != nil && req.Scope.Session != ""
-	named := !sessionScoped && len(s.sessions) > 1
+	ctxSess, ctxBlock := s.contextOf(req)
+	named := !sessionScoped && ctxSess == nil && len(s.sessions) > 1
 	sessions := s.sessions
+	// Session queries match every session, even when the pane context
+	// scopes block and window queries (TREE-M-RESOLVE-006).
+	sessionPool := s.sessions
+	if !sessionScoped && ctxSess != nil {
+		sessions = []*Session{ctxSess}
+	}
 	if sessionScoped {
 		sess, st, cands := s.matchSession(req.Scope.Session)
 		if sess == nil {
@@ -299,6 +353,16 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 		if inWindow != nil {
 			w = inWindow
 		}
+		// The context block is the default when the scope holds it.
+		if ctxBlock != nil && ctxSess == sess && (inWindow == nil || ctxBlock.win == inWindow) {
+			switch {
+			case wants("block"):
+				res.Status, res.Target = "resolved", blockTarget(sess, ctxBlock.win, windowOrdinal(sess, ctxBlock.win), ctxBlock, named)
+				return res
+			case wants("window") && ctxBlock.win != nil:
+				w = ctxBlock.win
+			}
+		}
 		switch {
 		case wants("block") && w != nil:
 			if b, _ := findBlock(sess, w.Focused); b != nil {
@@ -316,9 +380,12 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	// Stages: full ID, label, position, ID suffix (>= 4 chars).
 	var found []obj
 	for stage := 0; stage < 4 && len(found) == 0; stage++ {
-		for _, sess := range sessions {
+		for _, sess := range sessionPool {
 			if wants("session") && !sessionScoped && matchStage(stage, q, sess.ID, sess.Label, -1) {
 				found = append(found, sessionTarget(sess))
+			}
+			if !slices.Contains(sessions, sess) {
+				continue
 			}
 			for wi, w := range sess.Windows {
 				if inWindow != nil && w != inWindow {

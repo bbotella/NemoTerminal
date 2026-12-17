@@ -185,10 +185,15 @@ type BlockInfo struct {
 	HostID      string `json:"host_id"`
 	Placement   string `json:"placement,omitempty"`
 	WindowID    string `json:"window_id,omitempty"`
+	Owner       string `json:"owner,omitempty"` // the owning client (TREE-OWNER-003)
 }
 
 func (s *Server) blockJSON(b *Block) BlockInfo {
-	return BlockInfo{BlockID: b.ID, Label: b.Label, CreatorName: b.Creator, Flavor: b.Flavor, HostID: s.hostID}
+	i := BlockInfo{BlockID: b.ID, Label: b.Label, CreatorName: b.Creator, Flavor: b.Flavor, HostID: s.hostID}
+	if b.owner != nil {
+		i.Owner = b.owner.id
+	}
+	return i
 }
 
 func (s *Server) placedBlockJSON(b *Block) BlockInfo {

@@ -100,10 +100,19 @@ When an owning client disconnects, each block it owned is released with
 
 ### TREE-M-BLOCKS-001: session.list_blocks / session.describe_block
 Verification: diff
-`list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}`, window by window and, within a
-window, in the order the blocks were created (not layout order; observed), then the session's detached
-blocks (TREE-DETACHED-001) with `"placement":"detached"` and no `window_id`. `describe_block` returns
-`{"block":…, "api":{events,methods}}`. nemo's `api` uses its own descriptions (constitution §4).
+`list_blocks` returns `{"blocks":[BLOCK + "placement":"placed","window_id"]}` for every block of the session,
+placed or detached (TREE-DETACHED-001, with `"placement":"detached"` and no `window_id`), in the order the
+blocks were created, whatever window holds them (observed). Splitting, moving and swapping blocks, and
+reordering windows, leave that order alone; the blocks of a window that `session.transfer_window` brings in
+take their places among the destination's blocks by when they were created. Blocks created at the same
+instant keep the order of their IDs. `describe_block` returns `{"block":…, "api":{events,methods}}`. In
+nemo's `api` each method carries nemo's own `description` (constitution §4) and any `actions` it offers.
+
+### TREE-OWNER-003: The owner in block objects
+Verification: unit
+A block that has an owner (TREE-OWNER-001) carries `owner`, the owning client's ID, as the last field of its
+object in `session.list_blocks`, in `session.describe_block` and in the `blocks` of a view's layers. A block
+without an owner has no `owner` field.
 
 ### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
 Verification: diff
@@ -134,6 +143,75 @@ indented line per attached client (`DISPLAY over TRANSPORT  AGE ago  CLIENT_ID`)
 `WINDOW LABEL ACTIVE FOCUSED BLOCK BLOCKS` with full IDs, columns two spaces apart. With `--json` it prints the
 `session.view` result with the `session.list_clients` list added as `clients`. Ages above a minute are nemo's own
 whole-unit form (`5m`, `3h`, `2d`); only `Ns` has been observed.
+
+## Listing and inspecting from the CLI
+
+### TREE-M-RESOLVE-006: Pane context
+Verification: unit
+`target.resolve` takes an optional `context {block_id, session_id, client_id}` naming where the caller
+runs. A `block_id` that does not start with `block:`, or a `session_id` that does not start with
+`session:`, is `bad_request`. The context session is the session holding the context block when that
+block exists, else the context session when it exists; IDs that name nothing are ignored. Without
+`scope.session`, the context session scopes block and window queries as `scope.session` would (so a block
+of another session is `not_found`, even by its full ID), and `where` does not name the session; session
+queries still match every session. An empty query then names: for `session`, the context session; for
+`window`, the context block's window, else the session's active window; for `block`, the context block
+(also a detached one), else the focused block of the active window. With a `scope.session` or
+`scope.window` that the context block is outside of, the context block is not used, and the scope decides
+as before. nemo ignores `client_id`.
+
+### CLI-LS-001: Listing sessions
+Verification: conformance
+`ls` and `session ls` print `LABEL ID`, one row per session in `session.list` order. Like every listing
+below they take `-q`/`--quiet`, which prints only the full IDs, one per line, and `--short` (default true),
+whose `--short=false` prints full IDs in the table's ID columns. `--json` prints the `session.list` reply.
+`--json` and `-q` together are a usage error (exit 2) in `ls`, `session ls`, `window ls`, `block ls` and
+`client ls`.
+
+### CLI-LS-002: Listing windows and blocks
+Verification: conformance
+`window ls` prints `# LABEL ID BLOCKS ACTIVE`: the window's position, its label, its ID, how many blocks
+it holds, and `*` for the session's active window. `block ls` prints `WINDOW ID FLAVOR LABEL PLACEMENT
+OWNER`, one row per block in `session.list_blocks` order: WINDOW is the position of the block's window, or
+`-` for a detached block, and OWNER is the owning client's ID (short unless `--short=false`), or `-`.
+`block ls -w WINDOW` lists only the blocks of that window, resolved in the session being listed, or in
+every session when all are listed (CLI-LS-003); a window that does not resolve exits 3. With `--json`,
+`window ls` prints the session's view and `block ls` the `session.list_blocks` reply (keeping only the
+window's blocks with `-w`).
+
+### CLI-LS-003: Listing every session
+Verification: conformance
+Unless `-A`/`--all` is given, `window ls` and `block ls` resolve the session to list with `target.resolve`
+(the `-s` query, or the default query with the pane context of CLI-LS-004) and attach to it. When the
+default query is `ambiguous` (several sessions and no context naming one) they list every session; when it
+is `not_found` they fail with the target error (exit 3). `-A` lists every session whatever `-s` and the
+pane context say, and `-s` then only scopes `-w`. To list every session the CLI calls
+`session.attach_all {"event_scope":"session"}`, then `session.view` (and for `block ls`,
+`session.list_blocks`) for each session in `session.list` order, and the rows of each session follow in
+the order above. Such a table starts with a `SESSION` column holding the session's label, but only when
+the server has more than one session. `-q` then prints the IDs of every row. `--json` cannot describe
+several sessions, so with `-A`, or when every session would be listed, it is a usage error (exit 2) asking
+for `-s`.
+
+### CLI-LS-004: Pane context
+Verification: conformance
+When `NEMO_SERVER`/`REX_SERVER` names the server a command talks to (the same socket, with or without
+`unix://`), `window ls` and `block ls` send the pane they run in as the `context` of their
+`target.resolve` requests (TREE-M-RESOLVE-006): `block_id` from `NEMO_BLOCK`/`REX_BLOCK` and `session_id`
+from `NEMO_SESSION`/`REX_SESSION`, each only when it starts with `block:` or `session:`. So without `-s`
+they list the pane's session when the server finds it live, and `-w` looks for the window in that session.
+Variables from another server, labels and stale IDs never pick a session, and the command goes on as
+CLI-LS-003 says.
+
+### CLI-BLOCK-INSPECT-001: block inspect
+Verification: conformance
+`block inspect [BLOCK] [-s SESSION] [-w WINDOW]` (default block as for `block rename`) prints `block:`,
+`session:`, `label:`, `creator:`, `flavor:`, `host:`, `placement:`, `owner:` (`…` and the owner's short ID,
+or `-`), `window:` (the full ID, or `-` for a detached block), `methods:` and `events:` (counts) lines, a
+blank line, a table `METHOD DESCRIPTION` with one row per method of `describe_block`'s `api`, sorted by
+name, each followed by a row `  action NAME` and the action's title for every action the method offers, a
+blank line, and `EVENT` followed by the event names, sorted, one per line. `--json` prints
+`{"session_id","block","api"}` with the server's `block` and `api`.
 
 ### CLI-OUT-001: Text output is safe to print
 Source: nemo-choice

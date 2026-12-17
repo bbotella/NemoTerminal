@@ -543,6 +543,19 @@ func (e clientEntry) age(now time.Time) string {
 	return age(now.Sub(t)) + " ago"
 }
 
+// principalText is client ls's PRINCIPAL column, marking the caller's own
+// connection and a connection the server has lost (CLI-CLIENT-001).
+func (cl clientEntry) principalText(self string) string {
+	who := cl.Principal.Display + " over " + cl.Principal.Transport
+	switch {
+	case cl.ID == self:
+		who += " (you)"
+	case cl.State == "lost":
+		who += " (connection lost)"
+	}
+	return who
+}
+
 func newClientCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "client", Short: "Look at the programs connected to the server",
 		Long: `Look at the programs connected to the server.
@@ -587,10 +600,7 @@ it connects, and may carry a label for people to recognise it by.`}
 						fmt.Fprintln(cmd.OutOrStdout(), safe(cl.ID))
 						continue
 					}
-					who := cl.Principal.Display + " over " + cl.Principal.Transport
-					if cl.ID == c.Welcome.Client.ID {
-						who += " (you)"
-					}
+					who := cl.principalText(c.Welcome.Client.ID)
 					id := cl.ID
 					if short {
 						id = shortID(id)
@@ -608,6 +618,7 @@ it connects, and may carry a label for people to recognise it by.`}
 	ls.Flags().BoolVar(&asJSON, "json", false, "write the server's reply as JSON")
 	ls.Flags().BoolVarP(&quiet, "quiet", "q", false, "print full client IDs only")
 	ls.Flags().BoolVar(&short, "short", true, "shorten IDs (--short=false prints them whole)")
+	ls.MarkFlagsMutuallyExclusive("json", "quiet") // CLI-LS-001
 
 	var inspJSON bool
 	inspect := &cobra.Command{Use: "inspect [CLIENT]", Short: "Show one client", Args: cobra.MaximumNArgs(1),

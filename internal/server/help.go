@@ -56,7 +56,7 @@ func helpJSON() []byte {
 }
 
 // terminalAPI is the api object describe_block returns for terminal blocks
-// (TREE-M-BLOCKS-001): the reference structure with nemo's own (empty)
+// (TREE-M-BLOCKS-001): the reference structure with nemo's own
 // descriptions.
 func terminalAPI() map[string]any {
 	dir := path.Join("blocks", TerminalCreator)
@@ -76,7 +76,11 @@ func terminalAPI() map[string]any {
 		b, _ := fs.ReadFile(apispec.FS, path.Join(dir, e.Name()))
 		var m map[string]any
 		if json.Unmarshal(b, &m) == nil {
-			ms[strings.TrimSuffix(e.Name(), ".json")] = m
+			name := strings.TrimSuffix(e.Name(), ".json")
+			if d := blockMethodDescriptions[name]; d != "" {
+				m["description"] = d
+			}
+			ms[name] = m
 		}
 	}
 	api["methods"] = ms

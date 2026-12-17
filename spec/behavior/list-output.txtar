@@ -1,0 +1,134 @@
+# covers: CLI-LS-001 CLI-LS-002 CLI-LS-003 CLI-LS-004 CLI-BLOCK-INSPECT-001 TREE-M-BLOCKS-001 TREE-M-RESOLVE-006
+# Listings of sessions, windows and blocks: their flags, the order of blocks,
+# listing every session, the pane context, and block inspect.
+
+# Without sessions, only -A lists anything.
+! cli window ls
+stderr 'session target default not found'
+! cli block ls -q
+stderr 'session target default not found'
+cli window ls -A
+golden none-windows
+cli block ls -A -q
+! stdout .
+! cli block ls -A --json
+stderr '--json'
+stderr '^Usage:$'
+! cli ls -q --json
+stderr 'if any flags in the group \[json quiet\] are set'
+! cli client ls -q --json
+stderr 'if any flags in the group \[json quiet\] are set'
+
+# One session: no SESSION column, even with -A.
+cli new one
+cli block ls
+golden one-blocks
+cli window ls -A
+golden one-windows
+cli ls --short=false
+golden sessions-full
+cli session ls -q
+golden sessions-quiet
+cli ls
+golden sessions
+
+# Blocks are listed in the order they were created, across windows.
+cli window new -s one w2
+cli block rename -s one -w w2 w2b
+cli split -s one -w 1 --label s1
+cli run -s one --label r1 -- sleep 600
+cli api call -s one session.new_block '{"flavor":"com.superlogical.terminal.shell","label":"det"}'
+cli split -s one -w 1 --label s2
+cli block ls -s one
+golden created
+cli move -s one s2 right w2b
+cli swap -s one s1 r1
+cli block ls -s one
+golden moved
+cli block ls -s one -q
+golden moved-quiet
+cli block ls -s one -w w2 --json
+golden w2-json
+
+# Several sessions: every one is listed unless -s picks one.
+cli new two
+cli split -s two --label t2
+cli window ls
+golden all-windows
+cli window ls -q
+golden all-windows-quiet
+cli block ls
+golden all-blocks
+cli block ls --short=false
+golden all-blocks-full
+cli block ls -s two
+golden two-blocks
+cli block ls -w w2
+golden w2-blocks
+! cli block ls -w 1
+stderr 'window target "1" is ambiguous'
+cli block ls -A -s one -w 1
+golden one-w1-all
+! cli block ls -w nosuch
+stderr 'window target "nosuch" not found'
+! cli block ls --json
+stderr '--json'
+stderr '^Usage:$'
+! cli window ls --json
+stderr '--json'
+cli window ls -s two --json
+stdout '"label": "two"'
+
+# A window moved to another session takes its blocks' places there by when
+# they were created.
+cli window move -s one 1 --to two
+cli block ls -s two
+golden transferred
+
+# The pane context picks a session only when REX_SERVER names this server
+# and the variables hold IDs of live blocks or sessions.
+cli block ls -s two -w 1 -q
+stdoutvar PANE
+cli session ls -q
+stdoutvar FIRST
+env REX_SERVER=unix://$NEMO_TEST_SOCK
+env REX_BLOCK=$PANE
+cli window ls
+golden pane-windows
+cli block ls -w 1
+golden pane-w1
+! cli block ls -w w2
+stderr 'window target "w2" not found'
+cli window ls -A
+golden pane-all
+env REX_BLOCK=t2
+cli window ls
+golden all-windows-again
+env REX_BLOCK=block:01a283e5-0000-7000-8000-000000000000
+cli window ls
+stdout '^SESSION '
+env REX_BLOCK=
+env REX_SESSION=$FIRST
+cli window ls
+golden first-windows
+env REX_SERVER=unix:///nonexistent/elsewhere.sock
+cli window ls
+stdout '^SESSION '
+env REX_SERVER=
+env REX_SESSION=
+env REX_BLOCK=
+
+# block inspect prints text, and JSON with --json.
+cli block inspect -s one det
+golden -lines 12 inspect-det
+stdout '^METHOD +DESCRIPTION$'
+stdout '^write( |$)'
+stdout '^EVENT$'
+stdout '^child_exited$'
+cli block inspect -s one -w w2
+stdout '^label: s2$'
+stdout '^window: window:'
+cli block inspect -s one det --json
+stdout '^  "session_id": "session:'
+stdout '"placement": "detached"'
+stdout '"methods": \{'

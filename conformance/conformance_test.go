@@ -10,7 +10,9 @@
 //
 // Scenarios use `cli ARGS...` instead of naming a binary, and `golden NAME`
 // to compare the last command's normalised stdout with
-// testdata/golden/<scenario>/<NAME>.txt.
+// testdata/golden/<scenario>/<NAME>.txt (`golden -lines N NAME` compares
+// only its first N lines). `stdoutvar NAME` keeps the first line of the last
+// stdout in $NAME.
 package conformance
 
 import (
@@ -20,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -183,15 +186,39 @@ func TestScenarios(t *testing.T) {
 				ts.Check(err)
 				time.Sleep(d)
 			},
-			// golden compares the last stdout, normalised, with the golden file.
-			"golden": func(ts *testscript.TestScript, neg bool, args []string) {
+			// stdoutvar NAME sets NAME to the first line of the last stdout,
+			// so that later commands can use an ID printed earlier.
+			"stdoutvar": func(ts *testscript.TestScript, neg bool, args []string) {
 				if len(args) != 1 {
-					ts.Fatalf("usage: golden NAME")
+					ts.Fatalf("usage: stdoutvar NAME")
+				}
+				line, _, _ := strings.Cut(ts.ReadFile("stdout"), "\n")
+				ts.Setenv(args[0], strings.TrimSpace(line))
+			},
+			// golden compares the last stdout, normalised, with the golden
+			// file; with -lines N only its first N lines.
+			"golden": func(ts *testscript.TestScript, neg bool, args []string) {
+				lines := -1
+				if len(args) == 3 && args[0] == "-lines" {
+					n, err := strconv.Atoi(args[1])
+					ts.Check(err)
+					lines, args = n, args[2:]
+				}
+				if len(args) != 1 {
+					ts.Fatalf("usage: golden [-lines N] NAME")
 				}
 				mu.Lock()
 				st := states[ts.Getenv("WORK")]
 				mu.Unlock()
-				got := st.norm.Normalize(ts.ReadFile("stdout"))
+				out := ts.ReadFile("stdout")
+				if lines >= 0 {
+					parts := strings.SplitAfter(out, "\n")
+					if len(parts) > lines {
+						parts = parts[:lines]
+					}
+					out = strings.Join(parts, "")
+				}
+				got := st.norm.Normalize(out)
 				name := scenarioName(ts)
 				path := filepath.Join("testdata", "golden", name, args[0]+".txt")
 				if impl() == "rex" && *record {

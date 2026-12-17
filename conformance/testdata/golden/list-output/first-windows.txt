@@ -1,0 +1,3 @@
+#  LABEL            ID      BLOCKS  ACTIVE
+1  w2               ######  2       *
+2  Window ########  ######  1
