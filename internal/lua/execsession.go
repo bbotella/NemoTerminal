@@ -26,7 +26,7 @@ const (
 	// sessionExecTimeout is the default time the command has to exit.
 	sessionExecTimeout = 10 * time.Second
 	// sessionExecLabel labels the hidden terminal (nemo-choice).
-	sessionExecLabel = "exec.session"
+	sessionExecLabel = "exec.session" // must equal server.ExecSessionLabel (left out of snapshots)
 	// sessionExecPage is the most text one format or blob_read reply asks for.
 	sessionExecPage = 983040
 	// sessionExecPoll bounds the wait between two looks at the command.

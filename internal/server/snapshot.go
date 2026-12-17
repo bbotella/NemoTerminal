@@ -244,6 +244,9 @@ func (s *Server) saveSnapshot() {
 				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)})
 		}
 		for _, b := range sess.Detached {
+			if b.Label == ExecSessionLabel {
+				continue // a rex.exec.session run is never restored (PERSIST-RESTORE-005)
+			}
 			ps.Detached = append(ps.Detached, block(b))
 		}
 		snap.Sessions = append(snap.Sessions, ps)
@@ -281,3 +284,8 @@ func (t *termBlock) cwd() string {
 	}
 	return ""
 }
+
+// ExecSessionLabel labels the hidden terminal rex.exec.session runs a
+// command in (LUA-EXEC-003). Such a block lives only for one call, so it is
+// left out of snapshots: after a crash it would come back as a stray shell.
+const ExecSessionLabel = "exec.session"

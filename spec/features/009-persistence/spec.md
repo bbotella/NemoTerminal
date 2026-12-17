@@ -82,3 +82,10 @@ after the stop, nothing is deleted and the command fails.
 
 Screen contents and scrollback are not saved (Rex 1.0.1 starts restored panes with a fresh shell and an empty
 screen as well). Environment, shell history and modes are not saved.
+
+### PERSIST-RESTORE-005: Hidden command terminals
+Verification: unit
+Source: nemo-choice
+A detached block labeled `exec.session` (the terminal `rex.exec.session` runs a command in, LUA-EXEC-003)
+lives for one call only. It MUST be left out of snapshots, so that after a crash it does not come back as
+a stray shell.

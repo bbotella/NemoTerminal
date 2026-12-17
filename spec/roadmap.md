@@ -41,7 +41,7 @@ The validation infrastructure is built first, so every later feature starts by w
 
 ## M4: automation parity
 - [x] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`. `rex.exec.session` and block
-  handles wait for a reference that has them (absent in Rex 1.0.1); actions run concurrently, each in its own coroutine.
+  handles, from the docs (Rex 1.0.1 lacks them: re-verify when it ships them); actions run concurrently, each in its own coroutine.
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
 - [x] **017-layout-ops**: `move`, `swap`, `focus` (blocks, windows, directions), `window move`, `session move`,
@@ -50,9 +50,10 @@ The validation infrastructure is built first, so every later feature starts by w
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
-- Every deviation is closed, accepted, waiting on the reference (DEV-013) or deferred (DEV-025, DEV-026);
+- Every deviation is closed, accepted or deferred (DEV-025, DEV-026);
   see `deviations.md`.
-- 015 T8 and T10 wait for a reference release that has `rex.exec.session` and block handles.
+- To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
+  the docs.
 
 ## Later (not phase 0)
 SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo` (DEV-025), Windows, the

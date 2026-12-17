@@ -294,13 +294,14 @@ func TestDetachedOwnerRelease(t *testing.T) {
 	}
 }
 
-// covers: PERSIST-RESTORE-004
+// covers: PERSIST-RESTORE-004, PERSIST-RESTORE-005
 func TestRestoreEmptyAndDetached(t *testing.T) {
 	dir := shortDir(t)
 	ts, stop := runServer(t, dir, true)
 	c := dial(t, ts)
 	cr := c.createSession("keep", cmdBlock("/bin/sh"))
 	det := newBlock(c, cr.SessionID, "det", nil)
+	newBlock(c, cr.SessionID, ExecSessionLabel, nil) // a rex.exec.session run: not restored
 	c.call("session.close_window", map[string]any{"session_id": cr.SessionID, "window_id": cr.InitialWindows[0].WindowID}, nil)
 	var bare createResp
 	c.call("session.create", map[string]any{"label": "bare"}, &bare)
