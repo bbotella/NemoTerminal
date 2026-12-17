@@ -37,8 +37,7 @@ The validation infrastructure is built first, so every later feature starts by w
 - [x] **013-attach** (K1): `nemo attach -b`, covering snapshot paint, scrollback replay, raw relay and
   resize. Typed keys are matched against the keymap and routed through `client.key`.
 - [x] **014-ghostty-bridge** (G1): `nemo ghostty`, mirroring the layout and focus through AppleScript, with the
-  mirror-state tests from L8. The live check on Ghostty (T4) waits for the Automation permission prompt to
-  be approved by hand.
+  mirror-state tests from L8, checked live on Ghostty 1.4 (T4), split ratios included.
 
 ## M4: automation parity
 - [x] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`. `rex.exec.session` and block
@@ -51,10 +50,7 @@ The validation infrastructure is built first, so every later feature starts by w
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
-- 014 T4: the live check on Ghostty needs the macOS Automation prompt approved by hand; until then 014 is
-  implemented but not verified (validation.md §8).
-- DEV-001 (Ghostty split ratios) is open: it needs the same live Ghostty session as 014 T4.
-- Every other deviation is closed, accepted, waiting on the reference (DEV-013) or deferred (DEV-025, DEV-026);
+- Every deviation is closed, accepted, waiting on the reference (DEV-013) or deferred (DEV-025, DEV-026);
   see `deviations.md`.
 - 015 T8 and T10 wait for a reference release that has `rex.exec.session` and block handles.
 

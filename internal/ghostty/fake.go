@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -19,6 +20,9 @@ type Fake struct {
 	scripts []string
 	n       map[string]int // per-kind ID counters
 	windows []*fakeWindow
+	running map[string]bool // terminals whose program still runs
+	// OnResize, when set, is told of every resize_split.
+	OnResize func(term string, dir Direction, amount int)
 }
 
 type fakeWindow struct {
@@ -32,10 +36,12 @@ type fakeTab struct {
 }
 
 var (
-	reFakeNewTab = regexp.MustCompile(`new tab in window id "([^"]*)"`)
-	reFakeSplit  = regexp.MustCompile(`split terminal id "([^"]*)" direction (\w+)`)
-	reFakeTabRef = regexp.MustCompile(`(select|close) tab \(tab id "([^"]*)" of window id "([^"]*)"\)`)
-	reFakeFocus  = regexp.MustCompile(`focus terminal id "([^"]*)"`)
+	reFakeNewTab     = regexp.MustCompile(`new tab in window id "([^"]*)"`)
+	reFakeSplit      = regexp.MustCompile(`split terminal id "([^"]*)" direction (\w+)`)
+	reFakeTabRef     = regexp.MustCompile(`(select|close) tab \(tab id "([^"]*)" of window id "([^"]*)"\)`)
+	reFakeFocus      = regexp.MustCompile(`focus terminal id "([^"]*)"`)
+	reFakeResize     = regexp.MustCompile(`perform action "resize_split:(\w+),(\d+)"( on)? terminal id "([^"]*)"`)
+	reFakeCloseEnded = regexp.MustCompile(`set x to "([^"]*)"\n\tif not \(exists terminal id x\)`)
 )
 
 func (f *Fake) next(kind string) string {
@@ -128,6 +134,36 @@ func (f *Fake) Run(_ context.Context, s string) (string, error) {
 		}
 		return "", fmt.Errorf("no tab %s", m[2])
 	}
+	if m := reFakeResize.FindStringSubmatch(s); m != nil {
+		if w, _ := f.find(m[4]); w == nil {
+			return "", fmt.Errorf("no terminal %s", m[4])
+		}
+		if f.OnResize != nil {
+			n, _ := strconv.Atoi(m[2])
+			hook := f.OnResize
+			f.mu.Unlock()
+			hook(m[4], Direction(m[1]), n)
+			f.mu.Lock()
+		}
+		return "true", nil
+	}
+	if m := reFakeCloseEnded.FindStringSubmatch(s); m != nil {
+		w, t := f.find(m[1])
+		switch {
+		case w == nil:
+			return "gone", nil
+		case f.running[m[1]]:
+			return "running", nil
+		}
+		for i, id := range t.terms {
+			if id == m[1] {
+				t.terms = append(t.terms[:i], t.terms[i+1:]...)
+				break
+			}
+		}
+		f.dropEmpty()
+		return "closed", nil
+	}
 	if m := reFakeFocus.FindStringSubmatch(s); m != nil {
 		if w, _ := f.find(m[1]); w == nil {
 			return "", fmt.Errorf("no terminal %s", m[1])
@@ -170,6 +206,17 @@ func (f *Fake) CloseTerminal(term string) {
 	}
 }
 
+// SetRunning marks a terminal's program as running (true) or ended; a
+// terminal is taken as ended unless marked.
+func (f *Fake) SetRunning(term string, running bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running == nil {
+		f.running = map[string]bool{}
+	}
+	f.running[term] = running
+}
+
 // CloseWindow closes a window as the user would.
 func (f *Fake) CloseWindow(win string) {
 	f.mu.Lock()
@@ -209,6 +256,10 @@ func (f *Fake) Commands() []string {
 				out = append(out, "split "+m[1]+" "+m[2])
 			} else if m := reFakeTabRef.FindStringSubmatch(s); m != nil {
 				out = append(out, m[1]+" "+m[2])
+			} else if m := reFakeResize.FindStringSubmatch(s); m != nil {
+				out = append(out, "resize "+m[4]+" "+m[1]+" "+m[2])
+			} else if m := reFakeCloseEnded.FindStringSubmatch(s); m != nil {
+				out = append(out, "close-ended "+m[1])
 			} else if m := reFakeFocus.FindStringSubmatch(s); m != nil {
 				out = append(out, "focus "+m[1])
 			} else {

@@ -10,7 +10,7 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 
 | ID | Status | Area | Difference | Reason | Scenario(s) |
 |---|---|---|---|---|---|
-| DEV-001 | open | GHOSTTY | Ghostty splits open at Ghostty's own even ratio; the session's ratios are not mirrored | Ghostty's scripting offers only relative `resize_split` actions in pixels and exposes no surface sizes, so no amount can be computed | — |
+| DEV-001 | closed | GHOSTTY | (closed: split ratios are mirrored with `resize_split`, measured through the server, GHOSTTY-RATIO-001; a split whose two sides are both splits of its own orientation keeps Ghostty's even ratio, see DEV-043) | — | — |
 | DEV-002 | accepted | OPS | Binary, env vars and paths are named `nemo`/`NEMO_*`; the Rex names are accepted as aliases | Branding (constitution §4.3) | — |
 | DEV-003 | closed | TERM | (closed: the vendored VT engine records soft wraps per line, on screen and in the scrollback, and `capture --unwrap` joins only those; a width change reflows the main screen and scrollback as the reference does, TERM-FORMAT-003, TERM-RESIZE-003) | — | capture-unwrap |
 | DEV-004 | closed | EVT | (closed: `events` now writes the reference's lines for people, EVT-TEXT-001) | — | — |
@@ -52,3 +52,4 @@ belongs to a feature outside phase 0; **closed** rows are kept for history.
 | DEV-040 | closed | CLI | (closed: `wait` resolves block, window and session; request fields match) | — | wait-targets |
 | DEV-041 | accepted | LUA | `client.keymap` lists block actions only for the methods nemo implements (no `fs.*`, `onboarding.*`, `tunnel.info`, or the file-transfer methods of DEV-026), and argument schemas carry no per-property descriptions | Follows from the methods left out; the reference's descriptions cannot be copied | keymap-actions |
 | DEV-042 | accepted | CLI | Some commands make their control calls in another order or number than the reference CLI (`server status`, `whoami`, `window inspect`, `window ls -s`/`block ls -s`; `api list` reads `help.all` where the reference uses `GET /api/help`); the output is the same | Not observable to users or scripts; nemo serves `GET /api/help` too | — |
+| DEV-043 | accepted | GHOSTTY | A split whose before and after sides are both splits of its own orientation (for example two side-by-side pairs placed side by side) keeps Ghostty's even ratio | Ghostty's `resize_split` moves only the nearest split of a surface's orientation, which for such a split is always an inner one | — |

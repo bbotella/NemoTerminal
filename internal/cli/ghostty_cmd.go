@@ -76,6 +76,11 @@ func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string
 	}
 	b := &ghostty.Bridge{G: gh, Attach: func(blockID string) ghostty.Surface {
 		return ghostty.Surface{Command: []string{self, "-S", ep.String(), "attach", "-s", sid, "-b", blockID}}
+	}, Size: func(ctx context.Context, blockID string) (ghostty.Size, error) {
+		// GHOSTTY-RATIO-001: the server's view of each surface's size.
+		var sz ghostty.Size
+		err := c.Call(ctx, "block.method", map[string]any{"session_id": sid, "block_id": blockID, "method": "size"}, &sz)
+		return sz, err
 	}}
 	sync := func(raw json.RawMessage) error {
 		v, err := ghostty.ParseView(raw)

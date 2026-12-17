@@ -7,7 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"strings"
+	"time"
 )
 
 // View is the part of a session view (TREE-M-VIEW-001) the bridge uses.
@@ -103,6 +106,15 @@ func (n *Node) leaves(out []string) []string {
 	return out
 }
 
+// Size is a block's size as the server has it (terminal method "size"):
+// cells, and a cell's width and height in pixels.
+type Size struct {
+	Cols  int `json:"columns"`
+	Rows  int `json:"rows"`
+	CellW int `json:"cell_width_px"`
+	CellH int `json:"cell_height_px"`
+}
+
 // Bridge mirrors one session into one Ghostty window (GHOSTTY-MIRROR-001).
 // It remembers what it created and, before changing anything, checks it
 // against what Ghostty still has (GHOSTTY-CLOSE-001).
@@ -110,6 +122,10 @@ type Bridge struct {
 	G Ghostty
 	// Attach returns what the surface for a block runs (nemo attach).
 	Attach func(blockID string) Surface
+	// Size reports a block's size. With it, the bridge moves Ghostty's
+	// dividers to the session's split ratios (GHOSTTY-RATIO-001); without
+	// it, Ghostty's even splits stay.
+	Size func(ctx context.Context, blockID string) (Size, error)
 
 	window  string            // Ghostty window ID ("" when there is none)
 	tabs    map[string]string // session window ID -> Ghostty tab ID
@@ -165,15 +181,9 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			work = true
 		}
 	}
-	// Forget what the server no longer has. Ghostty closes the surfaces of
-	// closed blocks itself when their attach ends; the tab of a session
-	// window that left the view is closed below, since its blocks may live
-	// on in another session (GHOSTTY-CLOSE-002).
-	for id := range b.terms {
-		if !blocks[id] {
-			delete(b.terms, id)
-		}
-	}
+	// Forget what the server no longer has. The tab of a session window that
+	// left the view is closed below, since its blocks may live on in another
+	// session (GHOSTTY-CLOSE-002).
 	gone := map[string]bool{}
 	for id := range b.shapes {
 		if roots[id] == nil {
@@ -183,6 +193,20 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 				gone[id] = true
 				work = true
 			}
+		}
+	}
+	// The surface of a block that closed stays open in Ghostty 1.4 after its
+	// attach ends, so the bridge closes it (GHOSTTY-CLOSE-003); those in a
+	// tab that closes anyway are left to it.
+	var ended []string
+	for id, term := range b.terms {
+		if !blocks[id] {
+			delete(b.terms, id)
+			if !gone[b.owner[id]] {
+				ended = append(ended, term)
+				work = true
+			}
+			delete(b.owner, id)
 		}
 	}
 	if _, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
@@ -205,6 +229,15 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			return fmt.Errorf("listing Ghostty windows: %w", err)
 		}
 		b.prune(st)
+		var open []string
+		for _, term := range ended {
+			if _, ok := st.Terms[term]; ok {
+				open = append(open, term)
+			}
+		}
+		if err := b.closeEnded(ctx, open); err != nil {
+			return err
+		}
 	}
 	for id := range gone {
 		tab, ok := b.tabs[id]
@@ -252,6 +285,9 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 		for _, blk := range root.leaves(nil) {
 			b.owner[blk] = w.WindowID
 		}
+		if err := b.applyRatios(ctx, root); err != nil {
+			return err
+		}
 		b.focused = "" // new surfaces take Ghostty's focus
 	}
 	if tab, ok := b.tabs[v.ActiveWindowID]; ok && v.ActiveWindowID != b.active {
@@ -279,6 +315,37 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	}
 	return nil
 }
+
+// closeEnded closes the given surfaces once their attach has ended. An
+// attach ends just after its block, so a surface still running is tried
+// again a few times; one still running after that is left open rather than
+// risk Ghostty asking the user to confirm (GHOSTTY-CLOSE-003).
+func (b *Bridge) closeEnded(ctx context.Context, terms []string) error {
+	for try := 0; len(terms) > 0 && try < closeTries; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(closeWait):
+			}
+		}
+		var left []string
+		for _, term := range terms {
+			res, err := b.G.CloseEnded(ctx, term)
+			if err != nil {
+				return fmt.Errorf("closing Ghostty terminal %s: %w", term, err)
+			}
+			if res == "running" {
+				left = append(left, term)
+			}
+		}
+		terms = left
+	}
+	return nil
+}
+
+// How often and how long apart closeEnded tries a surface still running.
+var closeTries, closeWait = 10, 100 * time.Millisecond
 
 // prune drops the window, tabs and terminals Ghostty no longer has.
 func (b *Bridge) prune(st State) {
@@ -491,4 +558,137 @@ func (b *Bridge) grow(ctx context.Context, n *Node) error {
 		return err
 	}
 	return b.grow(ctx, s.After)
+}
+
+// applyRatios moves Ghostty's dividers in a tab the bridge just built or
+// grew so that each split gives its before side the session's ratio
+// (GHOSTTY-RATIO-001). Ghostty's tree has the session tree's shape, since
+// the bridge builds it top-down. Splits are handled top-down: a split's
+// sides are measured through the server, and when the before side is off
+// by more than one cell, resize_split runs on a surface whose nearest split
+// of that orientation is this one. A split whose two sides are both splits
+// of its own orientation has no such surface and keeps Ghostty's ratio.
+func (b *Bridge) applyRatios(ctx context.Context, root *Node) error {
+	if b.Size == nil || root == nil || root.Split == nil {
+		return nil
+	}
+	for _, blk := range root.leaves(nil) {
+		if _, ok := b.terms[blk]; !ok {
+			return nil // part of the tree is not shown
+		}
+	}
+	sizes, err := b.settle(ctx, root)
+	if err != nil || sizes == nil {
+		return err
+	}
+	var walk func(n *Node) error
+	walk = func(n *Node) error {
+		if n == nil || n.Split == nil {
+			return nil
+		}
+		s := n.Split
+		horiz := s.Direction != "vertical"
+		eb, ea := extent(s.Before, horiz, sizes), extent(s.After, horiz, sizes)
+		delta := int(math.Round(s.Ratio*float64(eb+ea))) - eb
+		if delta < -1 || delta > 1 {
+			leaf := reach(s.Before, horiz)
+			if leaf == "" {
+				leaf = reach(s.After, horiz)
+			}
+			if leaf != "" {
+				cell := sizes[leaf].CellW
+				dir := Right
+				if !horiz {
+					cell, dir = sizes[leaf].CellH, Down
+				}
+				amount := delta
+				if delta < 0 {
+					amount = -delta
+					dir = map[Direction]Direction{Right: Left, Down: Up}[dir]
+				}
+				if cell > 0 {
+					if err := b.G.ResizeSplit(ctx, b.terms[leaf], dir, amount*cell); err != nil {
+						return fmt.Errorf("resizing a split: %w", err)
+					}
+					if sizes, err = b.settle(ctx, root); err != nil || sizes == nil {
+						return err
+					}
+				}
+			}
+		}
+		if err := walk(s.Before); err != nil {
+			return err
+		}
+		return walk(s.After)
+	}
+	return walk(root)
+}
+
+// settle reads the sizes of a tree's blocks until two readings agree, as
+// attaches report a new size shortly after their surface changes. It
+// returns nil sizes when they do not settle.
+func (b *Bridge) settle(ctx context.Context, root *Node) (map[string]Size, error) {
+	var last map[string]Size
+	for try := 0; try < settleTries; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(settleWait):
+			}
+		}
+		now := map[string]Size{}
+		ready := true
+		for _, blk := range root.leaves(nil) {
+			sz, err := b.Size(ctx, blk)
+			if err != nil {
+				// Best effort: a block can close while the view is
+				// mirrored; its ratios wait for the next change.
+				return nil, nil
+			}
+			if sz.Cols <= 0 || sz.Rows <= 0 {
+				ready = false
+			}
+			now[blk] = sz
+		}
+		if ready && maps.Equal(now, last) {
+			return now, nil
+		}
+		last = now
+	}
+	return nil, nil
+}
+
+// How often and how long apart settle reads sizes.
+var settleTries, settleWait = 20, 100 * time.Millisecond
+
+// extent is a subtree's size in cells across (horiz) or down.
+func extent(n *Node, horiz bool, sizes map[string]Size) int {
+	if n.Split == nil {
+		if horiz {
+			return sizes[n.BlockID].Cols
+		}
+		return sizes[n.BlockID].Rows
+	}
+	eb, ea := extent(n.Split.Before, horiz, sizes), extent(n.Split.After, horiz, sizes)
+	if (n.Split.Direction != "vertical") == horiz {
+		return eb + ea
+	}
+	return max(eb, ea)
+}
+
+// reach returns a leaf of n whose path up to n crosses no split of the
+// given orientation, so that resize_split on it moves the divider just
+// above n; "" when there is none.
+func reach(n *Node, horiz bool) string {
+	if n.Split == nil {
+		return n.BlockID
+	}
+	if (n.Split.Direction != "vertical") == horiz {
+		return ""
+	}
+	if l := reach(n.Split.Before, horiz); l != "" {
+		return l
+	}
+	return reach(n.Split.After, horiz)
 }

@@ -148,6 +148,27 @@ func (g Ghostty) CloseTab(ctx context.Context, win, tab string) error {
 	return err
 }
 
+// ResizeSplit moves the divider of the split nearest to a terminal whose
+// orientation matches dir, by amount pixels in direction dir (Ghostty's
+// resize_split action, seen in the live check).
+func (g Ghostty) ResizeSplit(ctx context.Context, term string, dir Direction, amount int) error {
+	_, err := g.S.Run(ctx, tell(fmt.Sprintf("\tperform action %s on terminal id %s\n",
+		quote(fmt.Sprintf("resize_split:%s,%d", dir, amount)), quote(term))))
+	return err
+}
+
+// CloseEnded closes a terminal whose program has ended and reports what it
+// found: "closed", "running" (left open: closing a running surface could ask
+// the user to confirm) or "gone". Ghostty 1.4 keeps a split open after its
+// program ends even with "wait after command" off (GHOSTTY-CLOSE-003).
+func (g Ghostty) CloseEnded(ctx context.Context, term string) (string, error) {
+	return g.S.Run(ctx, tell(fmt.Sprintf("\tset x to %s\n", quote(term))+
+		"\tif not (exists terminal id x) then return \"gone\"\n"+
+		"\tif (pid of terminal id x) is not 0 then return \"running\"\n"+
+		"\tclose terminal id x\n"+
+		"\treturn \"closed\"\n"))
+}
+
 // State is what Ghostty has: its windows, tabs and terminals by ID.
 type State struct {
 	Windows map[string]bool   // window IDs

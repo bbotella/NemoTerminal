@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newBridge(f *Fake) *Bridge {
@@ -126,14 +127,55 @@ func TestCloseBlockForgotten(t *testing.T) {
 	f := &Fake{}
 	b := newBridge(f)
 	doSync(t, f, b, windows("", "w", split("horizontal", leaf("a"), leaf("b")), "x", leaf("c")))
-	// b closes on the server and window x goes away: b's surface closes
-	// when its attach ends; x's tab is closed, and the bridge forgets them.
-	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list,close T2" {
-		t.Fatalf("commands = %s, want list,close T2", got)
+	// b closes on the server and window x goes away: the bridge closes b's
+	// ended surface (Ghostty 1.4 leaves it open) and x's tab, and forgets
+	// them.
+	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list,close-ended S2,close T2" {
+		t.Fatalf("commands = %s, want list,close-ended S2,close T2", got)
 	}
 	wantTerms(t, b, map[string]string{"a": "S1", "b": "", "c": ""})
 	if _, ok := b.Tab("x"); ok {
 		t.Error("tab of the closed window is still known")
+	}
+}
+
+// covers: GHOSTTY-CLOSE-003
+func TestEndedSurfaceClosedOnceItsAttachEnds(t *testing.T) {
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, oneWindow(split("horizontal", leaf("a"), leaf("b"))))
+	// b's attach is still ending when the view drops b: the bridge waits for
+	// it before closing the surface.
+	f.SetRunning("S2", true)
+	go func() {
+		time.Sleep(closeWait + closeWait/2)
+		f.SetRunning("S2", false)
+	}()
+	got := doSync(t, f, b, oneWindow(leaf("a")))
+	if !strings.HasPrefix(got, "list,close-ended S2,close-ended S2") || strings.Count(got, "close-ended") >= closeTries {
+		t.Fatalf("commands = %s, want the close tried again until the attach ended", got)
+	}
+	st, _ := f.Run(context.Background(), tell(listScript))
+	if strings.Contains(st, "S2") {
+		t.Fatalf("S2 is still open: %q", st)
+	}
+}
+
+// covers: GHOSTTY-CLOSE-003
+func TestRunningSurfaceLeftOpen(t *testing.T) {
+	tries, wait := closeTries, closeWait
+	closeTries, closeWait = 3, time.Millisecond
+	t.Cleanup(func() { closeTries, closeWait = tries, wait })
+	f := &Fake{}
+	b := newBridge(f)
+	doSync(t, f, b, oneWindow(split("horizontal", leaf("a"), leaf("b"))))
+	f.SetRunning("S2", true) // never ends: never closed, so no dialog
+	if got := doSync(t, f, b, oneWindow(leaf("a"))); got != "list,close-ended S2,close-ended S2,close-ended S2" {
+		t.Fatalf("commands = %s", got)
+	}
+	st, _ := f.Run(context.Background(), tell(listScript))
+	if !strings.Contains(st, "S2") {
+		t.Fatal("a running surface was closed")
 	}
 }
 

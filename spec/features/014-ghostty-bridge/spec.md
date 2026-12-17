@@ -43,8 +43,7 @@ Focus changes made in Ghostty are not sent back to the session.
 
 ### GHOSTTY-CLOSE-001: Closing
 Verification: conformance
-A block that closes ends its attach (EXIT), and Ghostty closes the surface because the surface command
-ends (`wait after command` false). The bridge forgets blocks and windows that are no longer in the view.
+A block that closes ends its attach (EXIT); the bridge then closes its surface (GHOSTTY-CLOSE-003). The bridge forgets blocks and windows that are no longer in the view.
 Closing a Ghostty surface, tab or window only ends those attaches; the blocks keep running
 (ARCH-ATTACH-001). Before it changes anything in Ghostty, the bridge lists Ghostty's windows, tabs and
 terminals and forgets those that are gone. A block or session window whose surface or tab the user closed
@@ -58,6 +57,26 @@ When a session window leaves the view, closed or moved to another session (`sess
 the bridge closes its tab, which closes its surfaces and ends their attaches; the blocks of a moved window
 keep running, and the bridge of the destination session shows the window as a new tab. When that was the
 last tab, Ghostty closes the window too, and the next tab the bridge needs opens a new one.
+
+### GHOSTTY-CLOSE-003: Surfaces of closed blocks
+Verification: unit, live (014 T4)
+Ghostty 1.4 keeps a split surface open after its command ends, even with `wait after command` off (seen
+in the live check). When a block leaves the view and its session window stays, the bridge MUST close the
+block's surface once that surface's program has ended (its `pid` is 0). A surface still running is tried
+again for a short while (10 tries, 100 ms apart) and then left open: the bridge never closes a surface
+whose program runs, so Ghostty never asks the user to confirm.
+
+### GHOSTTY-RATIO-001: Split ratios
+Verification: unit, live (014 T4)
+Ghostty opens every split at half and its scripting reports no surface sizes, but each surface's attach
+reports its size to the server (terminal method `size`, with the cell size in pixels), and Ghostty's
+`resize_split` action moves the divider of a surface's nearest split of that orientation (both seen in the
+live check). After the bridge builds or grows a tab, it MUST measure the tab's blocks once their sizes
+settle and, going down the tree, move each divider whose before side is more than one cell away from
+`ratio` of the split's extent, running `resize_split` on a surface whose nearest split of that orientation
+is that split. A split whose two sides are both splits of its own orientation has no such surface and
+keeps Ghostty's ratio. This is best effort: when a size cannot be read (a block closed meanwhile), the
+ratios wait for the next change of the tree.
 
 ### GHOSTTY-FOLLOW-001: Lifetime
 Verification: conformance

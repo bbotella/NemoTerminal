@@ -171,8 +171,18 @@ func TestGhosttyFollow(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	time.Sleep(200 * time.Millisecond) // let the sync finish
-	if got := f.Commands()[n:]; len(got) < 1 || got[0] != "list" || len(got) > 2 || (len(got) == 2 && got[1] != "focus S1") {
-		t.Errorf("after block.close ran %v, want [list] or [list focus S1]", got)
+	// The bridge lists Ghostty, closes the ended surface (GHOSTTY-CLOSE-003)
+	// and may focus the remaining one.
+	// The focus of the split step can land late, as that step reads sizes
+	// (GHOSTTY-RATIO-001).
+	var got []string
+	for _, cmd := range f.Commands()[n:] {
+		if cmd != "focus S1" {
+			got = append(got, cmd)
+		}
+	}
+	if strings.Join(got, ",") != "list,close-ended S2" {
+		t.Errorf("after block.close ran %v, want list,close-ended S2 (and maybe focus S1)", f.Commands()[n:])
 	}
 
 	// Destroying the session ends the bridge.
