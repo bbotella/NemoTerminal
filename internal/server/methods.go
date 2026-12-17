@@ -57,6 +57,9 @@ func init() {
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
 	h, ok := methods[method]
 	if !ok {
+		if out, perr, ok := s.creatorMethod(c, method, payload); ok {
+			return out, perr
+		}
 		if knownMethods[method] {
 			return nil, proto.Errorf("not_supported", "nemo does not implement %q yet", method)
 		}

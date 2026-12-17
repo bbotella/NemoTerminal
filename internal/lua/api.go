@@ -44,6 +44,7 @@ type runtime struct {
 	script *Script // scripts only
 
 	bindingIDs map[*lua.LTable]int // tables returned by rex.bindings
+	handleMT   *lua.LTable         // metatable of block handles (blockhandle.go)
 }
 
 // where returns the caller's "file:line" for diagnostics.
@@ -114,9 +115,7 @@ func (r *runtime) unlocked(f func()) {
 	f()
 }
 
-// callAPI calls method through c and converts the result. In an action
-// the call runs without the state, and a cancelled run stops waiting for
-// it (the in-process caller cannot be interrupted).
+// callAPI calls method through c and converts the result.
 func (r *runtime) callAPI(L *lua.LState, c Caller, method string, args lua.LValue) (lua.LValue, error) {
 	var payload any
 	if args != nil && args != lua.LNil {
@@ -126,34 +125,44 @@ func (r *runtime) callAPI(L *lua.LState, c Caller, method string, args lua.LValu
 		}
 		payload = g
 	}
-	ctx := r.context()
-	var raw json.RawMessage
-	var err error
-	if r.kind != kindConfig || !r.active {
-		raw, err = c.Call(ctx, method, payload)
-	} else {
-		r.unlocked(func() {
-			type reply struct {
-				raw json.RawMessage
-				err error
-			}
-			ch := make(chan reply, 1)
-			go func() {
-				raw, err := c.Call(ctx, method, payload)
-				ch <- reply{raw, err}
-			}()
-			select {
-			case rep := <-ch:
-				raw, err = rep.raw, rep.err
-			case <-ctx.Done():
-				err = ctx.Err()
-			}
-		})
-	}
+	raw, err := r.callRaw(c, method, payload)
 	if err != nil {
 		return nil, err
 	}
 	return JSONToLua(L, raw), nil
+}
+
+// callRaw calls method through c. In an action the call runs without the
+// state, and a cancelled run stops waiting for it (the in-process caller
+// cannot be interrupted).
+func (r *runtime) callRaw(c Caller, method string, payload any) (json.RawMessage, error) {
+	ctx := r.context()
+	if r.kind != kindConfig || !r.active {
+		return c.Call(ctx, method, payload)
+	}
+	var raw json.RawMessage
+	var err error
+	r.unlocked(func() { raw, err = callCtx(ctx, c, method, payload) })
+	return raw, err
+}
+
+// callCtx calls method and stops waiting when ctx ends.
+func callCtx(ctx context.Context, c Caller, method string, payload any) (json.RawMessage, error) {
+	type reply struct {
+		raw json.RawMessage
+		err error
+	}
+	ch := make(chan reply, 1)
+	go func() {
+		raw, err := c.Call(ctx, method, payload)
+		ch <- reply{raw, err}
+	}()
+	select {
+	case rep := <-ch:
+		return rep.raw, rep.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (r *runtime) context() context.Context {
@@ -191,6 +200,7 @@ func (r *runtime) install() {
 	rex.RawSetString("session", proxyTable(L, r.sessionCall))
 	block := L.NewTable()
 	block.RawSetString("call", L.NewFunction(r.blockCall))
+	r.installBlock(block)
 	rex.RawSetString("block", block)
 	client := proxyTable(L, r.clientCall)
 	if mt, ok := L.GetMetatable(client).(*lua.LTable); ok {
@@ -919,7 +929,11 @@ func (r *runtime) sessionCall(L *lua.LState, name string) int {
 	if c == nil {
 		return r.noClient("rex.session."+name, method)
 	}
-	args := withField(L, L.Get(1), "session_id", r.sessionID())
+	sid := r.sessionID()
+	if hs := handleSession(L.Get(1)); hs != "" {
+		sid = hs // a handle as block_id brings its session (LUA-BLOCK-003)
+	}
+	args := withField(L, L.Get(1), "session_id", sid)
 	v, err := r.callAPI(L, c, method, args)
 	return pushResult(L, v, err)
 }
@@ -935,6 +949,9 @@ func (r *runtime) clientCall(L *lua.LState, name string) int {
 		clientID = r.script.opts.ClientID
 	}
 	args := withField(L, L.Get(1), "client_id", clientID)
+	if hs := handleSession(L.Get(1)); hs != "" {
+		args = withField(L, args, "session_id", hs) // LUA-BLOCK-003
+	}
 	v, err := r.callAPI(L, c, method, args)
 	return pushResult(L, v, err)
 }

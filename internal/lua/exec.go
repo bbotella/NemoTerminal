@@ -323,13 +323,7 @@ func (r *runtime) execTable() *lua.LTable {
 		return 1
 	}
 	t.RawSetString("start", L.NewFunction(r.execStart))
-	t.RawSetString("session", L.NewFunction(func(L *lua.LState) int {
-		// Running inside a hidden terminal of the session is not
-		// implemented yet (LUA-EXEC-003).
-		L.Push(lua.LNil)
-		L.Push(lua.LString("rex.exec.session is not supported by nemo yet"))
-		return 2
-	}))
+	t.RawSetString("session", L.NewFunction(r.execSession)) // execsession.go
 	mt := L.NewTable()
 	mt.RawSetString("__call", L.NewFunction(func(L *lua.LState) int {
 		L.Remove(1) // the table itself

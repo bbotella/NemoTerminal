@@ -1,7 +1,9 @@
 # 015: Lua actions and scripts (nemo do)
 
 Status: implemented. Source: rex-observed (Rex 1.0.1) unless stated; Lua API names from the pinned docs
-snapshot (rex-docs). Builds on 012 (the `rex` table, actions) and 008 (events).
+snapshot (rex-docs). `rex.exec.session` (LUA-EXEC-003..006) and block handles (LUA-BLOCK-001..004) are
+documented but absent from Rex 1.0.1: they are specified from the docs alone and must be re-verified when
+the reference ships them. Builds on 012 (the `rex` table, actions) and 008 (events).
 
 Two places run Lua: **actions** defined in init.lua run inside the server, on behalf of the client that
 asked; **scripts** run inside the `nemo do` process, as a client of the server over one connection.
@@ -121,6 +123,17 @@ Verification: unit
 In scripts a failed call's message is `stream response "control-N" failed: MESSAGE (status=S code=C)`,
 where N numbers the requests of the connection. In actions it is the server's MESSAGE alone.
 
+### LUA-CALL-003: Block methods by their full name
+Source: rex-observed (Rex 1.0.1)
+Verification: unit, conformance
+The server answers `CREATOR.METHOD`, where CREATOR is a block type of `spec/api/blocks` and METHOD one of
+its methods, with `{session_id, block_id, args?}`: the block's method runs as `block.method` would run it,
+so `rex.block.call` reaches the block. A missing `block_id` is `bad_request` (`block_id is required`); a
+METHOD the type does not define is `method_not_found` (`method not found: "METHOD"`); a block of another
+type is `conflict` (`CREATOR.METHOD is for CREATOR blocks, but block ID is a TYPE block`); unknown blocks
+and sessions fail as for `block.method`. A name whose CREATOR is not a block type stays an unknown method.
+These names are not listed in `help.all`.
+
 ### LUA-LAYOUT-001: rex.layout
 Verification: unit
 `rex.layout.block{…}` returns `{block = {…}}` with the given fields (no default flavor);
@@ -134,6 +147,57 @@ into an object whose keys are strings (number keys written as numbers, `{[2]="x"
 sorted order. Integral numbers are written without a fraction. Functions, userdata and cycles cannot be
 encoded. JSON `null` becomes `nil`, and nulls inside arrays are dropped.
 `rex.json.encode(v[, {indent = true}])` and `rex.json.decode(s)` expose the same conversion.
+
+## Block handles
+
+Source of this section: rex-docs. Not yet observed: Rex 1.0.1 has no block handles (`rex.block` is a
+plain table holding `call`), so these requirements come from the pinned documentation and MUST be
+re-verified against the reference once it ships them.
+
+### LUA-BLOCK-001: rex.block
+Verification: unit, conformance
+`rex.block([target[, creator]])` returns a handle on one block, which stays on that block whatever
+happens to focus or to the block's label. Without `target` it is the current block (a script's
+`rex.block_id`, a handler's event block, an action's `ctx.block_id`), in the current session; without one
+it raises `rex.block: there is no current block`. A string `target` is resolved once, when the handle is
+made, as `-b` resolves it: `target.resolve` with kind `block`, scoped to the current session when there is
+one. When it is not resolved the function returns `nil` and `block target "Q" not found` or `block target
+"Q" is ambiguous`, followed by `: REASON` when the server gives one. A full block ID (`block:` and a UUID)
+always gives a handle; it is resolved without a scope only to learn its session, and keeps the current
+session when the server does not know it (nemo-choice). A handle as `target` gives a handle on the same
+block (nemo-choice). `creator`, a block type such as `com.superlogical.terminal`, makes every method call
+on the handle fail unless the block is of that type. Any other `target` or `creator` raises an error.
+
+### LUA-BLOCK-002: Handle fields and methods
+Verification: unit, conformance
+`b.id` is the block ID and `b.session_id` the session that holds it. `b:NAME(args)` calls the block's
+method NAME and `b:call(NAME[, args])` does the same for any name, including `close`, `event` and `call`;
+both return what `rex.block.call` returns (the result, or `nil` and a message), `args` defaulting to
+`{}`. nemo-choice for the request: `block.method {session_id, block_id, method, args}`, or, on a handle
+with a `creator`, `CREATOR.NAME {args, session_id, block_id}` (LUA-CALL-003), which the server refuses for
+a block of another type. `b:close([args])` sends `block.close` with the handle's IDs (and any fields of
+`args`); `b:event(ev)` sends `block.event {session_id, block_id, event}` and returns `true` once it is
+delivered. On a handle with a `creator`, these two first check the block's type with
+`session.describe_block` and return `nil` and `block ID is a TYPE block, not a CREATOR block` when it
+differs (nemo-choice). Methods must be called with a colon: `b.write{}` raises `b.write: call it with a
+colon (b:write(...))`. nemo-choice: a handle is a userdata; assigning a field raises `a block handle cannot
+be changed`; `tostring(b)` is the block ID; two handles on the same block are equal (`==`), and a handle
+never equals a string.
+
+### LUA-BLOCK-003: A handle stands for its block ID
+Verification: unit, conformance
+Wherever a call's arguments take a block ID, a handle may be given, at any depth, and is sent as its ID;
+the same holds for `rex.json.encode` and for values a script or action returns. When the `block_id` of a
+`rex.session.*` or `rex.client.*` call is a handle and the call has no `session_id`, the call uses the
+handle's session instead of the default one. `rex.call` adds nothing. In a `rex.wait` filter table, a
+handle matches the block's ID; a filter function has to compare with `b.id`.
+
+### LUA-BLOCK-004: Where rex.block works
+Verification: unit, conformance
+In a config file while it loads, `rex.block(…)` does nothing and returns `nil` and `the configuration file
+cannot look up a block while it loads: there is no client in scope`, reported as a warning at the calling
+line. In actions, functions bound to keys and scripts it works. A handle made in one action run may be
+kept and used by a later one.
 
 ## Events, waiting and timers
 
@@ -199,10 +263,87 @@ output chunks on the script's thread. Without `detach = true`, the program is st
 whichever piece of the script launched it (top level, handler, timer or action) has returned.
 
 ### LUA-EXEC-003: rex.exec.session
-Verification: unit
-Not implemented: it returns `nil` and an explanation (DEV-013). The reference documents it, but Rex 1.0.1
-has no `rex.exec.session` at all (`rex.exec` holds only `start`; observed), so there is nothing to compare
-against yet.
+Source: rex-docs. Not yet observed: Rex 1.0.1 has no `rex.exec.session` (`rex.exec` holds only `start`),
+so this and LUA-EXEC-004..006 are taken from the pinned documentation and MUST be re-verified against the
+reference once it ships the function.
+Verification: unit, conformance
+`rex.exec.session(argv[, opts])` runs `argv` on the host of the session the code works on (the script's
+session, a handler's event session, or an action's `ctx.session_id`), inside a terminal that the server
+creates in that session, waits for it to exit, closes the terminal, and returns a table:
+- `code`: the exit status; -1 when a signal ended the command, when it timed out, or when its terminal
+  was closed before it exited;
+- `output`: the text the terminal shows once the command is done, scrollback first, without colors or
+  other attributes, soft-wrapped lines joined and spaces at line ends removed, rows separated by `\n`
+  and no newline after the last row (nemo-choice for the last three points). Only what the scrollback
+  still holds can be returned, so a long output loses its beginning;
+- `timed_out` and `truncated`: booleans, always present (nemo-choice; `rex.exec` leaves `timed_out` out
+  when false);
+- `ok`: true when `code` is 0 and the command did not time out.
+A non-zero status is not an error. The function returns `nil` and a message starting with
+`rex.exec.session: ` only when the command never ran: no session, the server refusing to create the
+terminal, or a `block` (LUA-EXEC-004) that cannot be asked. A command that cannot be found is reported by
+the shell in `output` with `code` 127 (nemo-choice, as TERM-SHELL-001 does for panes). An empty or
+missing argv, or an `env` name that is not a shell variable name (`[A-Za-z_][A-Za-z0-9_]*`), raises an
+error (nemo-choice).
+
+### LUA-EXEC-004: rex.exec.session options
+Source: rex-docs (not yet observed, see LUA-EXEC-003); nemo-choice where stated.
+Verification: unit, conformance
+- `cwd`: the directory the command starts in; the home directory when neither `cwd` nor `block` is given.
+- `block`: a terminal block, as an ID or a handle (LUA-BLOCK-001); the command starts in the working
+  directory of the program running there. `cwd` wins when both are given. nemo-choice for how that
+  directory is found: the directory the pane last reported (`pwd`, a `file://` URL or an absolute path),
+  else the current directory of its foreground process, else that of the program the pane started
+  (`process`). A string is used as a block ID in the session of LUA-EXEC-003; a handle brings its own
+  session for this lookup.
+- `env`: variables to set (a value) or remove (`false`), as for `rex.exec`. They are applied after the
+  shell's startup files have run, so they win over them.
+- `interactive`: `true` also makes the shell read its interactive startup files (TERM-SHELL-001). nemo
+  runs the command through `-c`, so prompt hooks run only as far as the shell runs them for a `-c`
+  command (nemo-choice; the reference documents that prompt hooks run).
+- `timeout`: seconds the command has to exit (positive; default 10). When it passes, the output is read,
+  the terminal is closed (which ends the command as TERM-CLOSE-001 describes), and the result has
+  `timed_out` true and `code` -1.
+- `max_bytes`: a positive number of bytes; `output` is cut to at most that many, never inside a UTF-8
+  character, and `truncated` is then true. Without it the whole text is returned.
+`PAGER` and `GIT_PAGER` are set to `cat` unless `env` names them (setting or removing them). Other
+options are ignored.
+
+### LUA-EXEC-005: How the command runs
+Source: rex-docs for the effect (not yet observed, see LUA-EXEC-003); nemo-choice for the mechanism.
+Verification: unit, conformance
+The command runs in the user's login shell environment: the terminal is created with
+`session.new_block` (TREE-DETACHED-001), flavor `com.superlogical.terminal.shell`, label `exec.session`,
+`exit.on_completion` false, `interactive` from the option, and a `command` that the shell runs after its
+login (and, with `interactive`, interactive) startup files, so the command finds programs on the `PATH`
+those files set. That command is `/bin/sh -c SCRIPT nemo-exec` followed by the variable changes
+(`NAME=VALUE` or `-NAME`), `--` and argv; SCRIPT applies the changes, then erases the screen and the
+scrollback (`CSI H`, `CSI 2 J`, `CSI 3 J`, which TERM-ED-001 erases in place), then replaces itself with
+argv (`exec`). Whatever the startup files or prompt hooks printed, a message of the day for instance, is
+therefore gone from the terminal before the command prints anything, and is not part of `output`. nemo
+then looks at the terminal's `process` until `last_exit` appears (first after 10 ms, then at growing
+intervals of at most 100 ms) or the timeout passes, reads the text with `format` (`text`, `trim`, `unwrap`,
+paged through `blob_read` when it is long), and closes the terminal with `block.close`. All of these are
+ordinary API calls on the caller's connection (in-process for an action), so the function behaves the
+same in actions and in scripts, whatever server the script talks to.
+
+### LUA-EXEC-006: The hidden terminal, availability and lifetime
+Source: rex-docs (not yet observed, see LUA-EXEC-003); nemo-choice where stated.
+Verification: unit, conformance
+The terminal is a detached block (TREE-DETACHED-001, TREE-DETACHED-002): it belongs to the session and to
+none of its windows, so no client shows it and the session's view and revision do not change. nemo-choice:
+it is otherwise not hidden. While it exists, `session.list_blocks` and `block ls` list it with placement
+`detached` and label `exec.session`, `target.resolve` can name it, attached clients receive its
+`block_created` (and `block_owner_changed` when the caller is an attached client), `process_changed`,
+`child_exited` and `block_closed` events, and clients can call its methods, write to it or close it. A
+terminal closed under the command ends the call with `code` -1 and empty `output`.
+Where it works: in a config file while it loads it does nothing and returns `nil` and a message, reported
+as a warning diagnostic at the calling line (`rex.exec.session: the configuration file cannot run a
+command in a session while it loads`); in actions, functions bound to keys and scripts it runs. While it
+waits, an action lets go of the config's Lua state, so other keys and actions run (LUA-ACTION-005), and a
+script keeps running the output callbacks of `rex.exec.start` programs. The action's time limit
+(LUA-ACTION-004) still applies: when the action is stopped, or a script is interrupted or stopped, the
+terminal is closed, which ends the command.
 
 ### LUA-SEC-001: Security
 Source: rex-docs, nemo-choice
@@ -220,5 +361,7 @@ server or changing the environment later panes inherit. In every state, `string.
 than 64 MiB. Scripts run by `nemo do` keep `os.exit`.
 
 ## Changelog
+- 2026-12-17: LUA-EXEC-003..006, `rex.exec.session` from the docs (closes DEV-013); LUA-BLOCK-001..004,
+  block handles from the docs; LUA-CALL-003, block methods by their full name (observed).
 - 2026-12-17: LUA-ACTION-005, config actions run concurrently; LUA-ACTION-004 no longer serialises runs (closes DEV-014).
 - 2026-12-17: first draft from black-box observation of Rex 1.0.1.

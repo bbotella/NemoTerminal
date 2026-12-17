@@ -15,6 +15,8 @@
 // stdout in $NAME. $NEMO_TEST_CLI names the CLI binary, for scenarios that
 // run it in the background with `exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK ... &NAME&`.
 //
+// `[impl:NAME]` is true when NEMO_IMPL is NAME (nemo, rex or rex-cli).
+//
 // `ctl` drives raw control connections, for what no CLI command does (see
 // ctl_test.go): `ctl open NAME [CLIENT]`, `ctl resume NAME FROM [CLIENT]`,
 // `ctl call NAME METHOD [PAYLOAD]`, `ctl events NAME TYPE...`, `ctl drop NAME`
@@ -118,6 +120,15 @@ func TestScenarios(t *testing.T) {
 	testscript.Run(t, testscript.Params{
 		Dir:                 "../spec/behavior",
 		RequireExplicitExec: true,
+		// [impl:NAME] holds when NEMO_IMPL selects NAME, so a scenario can
+		// skip the set-ups that cannot run it, such as features only the
+		// reference's documentation describes ([impl:rex] skip).
+		Condition: func(cond string) (bool, error) {
+			if name, ok := strings.CutPrefix(cond, "impl:"); ok {
+				return impl() == name, nil
+			}
+			return false, fmt.Errorf("unknown condition %q", cond)
+		},
 		Setup: func(env *testscript.Env) error {
 			// Unix sockets have a ~104-byte path limit, so use a short dir.
 			sockDir, err := os.MkdirTemp("/tmp", "nc-")

@@ -37,6 +37,10 @@ func toGo(v lua.LValue, seen map[*lua.LTable]bool) (any, error) {
 		return json.Number(formatNumber(f)), nil
 	case lua.LString:
 		return string(x), nil
+	case *lua.LUserData:
+		if h := handleOf(x); h != nil {
+			return h.id, nil // a block handle stands for its ID (LUA-BLOCK-003)
+		}
 	case *lua.LTable:
 		if seen[x] {
 			return nil, fmt.Errorf("cannot encode a table that contains itself")

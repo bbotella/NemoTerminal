@@ -27,6 +27,9 @@ proven by running the **same scenarios against both programs**, not assumed from
   developer machine executes each scenario against the reference Rex and writes normalised results to
   `testdata/rex/<scenario>.golden`. CI checks nemo against those goldens. Goldens are committed and
   reviewed like code.
+- **Features only the docs describe:** a scenario for a `rex-docs` requirement that the pinned Rex lacks
+  cannot be recorded. It starts with `[impl:rex] skip` (the condition `[impl:NAME]` holds when `NEMO_IMPL`
+  is NAME), and parts that need nemo's CLI are guarded with `[!impl:nemo] stop`.
 
 ## 2. Test layers
 | # | Layer | Tool | Runs | Proves |

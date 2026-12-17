@@ -257,7 +257,7 @@ rex.after(0.05, function() print("still") end)`, ScriptOptions{})
 	}
 }
 
-// covers: LUA-EXEC-001, LUA-EXEC-002, LUA-EXEC-003
+// covers: LUA-EXEC-001, LUA-EXEC-002, LUA-EXEC-006
 func TestExec(t *testing.T) {
 	r := runScriptT(t, `local a = rex.exec({"sh","-c","echo hi; echo err >&2; exit 3"})
 local b = rex.exec({"sh","-c","echo $FOO-$HOME; cat"}, { env = { FOO = "x", HOME = false }, stdin = "in", cwd = "/" })
@@ -281,7 +281,7 @@ s:kill()
 local res2 = s:wait(5)
 local x, xe = rex.exec.session({"ls"})
 return { out = table.concat(chunks), code = res.code, why = why, sig = res2.signal, xe = xe }`, ScriptOptions{})
-	want = `{"code":0,"out":"abc","sig":"SIGTERM","why":"timeout","xe":"rex.exec.session is not supported by nemo yet"}`
+	want = `{"code":0,"out":"abc","sig":"SIGTERM","why":"timeout","xe":"rex.exec.session: there is no session to run the command in"}`
 	if resultJSON(r.res) != want {
 		t.Errorf("exec.start:\n%s\nwant\n%s (%v)", resultJSON(r.res), want, r.res.Err)
 	}

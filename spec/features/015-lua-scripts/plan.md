@@ -8,6 +8,11 @@
   cannot swallow them.
 - `internal/lua/exec.go`: `rex.exec`, `rex.exec.start` (process groups, SIGTERM then SIGKILL),
   lifetime frames (top level, handler, timer, action).
+- `internal/lua/execsession.go`: `rex.exec.session` as a sequence of API calls (`session.new_block`
+  detached, `block.method` `process`/`pwd`/`format`/`blob_read`, `block.close`), so actions and scripts
+  share it; the shell-side script that applies `env` and erases what the startup files printed.
+- `internal/lua/blockhandle.go`: `rex.block` handles (userdata), their methods, and handles as IDs.
+- `internal/server/creator_methods.go`: `CREATOR.METHOD` dispatch for `rex.block.call` and typed handles.
 - `internal/server/zz_config.go`: `client.action` (Lua actions, block actions, errors) with an
   in-process `Caller`.
 - `internal/cli/do.go`: `nemo do` (classification, argument typing, session/block context, result
@@ -24,4 +29,9 @@
 - Unit (`internal/lua`): scripts against a fake `Caller` and an injected event channel: results,
   errors, stop, args, calls and their error text, wait/on/timers, exec and the sandbox.
 - Unit (`internal/server`): `client.action` results, ctx, errors, block actions, in-process calls.
+- Unit (`internal/server`, `exec_session_test.go`): `rex.exec.session` with real `sh`, `bash` and `zsh`
+  login shells and a temporary HOME whose startup files print a message of the day; the hidden
+  terminal's events; `CREATOR.METHOD`; handles against a live server.
 - Conformance (`spec/behavior/do-action.txtar`, `do-script.txtar`): actions and scripts in all modes.
+  `lua-exec-session.txtar` and `lua-block-handle.txtar` cover features Rex 1.0.1 lacks, so they skip the
+  `rex` mode (`[impl:rex] skip`) and stop before their script part outside `nemo` mode.

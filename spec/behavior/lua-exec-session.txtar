@@ -1,0 +1,62 @@
+# covers: LUA-EXEC-003 LUA-EXEC-004 LUA-EXEC-005 LUA-EXEC-006
+# rex.exec.session runs a command in a hidden terminal of the session,
+# through the login shell, and returns what the terminal shows. The
+# requirements come from the reference's documentation: Rex 1.0.1 has no
+# rex.exec.session, so nothing can be recorded from it and the scenario
+# runs only against nemo's server (nemo, and rex-cli for the action part).
+[impl:rex] skip 'Rex 1.0.1 has no rex.exec.session (DEV-013)'
+
+chmod 755 home/bin/tool
+cli new work
+
+# The login file prints a message of the day and puts ~/bin on PATH: the
+# tool is found, its message is left out.
+cli do -s work run argv='["tool"]'
+stdout '"output":"tool: profile=yes pager=cat/cat over=profile"'
+stdout '"ok":true'
+! stdout MOTD
+
+# env wins over the login file; the exit status and both streams come back.
+cli do -s work run argv='["tool"]' env='{"OVER":"lua","PAGER":"less"}'
+stdout '"output":"tool: profile=yes pager=less/cat over=lua"'
+cli do -s work run argv='["sh","-c","echo out; echo err >&2; exit 3"]'
+stdout '"code":3'
+stdout '"output":"out\\nerr"'
+stdout '"ok":false'
+
+# A command that outlives its timeout is stopped.
+cli do -s work run argv='["sleep","30"]' timeout=0.5
+stdout '"timed_out":true'
+stdout '"code":-1'
+
+# max_bytes cuts the output.
+cli do -s work run argv='["sh","-c","echo 1234567890"]' max_bytes=4
+stdout '"output":"1234"'
+stdout '"truncated":true'
+
+# The hidden terminals are gone once each call returns.
+cli block ls -s work
+stdout -count=1 'com\.superlogical\.terminal\.shell'
+! stdout 'exec\.session'
+
+# While the file loads there is no session: the call fails with a warning.
+# (config check reads the file in the CLI, so only nemo's CLI applies.)
+[!impl:nemo] stop
+cli config check loadtime.lua
+stdout 'warning loadtime.lua:1: rex.exec.session: the configuration file cannot run a command in a session while it loads'
+
+-- init.lua --
+rex.action{ name = "run", title = "Run", run = function(ctx, args)
+  local r, e = rex.exec.session(args.argv, { env = args.env, timeout = args.timeout, max_bytes = args.max_bytes })
+  if r == nil then error(e, 0) end
+  return r
+end }
+-- loadtime.lua --
+local r, e = rex.exec.session({ "true" })
+-- home/.profile --
+echo "MOTD: welcome to the test host"
+PATH="$HOME/bin:$PATH"
+export PATH FROM_PROFILE=yes OVER=profile
+-- home/bin/tool --
+#!/bin/sh
+echo "tool: profile=$FROM_PROFILE pager=$PAGER/$GIT_PAGER over=$OVER"

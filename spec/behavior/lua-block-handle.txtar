@@ -1,0 +1,58 @@
+# covers: LUA-BLOCK-001 LUA-BLOCK-002 LUA-BLOCK-003 LUA-BLOCK-004 LUA-CALL-003
+# rex.block returns a handle on one block, found the way -b finds one. The
+# requirements come from the reference's documentation: Rex 1.0.1 has no
+# rex.block, so nothing can be recorded from it and the scenario runs only
+# against nemo's server (nemo, and rex-cli for the action part).
+[impl:rex] skip 'Rex 1.0.1 has no rex.block handles'
+
+cli new work
+cli do -s work handles
+stdout '"same":true'
+stdout '"session_ok":true'
+stdout '"columns":80'
+stdout '"rows":24'
+stdout '"miss":"block target \\"nope\\" not found'
+stdout '"wrong":"[^"]+"'
+
+# Renaming the block leaves the handle working (the handle keeps its ID).
+cli do -s work renamed
+stdout '"label":"renamed"'
+stdout '"rows":24'
+
+# Block methods by their full name, as rex.block.call sends them.
+cli do -s work blockcall
+stdout '"columns":80'
+
+# Scripts: the current block of -b, and a handle in a call's arguments.
+[!impl:nemo] stop
+cli do -s work -b renamed -e 'local b = rex.block() local v = rex.session.focus_block{ block_id = b } return { id = b.id == rex.block_id, focused = v ~= nil, json = rex.json.encode({ b }) == "[\"" .. b.id .. "\"]" }'
+stdout '"focused":true'
+stdout '"id":true'
+stdout '"json":true'
+! cli do -s work -e 'return rex.block()'
+stderr 'there is no current block'
+cli config check loadtime.lua
+stdout 'warning loadtime.lua:1: rex.block: the configuration file cannot look up a block while it loads'
+
+-- init.lua --
+rex.action{ name = "handles", title = "Handles", run = function(ctx)
+  local cur = rex.block()
+  local s = rex.block("shell")
+  local typed = rex.block("shell", "com.superlogical.terminal")
+  local fs = rex.block("shell", "com.superlogical.fs")
+  local _, wrong = fs:upload_begin{}
+  local _, miss = rex.block("nope")
+  return { same = cur == s, session_ok = s.session_id == ctx.session_id, columns = s:size{}.columns,
+    rows = typed:size().rows, miss = miss, wrong = wrong }
+end }
+rex.action{ name = "renamed", title = "Renamed", run = function(ctx)
+  local s = rex.block("shell")
+  rex.session.set_block_label{ block_id = s, label = "renamed" }
+  local d = rex.session.describe_block{ block_id = s }
+  return { label = d.block.label, rows = s:size{}.rows }
+end }
+rex.action{ name = "blockcall", title = "Block call", run = function(ctx)
+  return rex.block.call("com.superlogical.terminal", "size")
+end }
+-- loadtime.lua --
+local b, e = rex.block("x")

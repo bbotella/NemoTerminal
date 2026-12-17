@@ -582,6 +582,9 @@ func (s *Script) filterMatches(L *lua.LState, t *lua.LTable, f *lua.LFunction, e
 	match := true
 	t.ForEach(func(k, v lua.LValue) {
 		got := ev.RawGet(k)
+		if h := handleOf(v); h != nil {
+			v = lua.LString(h.id) // a handle matches its block's ID (LUA-BLOCK-003)
+		}
 		if got.Type() != v.Type() || got.String() != v.String() {
 			match = false
 		}

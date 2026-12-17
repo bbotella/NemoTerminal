@@ -197,7 +197,7 @@ func pushResult(L *lua.LState, v lua.LValue, err error) int {
 }
 
 // withField returns a copy of args (a table or nil) with key set to value
-// unless it is already set. Block handles never appear (nemo has none yet).
+// unless it is already set.
 func withField(L *lua.LState, args lua.LValue, key, value string) *lua.LTable {
 	t := L.NewTable()
 	if src, ok := args.(*lua.LTable); ok {
