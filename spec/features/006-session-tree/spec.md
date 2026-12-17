@@ -139,3 +139,10 @@ Text-mode output (tables, `events` lines, `session inspect`) escapes C0 and C1 c
 server-supplied strings as `\xNN`, so labels set by any same-user client cannot drive the terminal that
 prints them. `--json` output is escaped by JSON itself.
 
+### CLI-OUT-002: Usage errors show the usage line
+Verification: conformance
+Source: rex-observed. Every error that ends with exit code 2 (unknown flag or command, wrong number of
+arguments, conflicting flags, an invalid value) is followed on stderr by a blank line, `Usage:`, the
+command's usage line indented by two spaces, a blank line, and `Run "nemo COMMAND --help" for more
+information.` Arguments that need no server (flag groups, JSON arguments, missing input to `send`) are
+checked before connecting, so these errors come out even when no server runs.

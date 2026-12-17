@@ -6,7 +6,6 @@ package server
 import (
 	"bytes"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/osc/status"
@@ -19,7 +18,7 @@ import (
 type statusMeta struct {
 	updated time.Time
 	owner   any // {pid, name} or nil
-	pid     int // the owner's pid, to drop the owner once it has exited
+	pid     int // the owner's pid
 }
 
 type statusState struct {
@@ -112,7 +111,12 @@ func (t *termBlock) handleStatus(payload []byte, term status.Terminator) {
 	var rec any
 	id := ch.Record.ID
 	if ch.Updated {
-		s.meta[id] = statusMeta{updated: time.Now(), owner: owner, pid: t.foregroundOf(owner)}
+		m := statusMeta{updated: time.Now(), owner: owner}
+		if o, ok := owner.(obj); ok && len(o) > 0 {
+			m.pid, _ = o[0].v.(int)
+			t.confirmOwner(id, m.updated, m.pid)
+		}
+		s.meta[id] = m
 		rec = t.recordJSON(ch.Record)
 	}
 	t.forget(ch.Removed)
@@ -135,7 +139,11 @@ func (t *termBlock) ownerInfo() any {
 	if fg <= 0 {
 		return nil
 	}
-	return o("pid", fg, "name", procName(fg)) // no cwd lookup: this runs per report
+	name := procName(fg) // no cwd lookup: this runs per report
+	if name == "" {
+		return nil // gone or exiting when it reported
+	}
+	return o("pid", fg, "name", name)
 }
 
 // recordJSON renders a record in the reference's field order
@@ -167,9 +175,8 @@ func (t *termBlock) recordJSON(r status.Record) obj {
 	}
 	m := s.meta[r.ID]
 	out = append(out, kv{"updated_at", m.updated.Format(timeFormat)})
-	// A record outlives the process that reported it (a final state); the
-	// owner is only shown while that process exists, as observed.
-	if m.owner != nil && processAlive(m.pid) {
+	// The owner captured at report time stays, even once it has exited.
+	if m.owner != nil {
 		out = append(out, kv{"owner", m.owner})
 	}
 	return out
@@ -204,24 +211,26 @@ func (t *termBlock) statusRecords() obj {
 	return o("records", recs)
 }
 
-// foregroundOf is the pid in an ownerInfo value, or 0.
-func (t *termBlock) foregroundOf(owner any) int {
-	if o, ok := owner.(obj); ok {
-		for _, f := range o {
-			if f.k == "pid" {
-				pid, _ := f.v.(int)
-				return pid
-			}
-		}
-	}
-	return 0
-}
+// ownerConfirm is how long a reporting process must outlive its report
+// to be kept as the record's owner.
+const ownerConfirm = 100 * time.Millisecond
 
-// processAlive reports whether pid names a running process.
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
+// confirmOwner drops a record's owner when its process is gone shortly
+// after the report: a program that reports and exits at once leaves no
+// owner, while one that exits later keeps it (STATUS-EVT-001, observed).
+func (t *termBlock) confirmOwner(id string, at time.Time, pid int) {
+	time.AfterFunc(ownerConfirm, func() {
+		if procName(pid) != "" {
+			return
+		}
+		t.statusMu.Lock()
+		defer t.statusMu.Unlock()
+		if t.status == nil {
+			return
+		}
+		if m, ok := t.status.meta[id]; ok && m.updated.Equal(at) {
+			m.owner = nil
+			t.status.meta[id] = m
+		}
+	})
 }

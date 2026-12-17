@@ -772,6 +772,9 @@ func newSendCmd(g *globals) *cobra.Command {
 					return err
 				}
 				text = string(b)
+				if text == "" {
+					return exitErr(exitUsage, errors.New("nothing to send: give TEXT or pipe it in"))
+				}
 			}
 			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
 				return blockMethod(ctx, c, t, "write", map[string]string{"data": text}, nil)
@@ -895,9 +898,6 @@ func newZoomCmd(g *globals) *cobra.Command {
 				}
 				blk = args[0]
 			}
-			if on && off {
-				return exitErr(exitUsage, errors.New("--on and --off cannot be used together"))
-			}
 			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
 				t, err := resolveBlock(ctx, c, sess, blk)
 				if err != nil {
@@ -917,6 +917,7 @@ func newZoomCmd(g *globals) *cobra.Command {
 	c.Flags().StringVarP(&blk, "block", "b", "", "act on pane BLOCK")
 	c.Flags().BoolVar(&on, "on", false, "zoom, whatever the current state")
 	c.Flags().BoolVar(&off, "off", false, "unzoom, whatever the current state")
+	c.MarkFlagsMutuallyExclusive("on", "off")
 	return c
 }
 
@@ -1008,13 +1009,14 @@ func newBlockCmd(g *globals) *cobra.Command {
 	call := &cobra.Command{Use: "call METHOD [ARGS_JSON]", Short: "Call a pane's method", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			blk, _ := cmd.Flags().GetString("block")
-			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
-				var a any = map[string]any{}
-				if len(args) == 2 {
-					if err := json.Unmarshal([]byte(args[1]), &a); err != nil {
-						return exitErr(exitUsage, fmt.Errorf("invalid ARGS_JSON: %w", err))
-					}
+			// Checked before connecting, as the reference does.
+			var a any = map[string]any{}
+			if len(args) == 2 {
+				if err := json.Unmarshal([]byte(args[1]), &a); err != nil {
+					return exitErr(exitUsage, fmt.Errorf("invalid ARGS_JSON: %w", err))
 				}
+			}
+			return blockCmd(cmd, g, sess, blk, func(ctx context.Context, c *clientcore.Conn, t *target) error {
 				raw, err := c.CallRaw(ctx, "block.method", map[string]any{
 					"session_id": t.SessionID, "block_id": t.BlockID, "method": args[0], "args": a,
 				})
@@ -1139,8 +1141,6 @@ blocks' events and clients connecting and leaving (EVT-ALL-001).`,
 			defer c.Close()
 			rctx, cancel := g.ctx(ctx)
 			switch {
-			case sess != "" && all:
-				err = exitErr(exitUsage, errors.New("--all follows every session; leave out -s"))
 			case sess != "":
 				var sid string
 				if sid, err = resolveSession(rctx, c, sess); err == nil {
@@ -1182,6 +1182,7 @@ blocks' events and clients connecting and leaving (EVT-ALL-001).`,
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session SESSION")
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON lines")
 	c.Flags().BoolVar(&all, "all", false, "also print block events and clients joining or leaving")
+	c.MarkFlagsMutuallyExclusive("all", "session")
 	return c
 }
 

@@ -1,0 +1,14 @@
+# covers: CLI-OUT-002
+# Usage errors print the usage block, and arguments are checked before connecting.
+! cli ls --bogus
+stderr 'unknown flag: --bogus'
+stderr '^Usage:$'
+stderr '^  (rex|nemo) ls \[flags\]$'
+stderr 'Run "(rex|nemo) ls --help" for more information.'
+! cli zoom --on --off
+stderr 'if any flags in the group \[on off\] are set none of the others can be'
+stderr '^  (rex|nemo) zoom \[BLOCK\] \[flags\]$'
+! cli events --all -s nosuch
+stderr 'if any flags in the group \[all session\]'
+! cli block call write '{bad'
+stderr '^Usage:$'

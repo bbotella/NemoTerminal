@@ -76,7 +76,7 @@ func Main(args []string) int {
 	g := &globals{stdout: os.Stdout, stderr: os.Stderr}
 	root := newRoot(g)
 	root.SetArgs(args)
-	err := root.Execute()
+	cmd, err := root.ExecuteC()
 	if err == nil {
 		return 0
 	}
@@ -88,10 +88,14 @@ func Main(args []string) int {
 	var ee *exitError
 	switch {
 	case errors.As(err, &ee):
+		if ee.code == exitUsage {
+			printUsageHint(g.stderr, cmd)
+		}
 		return ee.code
 	case errors.As(err, new(*unreachable)):
 		return exitUnreachable
 	case isUsage(err):
+		printUsageHint(g.stderr, cmd)
 		return exitUsage
 	}
 	var pe *proto.Error
@@ -103,7 +107,7 @@ func Main(args []string) int {
 
 func isUsage(err error) bool {
 	s := err.Error()
-	for _, p := range []string{"unknown flag", "unknown command", "unknown shorthand", "accepts ", "requires at least", "invalid argument", "flag needs an argument", "required flag"} {
+	for _, p := range []string{"unknown flag", "unknown command", "unknown shorthand", "accepts ", "requires at least", "invalid argument", "flag needs an argument", "required flag", "if any flags in the group"} {
 		if strings.Contains(s, p) {
 			return true
 		}
@@ -284,4 +288,13 @@ func (g *globals) ctx(parent context.Context) (context.Context, context.CancelFu
 		parent = context.Background()
 	}
 	return context.WithTimeout(parent, g.timeout)
+}
+
+// printUsageHint follows a usage error with the command's usage line and
+// where to read more, as the reference does (CLI-OUT-002).
+func printUsageHint(w io.Writer, cmd *cobra.Command) {
+	if cmd == nil {
+		return
+	}
+	fmt.Fprintf(w, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", cmd.UseLine(), cmd.CommandPath())
 }

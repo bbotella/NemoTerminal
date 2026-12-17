@@ -54,7 +54,9 @@ func darwinCwd(pid int) string {
 // procName is a process's name alone, without the cwd lookup fillProc
 // pays for with lsof; status and title events need only this.
 func procName(pid int) string {
-	if kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
+	// A process that has already exited (a zombie) has no name: it is no
+	// longer anyone's owner (STATUS-EVT-001).
+	if kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil && kp.Proc.P_stat != 5 /* SZOMB */ {
 		return unix.ByteSliceToString(kp.Proc.P_comm[:])
 	}
 	return ""

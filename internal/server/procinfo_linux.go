@@ -37,5 +37,12 @@ func procName(pid int) string {
 	if err != nil {
 		return ""
 	}
+	// A process that has already exited (a zombie) has no name: it is no
+	// longer anyone's owner (STATUS-EVT-001).
+	if st, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+		if i := strings.LastIndexByte(string(st), ')'); i >= 0 && i+2 < len(st) && st[i+2] == 'Z' {
+			return ""
+		}
+	}
 	return strings.TrimSpace(string(b))
 }

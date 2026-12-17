@@ -272,3 +272,33 @@ func TestTitleFloodCoalesced(t *testing.T) {
 		t.Errorf("%d title events for 3001 titles; want them coalesced", n)
 	}
 }
+
+// covers: STATUS-EVT-001
+func TestStatusOwnerKeptAfterLaterExit(t *testing.T) {
+	statusOf := func(c *evConn, sid, bid string) string {
+		var out json.RawMessage
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "program_status"}, &out)
+		return string(out)
+	}
+	open := func(script string) (*evConn, string, string) {
+		ts := startServer(t, nil)
+		c := dial(t, ts)
+		cr := c.createSession("st", &layout{Block: &blockSpec{Options: map[string]any{
+			"command": []string{"/bin/sh", "-c", script}, "exit": map[string]any{"on_completion": false}}}})
+		c.call("session.attach", map[string]any{"session_id": cr.SessionID}, nil)
+		return c, cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	}
+	// Reports, lives on for a while, then exits: the owner stays.
+	c, sid, bid := open(`printf '\033]7501;state=done:id=late\033\\'; sleep 0.5; exit 0`)
+	c.until(5*time.Second, func(e event) bool { return e.Name == "child_exited" })
+	if s := statusOf(c, sid, bid); !strings.Contains(s, `"owner"`) {
+		t.Errorf("owner lost after a later exit: %s", s)
+	}
+	// Reports and exits at once: no owner.
+	c2, sid2, bid2 := open(`printf '\033]7501;state=done:id=quick\033\\'; exit 0`)
+	c2.until(5*time.Second, func(e event) bool { return e.Name == "child_exited" })
+	time.Sleep(2 * ownerConfirm)
+	if s := statusOf(c2, sid2, bid2); strings.Contains(s, `"owner"`) {
+		t.Errorf("owner kept for a program that exited at once: %s", s)
+	}
+}
