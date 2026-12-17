@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"slices"
 	"testing"
 	"time"
@@ -256,5 +257,18 @@ func readRaw(r *rawConn, timeout time.Duration) (any, error) {
 			}
 			return nil, nil
 		}
+	}
+}
+
+// covers: SRV-CLIENT-005
+// A token presented by a connection of another user takes nothing back.
+func TestReconnectNeedsSameUser(t *testing.T) {
+	c := &conn{id: "client:x", principal: Principal{UID: 501}, token: "tok"}
+	s := &Server{conns: map[*conn]bool{c: true}}
+	if got, handled := s.takeOver("tok", Principal{UID: 502}, nil, proto.ClientInfo{}, "new"); handled || got != nil {
+		t.Fatalf("another user took the client back: %v %v", got, handled)
+	}
+	if c.token != "tok" {
+		t.Fatalf("the token was spent by another user: %q", c.token)
 	}
 }

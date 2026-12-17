@@ -111,7 +111,7 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 		return b
 	}
 
-	if c, handled := s.takeOver(hello.Token(), ws, info, token); handled {
+	if c, handled := s.takeOver(hello.Token(), principal, ws, info, token); handled {
 		if c == nil {
 			ws.Close(websocket.StatusGoingAway, "server stopping")
 			return
@@ -148,7 +148,7 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 // client when the server stopped meanwhile. A connected
 // client's old transport is cut first, without a close frame; a lost one
 // comes back, telling its sessions and getting back the blocks it lost.
-func (s *Server) takeOver(token string, ws *websocket.Conn, info proto.ClientInfo, newToken string) (*conn, bool) {
+func (s *Server) takeOver(token string, principal Principal, ws *websocket.Conn, info proto.ClientInfo, newToken string) (*conn, bool) {
 	if token == "" {
 		return nil, false
 	}
@@ -156,7 +156,9 @@ func (s *Server) takeOver(token string, ws *websocket.Conn, info proto.ClientInf
 		s.mu.Lock()
 		var c *conn
 		for cl := range s.conns {
-			if cl.token != "" && subtle.ConstantTimeCompare([]byte(cl.token), []byte(token)) == 1 {
+			// Only the same user may take a client back (SRV-CLIENT-005),
+			// as data.connect tickets require.
+			if cl.token != "" && cl.principal.UID == principal.UID && subtle.ConstantTimeCompare([]byte(cl.token), []byte(token)) == 1 {
 				c = cl
 				break
 			}

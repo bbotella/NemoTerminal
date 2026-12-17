@@ -159,7 +159,8 @@ before then (SRV-CLIENT-005).
 Verification: unit, conformance
 Source: rex-observed (Rex 1.0.1; `rex forward new` sends the token after its connection drops). A hello
 may carry `reconnect_token`, the token of the last welcome the client was given. When a client the server
-still holds was given that token, lost or still connected, the new connection becomes that client: the
+still holds was given that token, lost or still connected, and the new connection is of the same user
+(UID) as the client, the new connection becomes that client: the
 welcome has the same `client.id`, a new `reconnect_token` and then `"resumed": true`, and the token shown
 is spent. Any other token (unknown, spent, not a string, or of a client that has left, including one that
 left at once on its drop or whose 60 seconds ran out) is ignored, and the connection is a new client, with
