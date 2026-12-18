@@ -14,7 +14,8 @@ Each release's section is also its notes on GitHub.
 - `nemo cp [-r] SOURCE... DEST` copies files and directories to or from a server (`:path`, or `LABEL:path`
   for a host), through the fs blocks servers now offer (`session.new_block` with `com.superlogical.fs.fs`,
   `upload_begin`, `download_begin`, `rex.data.bytes.v1`). A copy lands whole or not at all; modes,
-  times and links inside directories travel (020 FS-*, CP-*).
+  times and links inside directories travel (020 FS-*, CP-*) A tar that tries to write through a link it made itself is refused, so a
+  hostile server cannot place files outside the destination of a download.
 - `nemo forward new -L/-R`, `forward ls` and `forward close` forward TCP ports and Unix sockets through a
   server, in either direction, and work with Rex servers and Rex's CLI alike. Servers now make tunnel blocks
   (`com.superlogical.tunnel.dial` and `.listen`, with `info` and `connection_requested`); they survive a

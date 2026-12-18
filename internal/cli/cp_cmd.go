@@ -339,11 +339,21 @@ func (cp *copier) upload(ctx context.Context, label, session string, srcs []cpAr
 	}
 	close(stop)
 	<-reported
+	var cerr error
 	if err != nil {
-		dc.Close()
-		return err
+		// A server that refuses what it got closes the stream while this
+		// side may still be writing; the close, when one came, says why.
+		select {
+		case cerr = <-closed:
+		case <-time.After(2 * time.Second):
+		}
+		if clientcore.CloseCode(cerr) <= 0 {
+			dc.Close()
+			return err
+		}
+	} else {
+		cerr = <-closed
 	}
-	cerr := <-closed
 	switch clientcore.CloseCode(cerr) {
 	case 1000:
 		return nil

@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -224,6 +225,7 @@ func Receive(r io.Reader, x Plan) error {
 	tr := tar.NewReader(r)
 	var entries, size int64
 	roots := map[string]bool{}
+	dirs := map[string]bool{} // directory entries staged so far
 	var got []staged
 	for {
 		h, err := tr.Next()
@@ -244,16 +246,18 @@ func Receive(r io.Reader, x Plan) error {
 			return fmt.Errorf("more entries than the %d roots and %d entries announced", x.Roots, x.Entries)
 		}
 		p := filepath.Join(stage, filepath.FromSlash(rel))
-		if top != rel {
-			if st, err := os.Lstat(filepath.Dir(p)); err != nil || !st.IsDir() {
-				return fmt.Errorf("entry %q comes before its directory", h.Name)
-			}
+		// An entry's parent must be a directory entry of this tar. Looking
+		// at the disk instead would follow a link an earlier entry made,
+		// and so write outside the stage (FS-UP-002).
+		if top != rel && !dirs[path.Dir(rel)] {
+			return fmt.Errorf("entry %q comes before its directory", h.Name)
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := os.Mkdir(p, 0o700); err != nil {
 				return err
 			}
+			dirs[rel] = true
 		case tar.TypeReg:
 			size += h.Size
 			if size > x.Size {

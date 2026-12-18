@@ -167,3 +167,55 @@ func listing(t *testing.T, dir string) string {
 	})
 	return strings.Join(out, "\n")
 }
+
+// covers: FS-UP-002
+// A tar cannot write through a link that one of its own entries made: the
+// link would lead the next entries out of the destination.
+func TestNoWritingThroughLinks(t *testing.T) {
+	outside := t.TempDir()
+	for _, tc := range []struct {
+		name  string
+		typ   byte
+		write bool
+	}{
+		{"a/link/victim/pwned", tar.TypeReg, true},
+		{"a/link/pwned", tar.TypeReg, true},
+		{"a/link/newdir", tar.TypeDir, false},
+	} {
+		var b bytes.Buffer
+		tw := tar.NewWriter(&b)
+		_ = tw.WriteHeader(&tar.Header{Name: "a/", Mode: 0o755, Typeflag: tar.TypeDir})
+		_ = tw.WriteHeader(&tar.Header{Name: "a/link", Linkname: outside, Typeflag: tar.TypeSymlink})
+		h := &tar.Header{Name: tc.name, Mode: 0o644, Typeflag: tc.typ}
+		if tc.write {
+			h.Size = 1
+		}
+		_ = tw.WriteHeader(h)
+		if tc.write {
+			_, _ = tw.Write([]byte("x"))
+		}
+		_ = tw.Close()
+		if err := os.MkdirAll(filepath.Join(outside, "victim"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dst := t.TempDir()
+		err := Receive(&b, Plan{Dest: dst, Into: true, Roots: 1, Entries: 3, Size: h.Size})
+		if err == nil || !strings.Contains(err.Error(), "comes before its directory") {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
+		if got := listing(t, outside); got != " "+mustMode(t, outside)+"\n/victim "+mustMode(t, filepath.Join(outside, "victim")) {
+			t.Errorf("%s: something was made outside the destination:\n%s", tc.name, got)
+		}
+		if got := listing(t, dst); got != " "+mustMode(t, dst) {
+			t.Errorf("%s: the destination changed:\n%s", tc.name, got)
+		}
+	}
+}
+
+func mustMode(t *testing.T, p string) string {
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Mode().String()
+}
