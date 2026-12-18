@@ -60,9 +60,12 @@ func TestCheckSessionArg(t *testing.T) {
 		{"client.key", `{"session_id":"foo"}`, `client key request: decoding client.key input: session ID must start with "session:": "foo"`},
 		{"client.key", `{}`, ``},
 		{"session.list", `{"session_id":"foo"}`, ``},
+		{"session.move", `{"session_id":"session:01900000-0000-7000-8000-000000000000","before_session_id":"session:zzz"}`, `netapi: decoding args for "session.move": invalid session ID UUID: invalid UUID length: 3`},
+		{"session.move", `{"session_id":"session:01900000-0000-7000-8000-000000000000","before_session_id":null}`, ``},
+		{"session.transfer_window", `{"session_id":"session:01900000-0000-7000-8000-000000000000","to_session_id":5}`, `netapi: decoding args for "session.transfer_window": json: cannot unmarshal number into Go value of type string`},
 	} {
 		got := ""
-		if perr := checkSessionArg(tc.method, json.RawMessage(tc.payload)); perr != nil {
+		if perr := checkSessionArg(tc.method, readFields(json.RawMessage(tc.payload))); perr != nil {
 			got = perr.Message
 			if perr.Code != "bad_request" {
 				t.Errorf("%s %s: code %s", tc.method, tc.payload, perr.Code)
@@ -76,16 +79,48 @@ func TestCheckSessionArg(t *testing.T) {
 
 // covers: TREE-ID-002
 func TestCanonicalSession(t *testing.T) {
-	in := json.RawMessage(`{"session_id":"session:{01900000-0000-7000-8000-00000000ABCD}","label":"x"}`)
+	in := json.RawMessage(`{"session_id":"session:{01900000-0000-7000-8000-00000000ABCD}","label":"x","before_session_id":"session:01900000000070008000000000000001"}`)
+	out, f := canonicalSession("session.move", in, readFields(in))
 	var m map[string]string
-	if err := json.Unmarshal(canonicalSession(in), &m); err != nil {
+	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m["session_id"] != "session:01900000-0000-7000-8000-00000000abcd" || m["label"] != "x" {
+	if m["session_id"] != "session:01900000-0000-7000-8000-00000000abcd" || m["label"] != "x" ||
+		m["before_session_id"] != "session:01900000-0000-7000-8000-000000000001" {
 		t.Errorf("canonicalSession = %v", m)
 	}
+	if string(f["session_id"]) != `"session:01900000-0000-7000-8000-00000000abcd"` {
+		t.Errorf("fields not updated: %s", f["session_id"])
+	}
+	// Another method's field of the same name is left alone.
+	other := json.RawMessage(`{"before_session_id":"session:01900000000070008000000000000001"}`)
+	if got, _ := canonicalSession("session.view", other, readFields(other)); string(got) != string(other) {
+		t.Errorf("rewrote another method's field: %s", got)
+	}
 	same := json.RawMessage(`{"session_id":"foo"}`)
-	if string(canonicalSession(same)) != string(same) {
+	if got, _ := canonicalSession("session.view", same, readFields(same)); string(got) != string(same) {
 		t.Error("a malformed ID was rewritten")
+	}
+}
+
+// The method lists of TREE-ID-002 name methods the server knows, so that a
+// misspelt name cannot silently lose its check.
+//
+// covers: TREE-ID-002
+func TestSessionArgListsKnown(t *testing.T) {
+	for m := range ownSessionArg {
+		if !knownMethods[m] {
+			t.Errorf("ownSessionArg: unknown method %q", m)
+		}
+	}
+	for m := range sessionArgRules {
+		if !knownMethods[m] {
+			t.Errorf("sessionArgRules: unknown method %q", m)
+		}
+	}
+	for m := range otherSessionFields {
+		if _, ok := sessionArgRules[m]; !ok {
+			t.Errorf("otherSessionFields: %q has no rule", m)
+		}
 	}
 }

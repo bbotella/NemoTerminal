@@ -29,8 +29,10 @@ Source: rex-observed. A request's `session_id` is read in two passes.
      case).
    - The caller MUST also be attached to it (TREE-ATTACH-001).
    - This holds for every method, unknown methods and `server.*` included. The exceptions are the methods
-     that read `session_id` themselves: `session.attach`, `session.detach`, `session.attach_all`,
-     `session.bootstrap`, and the `client.*` methods other than `client.inspect`.
+     listed here, which read `session_id` themselves: `session.attach`, `session.detach`,
+     `session.attach_all`, `session.bootstrap`, `client.action`, `client.key`, `client.keymap`,
+     `client.list`, `client.perform`, `client.reply`, `client.set_label`, `client.set_script` and
+     `client.undo_close`. A method added later is routed unless it is added to this list.
    - Anything else in `session_id` is left to the method.
 2. A method that takes a `session_id` then reads it strictly, with `bad_request` (400) for a value it
    cannot read. The messages are:
@@ -62,6 +64,14 @@ Source: rex-observed. A request's `session_id` is read in two passes.
    - `client.set_script` refuses any `session_id`, `null` included: a script set on a client runs in every
      session the client is attached to.
    - The methods nemo does not implement read `session_id` this way before they answer `not_supported`.
+   - Two other fields name a session and are read the same way, with the method's prefix and without the
+     field name.
+     - `before_session_id` of `session.move` is optional: `null` or the zero ID means none. An unknown one
+       is `session_not_found` (404, `before session SESSION_ID not found`).
+     - `to_session_id` of `session.transfer_window` is required (`to_session_id is required`) and must
+       differ from `session_id` (`to_session_id must identify a different session; use
+       session.move_window to reorder windows within a session`). Both are checked before the window is
+       looked up.
    - The other methods ignore `session_id`.
 
 ### TREE-LABEL-001: Default labels

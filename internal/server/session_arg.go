@@ -108,57 +108,70 @@ func parseSessionID(raw json.RawMessage) (id string, absent, typeErr bool, err e
 	return "session:" + u.String(), false, false, nil
 }
 
+// reqFields is a request's payload as top-level fields, read once per
+// request; nil when the payload is not a JSON object.
+type reqFields map[string]json.RawMessage
+
+func readFields(payload json.RawMessage) reqFields {
+	var m reqFields
+	if len(payload) == 0 || json.Unmarshal(payload, &m) != nil {
+		return nil
+	}
+	return m
+}
+
 // sessionField returns the payload's session_id, if the payload is an
 // object that has one.
 func sessionField(payload json.RawMessage) (json.RawMessage, bool) {
-	if len(payload) == 0 {
-		return nil, false
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(payload, &m) != nil {
-		return nil, false
-	}
-	raw, ok := m["session_id"]
+	raw, ok := readFields(payload)["session_id"]
 	return raw, ok
 }
 
-// canonicalSession rewrites a session_id spelled in another form the
-// reference accepts (upper case, no dashes, braces, a urn:uuid: prefix) to
-// the canonical one, so that the methods can compare IDs as strings.
-func canonicalSession(payload json.RawMessage) json.RawMessage {
-	raw, ok := sessionField(payload)
-	if !ok {
-		return payload
+// otherSessionFields are the session-ID fields besides session_id that a
+// method reads the same way (TREE-ID-002).
+var otherSessionFields = map[string]string{
+	"session.move":            "before_session_id",
+	"session.transfer_window": "to_session_id",
+}
+
+// canonicalSession rewrites the session IDs of a request (session_id, and
+// the method's other session-ID field) that are spelled in another form
+// the reference accepts (upper case, no dashes, braces, a urn:uuid:
+// prefix) to the canonical one, so that the methods can compare IDs as
+// strings. It returns the payload, and its fields, as the method will see
+// them.
+func canonicalSession(method string, payload json.RawMessage, f reqFields) (json.RawMessage, reqFields) {
+	changed := false
+	for _, name := range []string{"session_id", otherSessionFields[method]} {
+		raw, ok := f[name]
+		if name == "" || !ok {
+			continue
+		}
+		id, absent, _, err := parseSessionID(raw)
+		if err != nil || absent {
+			continue
+		}
+		if q, _ := json.Marshal(id); string(q) != strings.TrimSpace(string(raw)) {
+			f[name], changed = q, true
+		}
 	}
-	id, absent, _, err := parseSessionID(raw)
-	if err != nil || absent {
-		return payload
+	if !changed {
+		return payload, f
 	}
-	if q, _ := json.Marshal(id); string(q) == strings.TrimSpace(string(raw)) {
-		return payload
+	out, err := json.Marshal(f)
+	if err != nil {
+		return payload, f
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(payload, &m) != nil {
-		return payload
-	}
-	m["session_id"], _ = json.Marshal(id)
-	out, err2 := json.Marshal(m)
-	if err2 != nil {
-		return payload
-	}
-	return out
+	return out, f
 }
 
 // routeSession is the router's look at session_id (TREE-ID-002): a
 // session_id that parses must name a session, and the caller must be
 // attached to it (TREE-ATTACH-001). Anything else is left to the method.
 // A request without a connection (the configuration's Lua) is not checked.
-func (s *Server) routeSession(c *conn, payload json.RawMessage) *proto.Error {
-	if c == nil {
-		return nil
-	}
-	raw, ok := sessionField(payload)
-	if !ok {
+func (s *Server) routeSession(c *conn, f reqFields) *proto.Error {
+	raw, ok := f["session_id"]
+	if c == nil || !ok {
 		return nil
 	}
 	id, absent, _, err := parseSessionID(raw)
@@ -174,13 +187,14 @@ func (s *Server) routeSession(c *conn, payload json.RawMessage) *proto.Error {
 	return attachedErr(c, sess)
 }
 
-// checkSessionArg is a method's strict reading of session_id (TREE-ID-002).
-func checkSessionArg(method string, payload json.RawMessage) *proto.Error {
+// checkSessionArg is a method's strict reading of session_id, and of its
+// other session-ID field, which is read like an optional one (TREE-ID-002).
+func checkSessionArg(method string, f reqFields) *proto.Error {
 	r, ok := sessionArgRules[method]
 	if !ok {
 		return nil
 	}
-	raw, present := sessionField(payload)
+	raw, present := f["session_id"]
 	_, absent, typeErr, err := parseSessionID(raw)
 	switch {
 	case err != nil:
@@ -191,6 +205,11 @@ func checkSessionArg(method string, payload json.RawMessage) *proto.Error {
 		return proto.Errorf("bad_request", "%s%s", r.prefix, msg)
 	case (!present || absent) && r.missing != "":
 		return proto.Errorf("bad_request", "%s", r.missing)
+	}
+	if name := otherSessionFields[method]; name != "" {
+		if _, _, _, err := parseSessionID(f[name]); err != nil {
+			return proto.Errorf("bad_request", "%s%v", r.prefix, err)
+		}
 	}
 	return nil
 }

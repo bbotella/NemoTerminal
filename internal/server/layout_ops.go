@@ -705,7 +705,7 @@ func (s *Server) mSessionMove(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	before := ""
 	if req.BeforeSessionID != nil {
-		before = *req.BeforeSessionID
+		before = absentSession(*req.BeforeSessionID) // TREE-ID-002
 	}
 	if before == req.SessionID {
 		return nil, proto.Errorf("bad_request", "before_session_id must identify a different session")
@@ -728,7 +728,7 @@ func (s *Server) mSessionMove(c *conn, payload json.RawMessage) (any, *proto.Err
 	if before != "" {
 		bs, perr := s.session(before)
 		if perr != nil {
-			return nil, perr
+			return nil, proto.Errorf("session_not_found", "before session %s not found", before)
 		}
 		bi = idx(bs)
 	}
@@ -762,8 +762,12 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	// TREE-ID-002: the destination is read like session_id.
+	if req.ToSessionID = absentSession(req.ToSessionID); req.ToSessionID == "" {
+		return nil, proto.Errorf("bad_request", "to_session_id is required")
+	}
 	if req.ToSessionID == req.SessionID {
-		return nil, proto.Errorf("bad_request", "input: validating: to_session_id must identify a different session")
+		return nil, proto.Errorf("bad_request", "to_session_id must identify a different session; use session.move_window to reorder windows within a session")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

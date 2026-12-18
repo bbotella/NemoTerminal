@@ -66,9 +66,9 @@ func init() {
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
 	// TREE-ID-002: the router reads session_id before it looks the method
 	// up; the method reads it strictly once it is known.
-	payload = canonicalSession(payload)
+	payload, f := canonicalSession(method, payload, readFields(payload))
 	if !ownSessionArg[method] {
-		if perr := s.routeSession(c, payload); perr != nil {
+		if perr := s.routeSession(c, f); perr != nil {
 			return nil, perr
 		}
 	}
@@ -79,14 +79,14 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 		}
 		if knownMethods[method] {
 			// A method nemo lacks still reads its session_id first.
-			if perr := checkSessionArg(method, payload); perr != nil {
+			if perr := checkSessionArg(method, f); perr != nil {
 				return nil, perr
 			}
 			return nil, proto.Errorf("not_supported", "nemo does not implement %q yet", method)
 		}
 		return nil, proto.Errorf("method_not_found", "netapi: no handler for method %q", method)
 	}
-	if perr := checkSessionArg(method, payload); perr != nil {
+	if perr := checkSessionArg(method, f); perr != nil {
 		return nil, perr
 	}
 	return h(s, c, payload)

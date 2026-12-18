@@ -67,3 +67,16 @@ stdout '"message": "client script request: scripts array is required"'
 # A method nemo does not implement still reads its session_id first.
 ! ctl call w session.new_layer '{"session_id":"foo"}'
 stdout '"message": "netapi: decoding args for \\"session.new_layer\\": session_id: session ID must start with \\"session:\\": \\"foo\\""'
+
+# The other session-ID fields are read the same way.
+ctl call w session.attach '{"session_id":"'$SID'"}'
+! ctl call w session.move '{"session_id":"'$SID'","before_session_id":"session:zzz"}'
+stdout '"message": "netapi: decoding args for \\"session.move\\": invalid session ID UUID: invalid UUID length: 3"'
+! ctl call w session.move '{"session_id":"'$SID'","before_session_id":"session:{01900000-0000-7000-8000-000000000000}"}'
+stdout '"message": "before session session:01900000-0000-7000-8000-000000000000 not found"'
+! ctl call w session.transfer_window '{"session_id":"'$SID'","window_id":"window:01900000-0000-7000-8000-000000000000","to_session_id":"foo"}'
+stdout '"message": "netapi: decoding args for \\"session.transfer_window\\": session ID must start with \\"session:\\": \\"foo\\""'
+! ctl call w session.transfer_window '{"session_id":"'$SID'","window_id":"window:01900000-0000-7000-8000-000000000000","to_session_id":null}'
+stdout '"message": "to_session_id is required"'
+! ctl call w session.transfer_window '{"session_id":"'$SID'","window_id":"window:01900000-0000-7000-8000-000000000000","to_session_id":"'$SID'"}'
+stdout '"message": "to_session_id must identify a different session; use session.move_window to reorder windows within a session"'
