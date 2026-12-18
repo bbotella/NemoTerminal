@@ -109,6 +109,15 @@ nemo hosts add build ssh://alice@build.example.com  # or give it a label
 nemo -S build ls
 ```
 
+On a Linux machine with systemd, `nemo server install` starts the server at boot. To set one up from
+here, build nemo for that machine and let nemo copy it over; it must be the same version as yours:
+
+```sh
+GOOS=linux GOARCH=amd64 go build -o nemo-linux-amd64 ./cmd/nemo
+nemo server install --binary nemo-linux-amd64 --label build ssh://alice@build.example.com
+nemo -S build ls
+```
+
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`
 shows the server's state, and `nemo server stop` stops it; sessions are restored when it starts again.
 

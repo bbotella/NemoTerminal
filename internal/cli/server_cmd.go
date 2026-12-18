@@ -22,7 +22,8 @@ import (
 
 func newServerCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "server", Short: "Run and manage the nemo server"}
-	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g))
+	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g),
+		newServerInstallCmd(g), newServerUninstallCmd(g))
 	return cmd
 }
 

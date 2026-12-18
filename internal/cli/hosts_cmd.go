@@ -286,20 +286,25 @@ func newHostsAddCmd(g *globals) *cobra.Command {
 				return exitErr(1, fmt.Errorf("a host named %q already exists (%s).\nRename it, or use: nemo hosts edit %s --endpoint %s",
 					other.Label, strings.Join(other.Eps, ", "), other.Label, strings.Join(eps, " --endpoint ")))
 			}
-			from, _ := os.Hostname()
-			host := struct {
-				ID        string   `json:"id"`
-				Label     string   `json:"label"`
-				Endpoints []string `json:"endpoints"`
-				Icon      string   `json:"icon,omitempty"`
-				AddedFrom string   `json:"added_from,omitempty"`
-			}{"host:" + uuid.Must(uuid.NewV7()).String(), label, eps, icon, from}
-			raw, _ := json.Marshal(host)
+			raw := newHostRecord(label, eps, icon)
 			return putHost(ctx, cmd, conn, h, raw, "Added", label)
 		},
 	}
 	c.Flags().StringVar(&icon, "icon", "", "name an `ICON` for clients to draw beside the host")
 	return c
+}
+
+// newHostRecord is a new host as a client stores it (HOSTS-CLI-003).
+func newHostRecord(label string, eps []string, icon string) json.RawMessage {
+	from, _ := os.Hostname()
+	raw, _ := json.Marshal(struct {
+		ID        string   `json:"id"`
+		Label     string   `json:"label"`
+		Endpoints []string `json:"endpoints"`
+		Icon      string   `json:"icon,omitempty"`
+		AddedFrom string   `json:"added_from,omitempty"`
+	}{"host:" + uuid.Must(uuid.NewV7()).String(), label, eps, icon, from})
+	return raw
 }
 
 func newHostsEditCmd(g *globals) *cobra.Command {

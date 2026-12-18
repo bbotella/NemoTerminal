@@ -1,0 +1,79 @@
+# covers: SRV-INSTALL-001 SRV-INSTALL-002 SRV-INSTALL-003 SRV-INSTALL-004
+# server install ssh:// copies a build of this nemo to a Linux machine,
+# installs the systemd unit there with it, and adds the machine to your
+# hosts. The far machine's uname, systemctl and loginctl are stand-ins that
+# log (systemctl starts and stops the server as systemd would).
+[!impl:nemo] skip 'nemo copies its own build; the reference downloads its package'
+[!sshd] skip 'no sshd can run here'
+sshd
+env NEMO_HOME=$NEMO_TEST_SOCK
+env NEMO_RUNTIME_DIR=$SHORT/own
+exec sh -c 'cp stand-ins/* $FARBIN/ && chmod +x $FARBIN/uname $FARBIN/systemctl $FARBIN/loginctl'
+
+# Each command is shown and waits for a yes.
+stdin no
+! cli server install --binary $NEMO_TEST_CLI ssh://$SSHUSER@far
+stderr '^\+ ssh \S+@far sh -c .*uname -s'
+stderr '^\+ ssh \S+@far sh -c .*\.local/bin/\.nemo\.new.* < '
+stderr 'Run it\? \[y/N\] '
+stderr 'stopped; nothing more was changed on '
+! exists $FARBIN/home/.local/bin/nemo
+
+cli --timeout 30s server install --yes --label farbox --binary $NEMO_TEST_CLI ssh://$SSHUSER@far -- --log-level debug
+stderr '^\+ ssh \S+@far "\$HOME/\.local/bin/nemo" server install -- ''--log-level'' ''debug''$'
+stdout '^wrote \S+/systemd/user/nemo.service$'
+stdout '^enabled nemo.service and lingering'
+stdout '^Server installed and running.$'
+stdout '^added farbox to your hosts$'
+stdout '^nemo server is installed on \S+@far; reach it with: nemo -S farbox ls$'
+exists $FARBIN/home/.local/bin/nemo
+exec cat $FARBIN/calls.log
+stdout '^systemctl --user enable --now nemo.service$'
+stdout '^loginctl enable-linger$'
+exec grep ExecStart $FARBIN/home/.config/systemd/user/nemo.service
+stdout '^ExecStart="\S+/.local/bin/nemo" "server" "run" "--log-level" "debug"$'
+cli hosts list --json
+stdout '"label": "farbox"'
+stdout '"ssh://[^"]+@far"'
+
+# Again: the unit and the host are already there; flags are kept.
+cli --timeout 30s server install --yes --label farbox --binary $NEMO_TEST_CLI ssh://$SSHUSER@far
+stdout 'nemo.service is already current$'
+stdout '^farbox is already in your hosts$'
+
+# A machine that is not Linux is refused before anything changes.
+exec touch $FARBIN/mac
+! cli server install --yes --binary $NEMO_TEST_CLI ssh://$SSHUSER@far
+rm $FARBIN/mac
+stderr 'runs Darwin. Setting up a nemo server over ssh works only on Linux so far. Nothing was changed'
+
+! cli server install --label x
+stderr '--label goes with an ssh:// address'
+
+cli --timeout 30s server uninstall --yes ssh://$SSHUSER@far
+stdout '^stopped and disabled nemo.service, and removed '
+! exists $FARBIN/home/.config/systemd/user/nemo.service
+exec cat $FARBIN/calls.log
+stdout '^systemctl --user disable --now nemo.service$'
+
+-- no --
+n
+-- stand-ins/uname --
+#!/bin/sh
+# The file mac beside this script makes the machine a Mac.
+case "$1" in
+-s) [ -e "$(dirname "$0")/mac" ] && echo Darwin || echo Linux ;;
+*) /usr/bin/uname "$@" ;;
+esac
+-- stand-ins/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$(dirname "$0")/calls.log"
+case "$*" in
+"--user is-active nemo.service") echo inactive; exit 3 ;;
+"--user enable --now nemo.service") "$HOME/.local/bin/nemo" server start >/dev/null ;;
+"--user disable --now nemo.service") "$HOME/.local/bin/nemo" server stop >/dev/null ;;
+esac
+exit 0
+-- stand-ins/loginctl --
+#!/bin/sh
+echo "loginctl $*" >> "$(dirname "$0")/calls.log"

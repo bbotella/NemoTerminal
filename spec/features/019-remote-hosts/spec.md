@@ -10,7 +10,7 @@ server, and forwards a local Unix socket to the far one. Everything after that i
 
 Every server also keeps a host list: other servers, by label, that clients can reach; `nemo hosts` manages
 your home server's list and `-S LABEL` reaches a host by its label. `terminfo host` compiles xterm-rex wherever
-you ssh to and keeps the list the guard reads. Left for later in this feature: `server install ssh://`. Running a block on
+you ssh to and keeps the list the guard reads. `server install` makes systemd start the server, here or, over ssh, on another Linux machine. Running a block on
 another host (`-H`) waits for a reference release that has it: 1.0.1, the one nemo is checked against,
 has neither the flag nor a `host` member in its methods.
 
@@ -246,3 +246,50 @@ Verification: conformance
 prints `forgot HOST`, or `HOST was not recorded in FILE` (still exit 0). A host name may use only
 letters, digits, `.`, `-`, `_` and `:`; another fails with exit 1, naming the first character that
 is not allowed. The guard follows the file as in TI-HOST-002.
+
+## `nemo server install` and `uninstall`
+
+### SRV-INSTALL-001: A systemd user service
+Verification: unit
+`nemo server install [--user] [--json] [-- SERVER-FLAG...]` needs `systemctl` and a user manager that
+answers `systemctl --user show-environment`; without them it fails (exit 1), suggesting `nemo server start`.
+It writes `$XDG_CONFIG_HOME/systemd/user/nemo.service` (else `~/.config/…`), which starts with a line saying
+nemo wrote it and a line recording the server flags, runs this nemo's absolute path with `server run` and
+those flags, restarts it on failure and is wanted by `default.target`. A unit there that nemo did not write
+is left alone (exit 1). Without `--`, the recorded flags are kept; `--` alone drops them. It then runs
+`daemon-reload` and `enable --now`, or only `enable` when a server already answers (saying when that one
+keeps old settings), and, without `--user`, `loginctl enable-linger`, whose failure is only a note. It
+succeeds once this machine's server answers, within 10 seconds, printing what it did and
+`Server installed and running.`; `--json` prints `{unit, unit_status, flags, at_boot, linger, running,
+notes?}`. Source: nemo-choice (DEV-062).
+
+### SRV-INSTALL-002: Over ssh
+Verification: conformance
+`nemo server install [--user] [--json] [--yes] [--label LABEL] [--binary FILE] ssh://[USER@]HOST[:PORT]
+[-- SERVER-FLAG...]` first runs a script on the machine that reports its `uname -s`, `uname -m`,
+`systemctl` and nemo. A machine that is not Linux, or has no `systemctl`, is refused before anything
+changes. The build copied is FILE, else this nemo when it is built for `linux/` and the machine's
+architecture; otherwise the command fails with exit 2, saying how to build one. It is copied over ssh to
+`~/.local/bin/nemo` through a temporary name, and `~/.local/bin/nemo version` there must report this
+nemo's version, commit and API revision (the build time aside). Then that nemo runs `server install` with
+`--user`, `--json` and the flags after `--` passed on. Every ssh command is printed to standard error as
+`+ ssh [USER@]HOST COMMAND` (with `< FILE` for the copy); the copy and the install then ask `Run it? [y/N]`
+and stop on anything but yes (exit 1, `stopped; nothing more was changed on …`), unless `--yes`. All ssh
+runs use `-T`, `BatchMode=yes`, no forwarding and keepalives. `--label`, `--binary` and `--yes` without an
+address fail with exit 2. Source: nemo-choice (DEV-062).
+
+### SRV-INSTALL-003: The machine joins your hosts
+Verification: conformance
+After a remote install the machine is added to your home's hosts (HOSTS-CLI-001) under LABEL, or under its host
+name when no LABEL is given, with the address as given; a host of that label with that address already is left as it is, and
+one with other addresses is left alone with a note naming the `hosts edit` command. An unreachable home is
+a note, not a failure. The command ends with `nemo server is installed on [USER@]HOST; reach it with: nemo -S
+LABEL ls`.
+
+### SRV-INSTALL-004: Uninstalling
+Verification: conformance
+`nemo server uninstall [--user] [--json] [ssh://…] [--yes]` runs `systemctl --user disable --now
+nemo.service`, deletes the unit and reloads, saying lingering stays on; with no unit there is nothing to
+do (exit 0), and a unit nemo did not write is left alone (exit 1). Over ssh it runs the machine's nemo
+(`~/.local/bin/nemo`, else the one on its `PATH`) with `server uninstall`, after asking as in
+SRV-INSTALL-002; the copied nemo and the host entry stay.

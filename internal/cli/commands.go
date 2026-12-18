@@ -62,15 +62,18 @@ func newVersionCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use: "version", Short: "Print version information", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			w := cmd.OutOrStdout()
-			fmt.Fprintf(w, "nemo %s\ncommit: %s\n", Version, Commit)
-			if BuiltAt != "" {
-				fmt.Fprintf(w, "built: %s\n", BuiltAt)
-			}
-			fmt.Fprintf(w, "api: revision %d (supports 0 to %d)\n", proto.APIRevision, proto.APIRevision)
+			printVersion(cmd.OutOrStdout())
 			return nil
 		},
 	}
+}
+
+func printVersion(w io.Writer) {
+	fmt.Fprintf(w, "nemo %s\ncommit: %s\n", Version, Commit)
+	if BuiltAt != "" {
+		fmt.Fprintf(w, "built: %s\n", BuiltAt)
+	}
+	fmt.Fprintf(w, "api: revision %d (supports 0 to %d)\n", proto.APIRevision, proto.APIRevision)
 }
 
 func newServerStatusCmd(g *globals) *cobra.Command {

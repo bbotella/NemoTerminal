@@ -11,6 +11,10 @@ Each release's section is also its notes on GitHub.
 - The host list: `hosts.list`, `hosts.put` and `hosts.remove`, and `rex.host{…}` in init.lua, with Rex's
   checks, messages, order and hash; hosts are kept in `hosts.json` in the state directory, and every client
   hears `hosts_changed` when the list changes (HOSTS-*). Before, the list was always empty.
+- `nemo server install` makes systemd start the server at boot on Linux (`--user`: with your logins);
+  `nemo server install ssh://HOST` copies this nemo (or `--binary`, the same version built for that
+  machine) there, installs it the same way and adds the machine to your hosts. `server uninstall` undoes
+  either (SRV-INSTALL-001 to 004, DEV-062).
 - `nemo terminfo host install DESTINATION` compiles the xterm-rex entry on another machine over ssh and
   lists it, so the ssh guard stops downgrading TERM there; `terminfo host ls` and `forget` look after
   that list (TI-HOST-001 to 003).

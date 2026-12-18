@@ -10,4 +10,4 @@
 - [ ] T6 `-H/--host`: blocks that run on another host's server. Waits for a reference release that has it
   (1.0.1 has neither the flag nor a `host` member)
 - [x] T7a `terminfo host install/forget/ls` (TI-HOST-*)
-- [ ] T7b `server install ssh://`
+- [x] T7b `server install` and `uninstall`, local and `ssh://` (SRV-INSTALL-*)
