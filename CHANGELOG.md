@@ -61,8 +61,8 @@ Each release's section is also its notes on GitHub.
   third of the CPU. Connections over a Unix socket get 512 KiB kernel buffers (macOS gives 8 KiB), and
   byte streams are read into reused buffers instead of a new one per message.
 - Keys echo at once when typed back to back (key repeat, pastes): a terminal stream now holds output back
-  only after a batch of 4 KiB or more, or after 16 small ones within 2 ms, not after every batch
-  (DATA-TERM-003). Back-to-back echoes took 2.5 ms; they take 0.2 ms.
+  only after a batch of 4 KiB or more, or after 16 small ones (or 4 KiB of them) within 2 ms, not after
+  every batch (DATA-TERM-003). Back-to-back echoes took 2.5 ms; they take 0.2 ms.
 - `session.close_window` answers only `{revision}`, as Rex does; it used to add `window_id`.
 - `client.undo_close` drops held panes whose programs ended during the hold, and goes on to the close before
   when nothing is left, as Rex does; an undoable `session.close_window` answers only the revision

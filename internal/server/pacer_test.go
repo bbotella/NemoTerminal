@@ -35,6 +35,16 @@ func TestPacer(t *testing.T) {
 	if w := q.wait(); w != 0 {
 		t.Fatalf("after the interval the wait is %v", w)
 	}
+	// Small batches that add up to a large one are held too.
+	var r pacer
+	r.sent(bigBatch - 1)
+	if w := r.wait(); w != 0 {
+		t.Fatalf("after one small batch the wait is %v", w)
+	}
+	r.sent(1)
+	if w := r.wait(); w <= 0 {
+		t.Fatal("small batches adding up to a large one are not held")
+	}
 	// A new interval gives a new burst.
 	time.Sleep(outputInterval + time.Millisecond)
 	p.sent(1)

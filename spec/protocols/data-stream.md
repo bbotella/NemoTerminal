@@ -160,8 +160,8 @@ reattaches and gets a fresh snapshot. A slow data client never slows the program
 limit counts bytes, however many reads they came in (some kernels hand output over a few dozen bytes at a
 time), and the output queued for a connection is sent together, in OUTPUT frames of at most 256 KiB. A batch of
 4 KiB or more holds the next one back for 2 ms, so heavy output goes in few large batches; smaller batches,
-such as the echo of a key, are sent at once, up to 16 within 2 ms, after which the rest of those 2 ms is
-waited out. The same limits hold for `rex.data.terminal.v1`,
+such as the echo of a key, are sent at once until 2 ms have seen 16 of them or 4 KiB in all, after which
+the rest of those 2 ms is waited out. The same limits hold for `rex.data.terminal.v1`,
 whose messages carry the bytes without a frame type; a connection over the limit is closed with 1013,
 `data reconnect required`, the code that tells a client of that subprotocol to reconnect (DATA-TERM-007).
 

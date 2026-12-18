@@ -34,12 +34,13 @@ const (
 // pacer decides when a data connection's next batch of output may go
 // (DATA-TERM-003). After a large batch the next waits outputInterval, so
 // heavy output goes in few large batches. Small ones, such as the echo of a
-// key, go at once, up to smallBurst in one interval, after which the rest
-// of that interval is waited out.
+// key, go at once, until an interval has seen smallBurst of them or
+// bigBatch bytes in all; then the rest of that interval is waited out.
 type pacer struct {
 	hold        time.Time // no batch before this
 	windowStart time.Time
 	small       int // small batches sent since windowStart
+	bytes       int // and their bytes
 }
 
 func (p *pacer) wait() time.Duration {
@@ -57,10 +58,11 @@ func (p *pacer) sent(n int) {
 		return
 	}
 	if now.Sub(p.windowStart) >= outputInterval {
-		p.windowStart, p.small = now, 0
+		p.windowStart, p.small, p.bytes = now, 0, 0
 	}
 	p.small++
-	if p.small >= smallBurst {
+	p.bytes += n
+	if p.small >= smallBurst || p.bytes >= bigBatch {
 		p.hold = p.windowStart.Add(outputInterval)
 	}
 }

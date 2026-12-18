@@ -72,7 +72,8 @@ showed MUST keep running on the server.
 | `internal/persist` | Snapshot store, versioned format | — |
 | `internal/lua` | Lua 5.1 VM host, `rex`/`nemo` global tables | proto |
 | `pkg/proto` | Wire types generated from `spec/api`, envelope, data-stream framing | — |
-| `pkg/clientcore` | Connection, target resolution, keymap engine, actions. **No server imports.** | proto |
+| `pkg/clientcore` | Connection, target resolution, keymap engine, actions. **No server imports.** | proto, sockbuf |
+| `internal/sockbuf` | Kernel buffer sizes for Unix connections | — |
 | `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore, terminfo |
 | `internal/attach` | Single-pane relay | clientcore |
 | `internal/ghostty` | AppleScript bridge; builds on every platform, `nemo ghostty` refuses to run off macOS | clientcore |
