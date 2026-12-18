@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,12 @@ type ghosttyTerm struct {
 	replies *replyQueue
 	closed  bool
 	stop    chan struct{} // ends compressLoop
+	// reads counts the calls that read the whole scrollback. Reading
+	// compressed history restores it without changing the library's
+	// compression activity token, so compressLoop watches this too.
+	reads uint64
+	// effects sets this terminal's callbacks on a libghostty-vt terminal.
+	effects func(*libghostty.Terminal)
 
 	// osc maps OSC numbers to the handlers of Options.OSC. libghostty-vt
 	// parses some of them itself (7501 is its program status protocol) and
@@ -77,7 +84,32 @@ func newGhostty(o Options) Terminal {
 		o.ScrollbackLines = DefaultScrollbackLines
 	}
 	g := &ghosttyTerm{replies: newReplyQueue(o.Replies), osc: o.OSC, stop: make(chan struct{})}
-	opts := []libghostty.TerminalOption{
+	// The effects are set on every terminal g uses: this one and those
+	// rebuild makes.
+	g.effects = func(t *libghostty.Terminal) {
+		t.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
+			g.replies.push(data)
+		})
+		t.SetEffectTitleChanged(func(t *libghostty.Terminal) {
+			s, _ := t.Title() // called inside Write, with g.mu held
+			g.title = s
+			if o.OnTitle != nil {
+				o.OnTitle(s)
+			}
+		})
+		t.SetEffectBell(func(*libghostty.Terminal) {
+			if o.OnBell != nil {
+				o.OnBell()
+			}
+		})
+		t.SetEffectColorScheme(func(*libghostty.Terminal) (libghostty.ColorScheme, bool) {
+			if g.theme.dark() { // inside Write, with g.mu held
+				return libghostty.ColorSchemeDark, true
+			}
+			return libghostty.ColorSchemeLight, true
+		})
+	}
+	t, err := libghostty.NewTerminal(
 		libghostty.WithSize(uint16(min(o.Cols, 1000)), uint16(min(o.Rows, 500))),
 		libghostty.WithMaxScrollbackLines(uint(o.ScrollbackLines)),
 		libghostty.WithMaxScrollbackBytes(uint(MaxScrollbackBytes)),
@@ -87,32 +119,11 @@ func newGhostty(o Options) Terminal {
 		libghostty.WithContinuationMaxBytes(NativeContinuationBytes),
 		// The reference reports grapheme clustering on by default.
 		libghostty.WithModeDefault(libghostty.ModeGraphemeCluster, true),
-		libghostty.WithWritePty(func(_ *libghostty.Terminal, data []byte) {
-			g.replies.push(data)
-		}),
-		libghostty.WithTitleChanged(func(t *libghostty.Terminal) {
-			s, _ := t.Title() // called inside Write, with g.mu held
-			g.title = s
-			if o.OnTitle != nil {
-				o.OnTitle(s)
-			}
-		}),
-		libghostty.WithBell(func(*libghostty.Terminal) {
-			if o.OnBell != nil {
-				o.OnBell()
-			}
-		}),
-		libghostty.WithColorScheme(func(*libghostty.Terminal) (libghostty.ColorScheme, bool) {
-			if g.theme.dark() { // inside Write, with g.mu held
-				return libghostty.ColorSchemeDark, true
-			}
-			return libghostty.ColorSchemeLight, true
-		}),
-	}
-	t, err := libghostty.NewTerminal(opts...)
+	)
 	if err != nil {
 		panic(fmt.Sprintf("vt: libghostty-vt terminal: %v", err))
 	}
+	g.effects(t)
 	g.t = t
 	go g.compressLoop()
 	// The reference's first 16 colors (theme.go); the rest are xterm's.
@@ -272,6 +283,7 @@ func (g *ghosttyTerm) Format(o FormatOptions) (string, error) {
 	if o.Format == FormatVT && o.Extras&ExtraPwd != 0 {
 		_ = g.t.SetPwd(o.Pwd)
 	}
+	g.reads++
 	f, err := libghostty.NewFormatter(g.t, opts...)
 	if err != nil {
 		g.mu.Unlock()
@@ -427,41 +439,189 @@ func (g *ghosttyTerm) NativeSnapshot() ([]byte, error) {
 	if g.closed {
 		return nil, io.ErrClosedPipe
 	}
+	g.reads++
 	return g.t.Snapshot()
 }
 
-// compressLoop compresses the scrollback in small steps while the terminal
-// is idle: libghostty-vt keeps history pages uncompressed until asked, and
-// a full 64 MiB scrollback otherwise stays that size.
+// Idle compression of the scrollback (spec/architecture/libghostty-vt.md,
+// Memory). libghostty-vt keeps history pages uncompressed until asked, so a
+// full 64 MiB scrollback would otherwise stay that size; compressed, it takes
+// about 1 MiB, in about 10 ms of steps of some 50 µs each.
+const (
+	// compressTick is how often a terminal's activity token is read.
+	compressTick = 250 * time.Millisecond
+	// compressIdle is how long the token must stay the same before the
+	// terminal counts as quiet and its history is compressed.
+	compressIdle = time.Second
+	// compressStale bounds how long a terminal that never goes quiet (a
+	// program printing a line a second, say) keeps history uncompressed:
+	// its pass then runs even though output goes on. The work is what the
+	// next quiet pass would do anyway.
+	compressStale = 30 * time.Second
+	// compressMaxSteps bounds one pass, in case writes keep it pending.
+	compressMaxSteps = 4096
+	// rebuildMinPages is how many uncompressed history pages (about 400
+	// KiB each) a quiet terminal needs for rebuild to be worth its cost.
+	rebuildMinPages = 8
+)
+
+// rebuildOnQuiet tells whether a quiet terminal is rebuilt (rebuild)
+// rather than only compressed. On macOS the library gives a compressed page
+// back with madvise(MADV_FREE_REUSABLE), which the kernel ignores for memory
+// a fork(2) has shared with a child since it was written: the server forks
+// for every program it starts, so compression alone frees almost nothing
+// there. On Linux, MADV_DONTNEED frees the pages whatever the forks.
+var rebuildOnQuiet = runtime.GOOS == "darwin"
+
+// compressLoop compresses the scrollback once the terminal is quiet, and
+// at least every compressStale while it is not. A busy terminal pays only
+// for reading its activity token four times a second. Quiet means that
+// neither output (the activity token) nor a reader of the whole scrollback
+// (reads), which restores compressed pages, has touched it for
+// compressIdle.
 func (g *ghosttyTerm) compressLoop() {
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(compressTick)
 	defer tick.Stop()
-	var last uint64
+	var seen, seenReads uint64
+	changed := time.Now() // when seen or seenReads last changed
+	done := true          // the last pass finished and nothing changed since
+	lastPass := time.Now()
 	for {
 		select {
 		case <-g.stop:
 			return
-		case <-tick.C:
-		}
-		for i := 0; i < 64; i++ {
+		case now := <-tick.C:
 			g.mu.Lock()
 			if g.closed {
 				g.mu.Unlock()
 				return
 			}
-			act, _ := g.t.CompressionActivity()
-			if i == 0 && act == last {
-				g.mu.Unlock()
-				break
-			}
-			r, err := g.t.Compress(libghostty.TerminalCompressionIncremental)
-			last, _ = g.t.CompressionActivity()
+			act, err := g.t.CompressionActivity()
+			reads := g.reads
 			g.mu.Unlock()
-			if err != nil || r != libghostty.TerminalCompressionPending {
-				break
+			if err != nil {
+				return
 			}
+			if act != seen || reads != seenReads {
+				seen, seenReads, changed, done = act, reads, now, false
+			}
+			quiet := now.Sub(changed) >= compressIdle
+			if done || !quiet && now.Sub(lastPass) < compressStale {
+				continue
+			}
+			lastPass = now
+			if quiet && rebuildOnQuiet && !g.rebuildIfWorthIt(seen) {
+				return
+			}
+			act, complete, alive := g.compressPass(seen, quiet)
+			if !alive {
+				return
+			}
+			if act != seen {
+				seen, changed = act, time.Now()
+			}
+			done = quiet && complete
 		}
 	}
+}
+
+// rebuildIfWorthIt rebuilds the terminal when it is still quiet (its
+// activity token is seen) and holds enough uncompressed history. It returns
+// false once the terminal is closed.
+func (g *ghosttyTerm) rebuildIfWorthIt(seen uint64) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
+	}
+	if act, _ := g.t.CompressionActivity(); act != seen {
+		return true
+	}
+	mu, err := g.t.MemoryUsage()
+	if err != nil || !mu.CompressionSupported || mu.Primary.Pages-mu.Primary.CompressedPages < rebuildMinPages {
+		return true
+	}
+	g.rebuild()
+	return true
+}
+
+// rebuildBuf holds the snapshots rebuild decodes, one at a time: a full
+// scrollback's is about 6.5 MiB, which a fresh buffer for each rebuild would
+// leave to the garbage collector.
+var rebuildBuf struct {
+	sync.Mutex
+	b []byte
+}
+
+// rebuild replaces the library's terminal with one decoded from its
+// snapshot, its history compressed page by page as it is decoded, and
+// closes the old one, which unmaps its pages. The snapshot keeps the whole
+// state (screens, history, modes and their defaults, colors, scrolling
+// region, tab stops, title, directory, scrollback limits); only the effects
+// are set again. Freshly mapped pages are not yet shared with any child, so
+// their compression frees them. A full 64 MiB history takes about 35 ms.
+// When the snapshot cannot be taken (inside an unfinished sequence longer
+// than NativeContinuationBytes, say) nothing changes. Called with g.mu held.
+func (g *ghosttyTerm) rebuild() {
+	if g.effects == nil {
+		return // a viewer from RestoreNativeSnapshot
+	}
+	rebuildBuf.Lock()
+	defer rebuildBuf.Unlock()
+	n, err := g.t.SnapshotBuf(rebuildBuf.b)
+	if err != nil && n > len(rebuildBuf.b) {
+		rebuildBuf.b = make([]byte, n+n/4)
+		n, err = g.t.SnapshotBuf(rebuildBuf.b)
+	}
+	if err != nil {
+		return
+	}
+	dec, err := libghostty.NewSnapshotDecoderBytes(rebuildBuf.b[:n])
+	if err != nil {
+		return
+	}
+	defer dec.Close()
+	// The new terminal keeps tracking an unfinished sequence, with the same
+	// limit, so that NativeSnapshot goes on working inside one.
+	if dec.SetCompressHistory(true) != nil || dec.SetMaxContinuationBytes(NativeContinuationBytes) != nil ||
+		dec.SetRetainContinuation(true) != nil {
+		return
+	}
+	t, err := dec.Decode()
+	if err != nil {
+		return
+	}
+	g.effects(t)
+	old := g.t
+	g.t = t
+	old.Close()
+}
+
+// compressPass runs incremental compression steps, each under the lock, so
+// that output waits at most one step. A pass that began on a quiet terminal
+// stops as soon as output changes the activity token from seen; a stale one
+// carries on. It returns the token it last saw, whether the pass completed,
+// and false once the terminal is closed.
+func (g *ghosttyTerm) compressPass(seen uint64, quiet bool) (act uint64, complete, alive bool) {
+	act = seen
+	for range compressMaxSteps {
+		g.mu.Lock()
+		if g.closed {
+			g.mu.Unlock()
+			return act, false, false
+		}
+		act, _ = g.t.CompressionActivity()
+		if quiet && act != seen {
+			g.mu.Unlock()
+			return act, false, true
+		}
+		r, err := g.t.Compress(libghostty.TerminalCompressionIncremental)
+		g.mu.Unlock()
+		if err != nil || r != libghostty.TerminalCompressionPending {
+			return act, err == nil, true
+		}
+	}
+	return act, false, true
 }
 
 func (g *ghosttyTerm) Close() error {

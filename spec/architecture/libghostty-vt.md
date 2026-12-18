@@ -17,9 +17,11 @@ snapshot in libghostty-vt's own binary format, which nemo cannot produce, so nem
   for byte.
 - It can produce the `GHOSTSNP` snapshot, so DEV-005 could be closed (see "Closing DEV-005").
 - It is faster at parsing output: 15% to 75% less server CPU on single-block workloads.
-- It costs memory: about 82 MiB RSS for one busy block against 33 to 45 MiB, and up to eight times more
-  with many blocks. The reference shows the same numbers. Most of it is uncompressed scrollback pages,
-  which an idle compression pass shrinks about 37 times (measured directly; see Memory).
+- It costs memory while output flows: about 82 MiB RSS for one busy block against 33 to 45 MiB, and up
+  to eight times more with many blocks. The reference shows the same numbers. Most of it is uncompressed
+  scrollback pages. Once a block goes quiet the adapter compresses them: eight quiet blocks with full
+  scrollbacks then take 41 MiB of physical footprint, against 154 MiB with cvt and 43 MiB for the
+  reference (see Memory).
 - The price is build and supply-chain weight: a pinned Zig toolchain, cgo, a C library that can crash
   the server, and Go bindings whose author makes no API promises yet.
 
@@ -108,7 +110,7 @@ builds are unchanged and need no cgo.
 | ClearSequence | as the cvt engine, but the C API does not expose the scrolling region, so a region set by the program is reset rather than restored | gap |
 | Snapshot (DATA-TERM-002 repaint) | VT formatter limited to the screen by a selection, plus cursor position and visibility | complete; tested by repainting into a second terminal |
 | NativeSnapshot (new, optional interface) | `ghostty_snapshot_encode`: the `GHOSTSNP` format, with scrollback, modes, title, palette and parser state; continuation tracking (64 KiB) lets it work inside a sequence | complete; round trip tested; served on `rex.data.terminal.v1` |
-| Scrollback compression | a goroutine compresses history in small steps when the terminal goes quiet, as the reference does | added; see Memory |
+| Scrollback compression | a goroutine compresses history once the terminal has been quiet for 1 s (and at least every 30 s while it is busy); on macOS it rebuilds the terminal from its snapshot instead, see Memory | complete |
 
 ## Test results
 `go test -tags ghostty ./internal/vt/ ./internal/server/` and
@@ -187,12 +189,72 @@ Reading:
 
 ### Memory and compression
 Measured directly on one 80×24 terminal holding 96,000 rows of scrollback (its 64 MiB limit): 63.7 MiB
-resident before `Compress(Full)` and 1.7 MiB after (1.3 MiB of it compressed), in 9 to 13 ms. Reading it
-back as text afterwards took 25 ms. The `GHOSTSNP` snapshot of that terminal is 6.5 MiB. The adapter now
-compresses incrementally once a second while a terminal is quiet. A second benchmark run with that change
-showed no lower RSS, because the harness samples RSS as soon as output stops, before the first idle pass.
-A workload that samples a few seconds later is needed to show the gain. Without compression, an
-always-busy block costs about 64 MiB.
+resident before `Compress(Full)` and 1.7 MiB after (1.3 MiB of it compressed), in 9 to 13 ms; 183
+incremental steps do the same in about 10 ms. Reading it back as text afterwards took 25 ms. The
+`GHOSTSNP` snapshot of that terminal is 6.5 MiB.
+
+Plan step 3 added the `quiet-rss` workload to `tools/bench`: 8 blocks each print 300,000 lines of 60
+characters (a full scrollback each) and go quiet; the harness samples the server when its CPU time stops
+growing and again 5 s and 30 s later. Besides RSS it samples the physical footprint (macOS `top`'s MEM
+column): on macOS, memory given back with `madvise(MADV_FREE_REUSABLE)` leaves the footprint at once but
+stays in RSS until the system needs it, so RSS cannot show compression there. (`footprint(1)` and
+`vmmap(1)` count those pages as dirty too, and are not used.)
+
+Tuning, in the order the problems showed up:
+1. The spike's loop compressed while output flowed and stopped after 64 steps until output changed the
+   activity token, so most pages stayed raw. Now each terminal's token is read four times a second;
+   after 1 s without a change the history is compressed in steps of one page each (the lock is taken
+   per step, so output waits at most one step), until the pass completes. A busy terminal is left alone
+   except for one pass every 30 s, so a program that prints a line a second does not keep its history
+   raw forever. Busy CPU is unchanged (table below).
+2. Reading the history (Format, NativeSnapshot) restores compressed pages without changing the activity
+   token, so they stayed raw. The adapter counts those reads and treats one as activity.
+3. On macOS the footprint still did not fall: the library reported 1 MiB resident per terminal while
+   the server's footprint stayed at 360 to 540 MiB. The cause is outside the adapter: the library frees
+   a compressed page with `madvise(MADV_FREE_REUSABLE)`, which macOS silently ignores for memory that a
+   `fork(2)` has shared copy-on-write since it was written, and the server forks for every program it
+   starts. Reproduced in 20 lines of C, without libghostty-vt, and in a Go test that forks while
+   writing; on Linux the library uses `MADV_DONTNEED`, which frees such pages. An upstream report is
+   drafted. The adapter's workaround, macOS only: a quiet terminal with at least 8 raw history pages is
+   rebuilt. It is encoded as a snapshot and decoded with the decoder's compress-history option, which
+   compresses each page as it is restored (fresh mappings, not yet shared with a child), and the old
+   terminal is freed, which unmaps its pages. The snapshot carries the whole state (screens, history,
+   modes and their defaults, colors, scrolling region, tab stops, title, directory, scrollback limits);
+   only the callbacks are set again, and continuation tracking keeps its limit, so a rebuild inside an
+   unfinished sequence is safe. `TestGhosttyRebuildKeepsState` checks every format, extra and callback
+   across a rebuild. It takes about 35 ms per full scrollback, under the terminal's lock, and one buffer
+   of about 8 MiB is reused for the snapshots.
+
+`tools/bench -runs 3 -only quiet-rss,out-lines,out-base64`, medians of 3, macOS arm64, load average 6 to
+9. "before" is the spike's adapter, "after" this one (measured in a second run with the same settings);
+footprint and RSS in MiB, CPU in ms:
+
+| quiet-rss | go (cvt) | ghostty before | ghostty after | rex |
+|---|---|---|---|---|
+| Footprint when output stops | 154 | 540 | 529 | 43 |
+| Footprint 5 s later | 154 | 540 | 41 | 43 |
+| Footprint 30 s later | 154 | 540 | 41 | 43 |
+| RSS 30 s later | 166 | 553 | 560 | 573 |
+| Peak RSS (`max_rss`) | 166 | 553 | 624 | 573 |
+| Server CPU while quiet, 30 s | 0 | 80 | 410 | 0 |
+| Server CPU for the output | 48,020 | 42,060 | 42,150 | 47,190 |
+
+| Busy, server CPU ms (peak RSS MiB) | ghostty before | ghostty after |
+|---|---|---|
+| out-lines | 4,390 (87) | 4,330 (86) |
+| out-base64 | 2,000 (92) | 2,010 (83) |
+
+Reading:
+- A quiet libghostty-vt block now takes less memory than a cvt one: 41 MiB for eight full scrollbacks
+  (about 1 MiB each plus the server) against cvt's 154 MiB, and the same as the reference, which
+  compresses before the harness's first sample. RSS stays high on macOS only because freed pages are
+  counted until reused; on Linux RSS falls with the footprint.
+- Busy blocks cost the same CPU as before; the quiet pass costs about 50 ms per full scrollback, once.
+- The rebuild briefly holds a new terminal next to the old one, so peak RSS rises by about 70 MiB
+  across the eight rebuilds; the footprint does not.
+- Left open: a terminal that is read often (a client capturing it every few seconds) is rebuilt after
+  each read on macOS. That costs 35 ms per read of a full scrollback, and goes away if the library frees
+  pages with `mmap(MAP_FIXED)` on macOS, as it does on FreeBSD (suggested in the upstream draft).
 
 ## Closing DEV-005
 Step 4 of the plan below, done on 2026-12-18. Blocks of the libghostty-vt engine now serve
@@ -271,8 +333,8 @@ configuration away (`terminal.engine`, CFG-SET-005).
    cvt only); make the cvt-only unit tests engine-neutral where they test behaviour rather than cvt's
    bookkeeping (the long-line bound now has an engine-neutral test; `TestScrollbackBounds` and
    `TestFormatMatchesReference` stay cvt-only, as they check its byte accounting and packed rows).
-3. Add a memory workload to tools/bench that samples RSS after an idle period, and tune idle compression
-   until a quiet block sits near cvt's footprint.
+3. (Done) Add a memory workload to tools/bench that samples RSS after an idle period, and tune idle
+   compression until a quiet block sits near cvt's footprint: it now sits below it (Memory).
 4. (Done, see "Closing DEV-005") Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag.
    It matches the reference's traffic; attaching the Rex app to nemo is still to be tried by hand.
 5. (Done) Builds with the tag carry both engines and choose with `terminal.engine` (CFG-SET-005,

@@ -6,7 +6,7 @@
 // fresh, isolated server (its own socket, HOME and state directory), so the
 // resource usage the server reports at exit belongs to that workload alone.
 //
-//	go run ./tools/bench -server name=/path/to/binary [-server ...] [-runs 3] [-only a,b] [-sample]
+//	go run ./tools/bench -server name=/path/to/binary [-server ...] [-runs 3] [-only a,b] [-sample DIR] [-tmpdir DIR]
 //
 // It never reaches a server it did not start: REX_*, NEMO_* and
 // OSC7577_TOKEN are dropped from the servers' environment.
@@ -43,6 +43,7 @@ var (
 	only     = flag.String("only", "", "comma-separated workloads to run (default all)")
 	sampleTo = flag.String("sample", "", "directory for macOS sample(1) CPU profiles of the throughput workloads")
 	outJSON  = flag.String("json", "", "write all results as JSON to this file")
+	tmpDir   = flag.String("tmpdir", "/tmp", "directory for the servers' sockets, homes and state (keep it short: socket paths are limited)")
 )
 
 // server is one running server under test.
@@ -57,7 +58,7 @@ type server struct {
 }
 
 func start(name, bin string) (*server, error) {
-	dir, err := os.MkdirTemp("/tmp", "nb-")
+	dir, err := os.MkdirTemp(*tmpDir, "nb-")
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +145,29 @@ func (s *server) rss() (int64, time.Duration) {
 	}
 	kb, _ := strconv.ParseInt(f[0], 10, 64)
 	return kb * 1024, parseCPU(f[1])
+}
+
+// footprint returns the server's physical footprint in bytes, the memory
+// macOS charges the process with, as top(1) reports it in its MEM column; or
+// 0 where that is unavailable. It differs from RSS in leaving out memory the
+// process gave back with madvise(MADV_FREE_REUSABLE), which macOS goes on
+// counting as resident until it needs the pages: libghostty-vt returns
+// compressed scrollback pages that way. (footprint(1) and vmmap(1) count
+// those pages as dirty, so they are not used.)
+func (s *server) footprint() int64 {
+	out, err := exec.Command("top", "-l", "1", "-pid", strconv.Itoa(s.cmd.Process.Pid), "-stats", "pid,mem").Output()
+	if err != nil {
+		return 0
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	f := strings.Fields(lines[len(lines)-1])
+	if len(f) != 2 || f[0] != strconv.Itoa(s.cmd.Process.Pid) {
+		return 0
+	}
+	v := strings.TrimRight(f[1], "+-")
+	unit := map[byte]float64{'B': 1, 'K': 1 << 10, 'M': 1 << 20, 'G': 1 << 30}[v[len(v)-1]]
+	n, _ := strconv.ParseFloat(v[:len(v)-1], 64)
+	return int64(n * unit)
 }
 
 func parseCPU(s string) time.Duration {
@@ -494,6 +518,26 @@ var workloads = []workload{
 	{"scrollback", "20 blocks each keep 500,000 lines of 60 characters (~580 MiB of text)", func(s *server) (result, error) {
 		gen := `awk 'BEGIN{for(i=0;i<500000;i++)printf "%08d abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNO\n", i}'`
 		return output(s, 20, gen, false, "")
+	}},
+	{"quiet-rss", "8 blocks each print 300,000 lines of 60 characters (a full scrollback), then stay quiet; RSS and footprint when the server goes quiet and 5 s and 30 s later", func(s *server) (result, error) {
+		gen := `awk 'BEGIN{for(i=0;i<300000;i++)printf "%08d abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNO\n", i}'`
+		r, err := output(s, 8, gen, false, "")
+		if err != nil {
+			return nil, err
+		}
+		// output returns once the server's CPU time stopped growing; idle
+		// work (scrollback compression) shows in the samples after that.
+		t0 := time.Now()
+		_, cpu0 := s.rss()
+		r["footprint_quiet_00s_mib"] = mib(s.footprint())
+		for _, at := range []time.Duration{5 * time.Second, 30 * time.Second} {
+			time.Sleep(time.Until(t0.Add(at)))
+			rss, cpu := s.rss()
+			r[fmt.Sprintf("rss_quiet_%02ds_mib", int(at.Seconds()))] = mib(rss)
+			r[fmt.Sprintf("footprint_quiet_%02ds_mib", int(at.Seconds()))] = mib(s.footprint())
+			r[fmt.Sprintf("cpu_quiet_%02ds_ms", int(at.Seconds()))] = ms(cpu - cpu0)
+		}
+		return r, nil
 	}},
 }
 
