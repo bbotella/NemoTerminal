@@ -318,9 +318,9 @@ func (s *Server) serveRexTerminal(ctx context.Context, ws *websocket.Conn, t *te
 		ws.CloseNow()
 		return
 	}
-	var lastWrite time.Time
+	var pace pacer
 	for {
-		if wait := outputInterval - time.Since(lastWrite); wait > 0 {
+		if wait := pace.wait(); wait > 0 {
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():
@@ -330,7 +330,11 @@ func (s *Server) serveRexTerminal(ctx context.Context, ws *websocket.Conn, t *te
 		}
 		segs, code, reason := sub.takeSegs()
 		if len(segs) > 0 {
-			lastWrite = time.Now()
+			n := 0
+			for _, seg := range segs {
+				n += len(seg.data)
+			}
+			pace.sent(n)
 		}
 		for _, seg := range segs {
 			data := seg.data

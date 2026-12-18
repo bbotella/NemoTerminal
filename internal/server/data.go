@@ -27,7 +27,43 @@ const (
 	maxPendingOutput = 8 << 20   // DATA-TERM-003
 	maxOutputFrame   = 256 << 10 // the largest OUTPUT frame sent
 	outputInterval   = 2 * time.Millisecond
+	bigBatch         = 4 << 10 // a batch this large holds the next back for outputInterval
+	smallBurst       = 16      // small batches sent at once within one outputInterval
 )
+
+// pacer decides when a data connection's next batch of output may go
+// (DATA-TERM-003). After a large batch the next waits outputInterval, so
+// heavy output goes in few large batches. Small ones, such as the echo of a
+// key, go at once, up to smallBurst in one interval, after which the rest
+// of that interval is waited out.
+type pacer struct {
+	hold        time.Time // no batch before this
+	windowStart time.Time
+	small       int // small batches sent since windowStart
+}
+
+func (p *pacer) wait() time.Duration {
+	if d := time.Until(p.hold); d > 0 {
+		return d
+	}
+	return 0
+}
+
+// sent records a batch of n bytes.
+func (p *pacer) sent(n int) {
+	now := time.Now()
+	if n >= bigBatch {
+		p.hold, p.windowStart, p.small = now.Add(outputInterval), now, 0
+		return
+	}
+	if now.Sub(p.windowStart) >= outputInterval {
+		p.windowStart, p.small = now, 0
+	}
+	p.small++
+	if p.small >= smallBurst {
+		p.hold = p.windowStart.Add(outputInterval)
+	}
+}
 
 var reDataName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
@@ -305,13 +341,12 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, blk 
 		ws.CloseNow()
 		return
 	}
-	var lastWrite time.Time
+	var pace pacer
 	for {
-		// While output streams, frames go out at most every outputInterval,
-		// each with everything queued since the last one, in frames of at
-		// most maxOutputFrame bytes (DATA-TERM-003). Output after a quiet
-		// spell, such as the echo of a key, goes out at once.
-		if wait := outputInterval - time.Since(lastWrite); wait > 0 {
+		// Each batch holds everything queued since the last one, in frames
+		// of at most maxOutputFrame bytes; the pacer spaces large batches
+		// (DATA-TERM-003).
+		if wait := pace.wait(); wait > 0 {
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():
@@ -325,7 +360,7 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, blk 
 			return
 		}
 		if len(data) > 0 {
-			lastWrite = time.Now()
+			pace.sent(len(data))
 		}
 		for len(data) > 0 {
 			n := min(len(data), maxOutputFrame)

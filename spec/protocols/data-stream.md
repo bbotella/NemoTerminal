@@ -158,9 +158,10 @@ Verification: unit
 Source: nemo-choice. A data connection whose unsent OUTPUT exceeds 8 MiB is closed with 1008; the client
 reattaches and gets a fresh snapshot. A slow data client never slows the program or other clients. The
 limit counts bytes, however many reads they came in (some kernels hand output over a few dozen bytes at a
-time), and the output queued for a connection is sent together, in OUTPUT frames of at most 256 KiB. While output
-streams, a connection gets at most one batch every 2 ms; output after a quiet spell (2 ms or more since the
-last batch), such as the echo of a key, is sent at once. The same limits hold for `rex.data.terminal.v1`,
+time), and the output queued for a connection is sent together, in OUTPUT frames of at most 256 KiB. A batch of
+4 KiB or more holds the next one back for 2 ms, so heavy output goes in few large batches; smaller batches,
+such as the echo of a key, are sent at once, up to 16 within 2 ms, after which the rest of those 2 ms is
+waited out. The same limits hold for `rex.data.terminal.v1`,
 whose messages carry the bytes without a frame type; a connection over the limit is closed with 1013,
 `data reconnect required`, the code that tells a client of that subprotocol to reconnect (DATA-TERM-007).
 

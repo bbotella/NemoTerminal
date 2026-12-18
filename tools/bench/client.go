@@ -365,6 +365,7 @@ func forwardWorkload(s *server) (result, error) {
 		}
 	}
 	if !ready {
+		stopCLI() // the log is complete, and no longer written, once it has exited
 		return nil, fmt.Errorf("the forward never carried a connection: %s", bytes.TrimSpace(log.Bytes()))
 	}
 	_, cpu0 := s.rss()

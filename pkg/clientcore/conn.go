@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bbotella/NemoTerminal/internal/sockbuf"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/coder/websocket"
 )
@@ -174,7 +175,11 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 	hc := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
-			return d.DialContext(ctx, ep.Network, ep.Address)
+			c, err := d.DialContext(ctx, ep.Network, ep.Address)
+			if err == nil {
+				sockbuf.Grow(c)
+			}
+			return c, err
 		},
 	}}
 	opts := &websocket.DialOptions{HTTPClient: hc, Subprotocols: []string{subprotocol}}

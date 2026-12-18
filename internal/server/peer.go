@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+
+	"github.com/bbotella/NemoTerminal/internal/sockbuf"
 )
 
 type peerKey struct{}
@@ -53,6 +55,7 @@ func (l *peerListener) Accept() (net.Conn, error) {
 			c.Close()
 			continue
 		}
+		sockbuf.Grow(c)
 		return c, nil
 	}
 }

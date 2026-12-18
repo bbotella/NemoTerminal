@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/sockbuf"
 	"github.com/coder/websocket"
 )
 
@@ -64,6 +65,11 @@ func ListenUnix(p string) (net.Listener, error) {
 
 const chunk = 32 << 10
 
+// readBuf is the buffer a message is read through: the largest message
+// Rex accepts on a bytes stream (it closes with 1009 past 64 KiB). A larger
+// message is read in parts.
+const readBuf = 64 << 10
+
 type closeWriter interface{ CloseWrite() error }
 
 // Outcome is how a relay ended.
@@ -88,22 +94,51 @@ const (
 // the socket, not the stream.
 func Relay(ctx context.Context, ws *websocket.Conn, nc net.Conn) Outcome {
 	defer nc.Close()
+	sockbuf.Grow(nc)
 	type end struct {
 		inbound bool
 		err     error
 	}
 	ends := make(chan end, 2)
 	go func() { // stream -> socket
+		// Each message is read straight into one reused buffer and
+		// written out as it comes.
+		buf := make([]byte, readBuf)
 		for {
-			typ, b, err := ws.Read(ctx)
+			typ, mr, err := ws.Reader(ctx)
 			if err != nil {
 				ends <- end{true, err}
 				return
 			}
 			if typ != websocket.MessageBinary {
+				if _, err := io.Copy(io.Discard, mr); err != nil {
+					ends <- end{true, err}
+					return
+				}
 				continue
 			}
-			if len(b) == 0 {
+			got, werr := 0, error(nil)
+			for {
+				n, rerr := mr.Read(buf)
+				if n > 0 {
+					got += n
+					if _, werr = nc.Write(buf[:n]); werr != nil {
+						break
+					}
+				}
+				if rerr == io.EOF {
+					break
+				}
+				if rerr != nil {
+					ends <- end{true, rerr}
+					return
+				}
+			}
+			if werr != nil {
+				ends <- end{true, werr}
+				return
+			}
+			if got == 0 {
 				if cw, ok := nc.(closeWriter); ok {
 					_ = cw.CloseWrite()
 				}
@@ -114,10 +149,6 @@ func Relay(ctx context.Context, ws *websocket.Conn, nc net.Conn) Outcome {
 						return
 					}
 				}
-			}
-			if _, err := nc.Write(b); err != nil {
-				ends <- end{true, err}
-				return
 			}
 		}
 	}()

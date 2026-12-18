@@ -27,7 +27,7 @@ const Chunk = 32 << 10
 
 // MsgConn is a WebSocket connection.
 type MsgConn interface {
-	Read(ctx context.Context) (websocket.MessageType, []byte, error)
+	Reader(ctx context.Context) (websocket.MessageType, io.Reader, error)
 	Write(ctx context.Context, typ websocket.MessageType, p []byte) error
 }
 
@@ -75,7 +75,8 @@ func Count(p string, root bool) (n, size int64, err error) {
 	return n, size, nil
 }
 
-// FrameWriter sends what is written as binary messages.
+// FrameWriter sends what is written as binary messages of Chunk bytes,
+// the last one shorter, through one buffer it reuses.
 type FrameWriter struct {
 	ctx context.Context
 	ws  MsgConn
@@ -83,14 +84,29 @@ type FrameWriter struct {
 }
 
 func (w *FrameWriter) Write(p []byte) (int, error) {
-	w.buf = append(w.buf, p...)
-	for len(w.buf) >= Chunk {
-		if err := w.ws.Write(w.ctx, websocket.MessageBinary, w.buf[:Chunk]); err != nil {
-			return 0, err
+	n := len(p)
+	for len(p) > 0 {
+		// A whole chunk with nothing buffered goes as it is.
+		if len(w.buf) == 0 && len(p) >= Chunk {
+			if err := w.ws.Write(w.ctx, websocket.MessageBinary, p[:Chunk]); err != nil {
+				return 0, err
+			}
+			p = p[Chunk:]
+			continue
 		}
-		w.buf = w.buf[Chunk:]
+		if w.buf == nil {
+			w.buf = make([]byte, 0, Chunk)
+		}
+		k := copy(w.buf[len(w.buf):Chunk], p)
+		w.buf, p = w.buf[:len(w.buf)+k], p[k:]
+		if len(w.buf) == Chunk {
+			if err := w.ws.Write(w.ctx, websocket.MessageBinary, w.buf); err != nil {
+				return 0, err
+			}
+			w.buf = w.buf[:0]
+		}
 	}
-	return len(p), nil
+	return n, nil
 }
 
 func (w *FrameWriter) Flush() error {
@@ -98,40 +114,57 @@ func (w *FrameWriter) Flush() error {
 		return nil
 	}
 	err := w.ws.Write(w.ctx, websocket.MessageBinary, w.buf)
-	w.buf = nil
+	w.buf = w.buf[:0]
 	return err
 }
 
 // FrameReader reads binary messages until an empty one, which ends the
-// sender's stream.
+// sender's stream. It reads each message straight into the caller's
+// buffer.
 type FrameReader struct {
 	ctx  context.Context
 	ws   MsgConn
-	cur  []byte
+	cur  io.Reader // the message being read; nil between messages
+	got  bool      // cur has given at least one byte
 	done bool
 }
 
 func (r *FrameReader) Read(p []byte) (int, error) {
-	for len(r.cur) == 0 {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for {
 		if r.done {
 			return 0, io.EOF
 		}
-		typ, b, err := r.ws.Read(r.ctx)
+		if r.cur == nil {
+			typ, mr, err := r.ws.Reader(r.ctx)
+			if err != nil {
+				return 0, err
+			}
+			if typ != websocket.MessageBinary {
+				return 0, errors.New("a text message in a bytes stream")
+			}
+			r.cur, r.got = mr, false
+		}
+		n, err := r.cur.Read(p)
+		if n > 0 {
+			r.got = true
+		}
+		if err == io.EOF {
+			if !r.got {
+				r.done = true // an empty message ends the stream
+			}
+			r.cur = nil
+			err = nil
+		}
 		if err != nil {
-			return 0, err
+			return n, err
 		}
-		if typ != websocket.MessageBinary {
-			return 0, errors.New("a text message in a bytes stream")
+		if n > 0 {
+			return n, nil
 		}
-		if len(b) == 0 {
-			r.done = true
-			continue
-		}
-		r.cur = b
 	}
-	n := copy(p, r.cur)
-	r.cur = r.cur[n:]
-	return n, nil
 }
 
 // NewFrameWriter and NewFrameReader wrap ws.
