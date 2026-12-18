@@ -64,8 +64,11 @@ func init() {
 }
 
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
-	if attachRequired[method] {
-		if perr := s.checkAttached(c, payload); perr != nil {
+	// TREE-ID-002: the router reads session_id before it looks the method
+	// up; the method reads it strictly once it is known.
+	payload = canonicalSession(payload)
+	if !ownSessionArg[method] {
+		if perr := s.routeSession(c, payload); perr != nil {
 			return nil, perr
 		}
 	}
@@ -75,11 +78,38 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 			return out, perr
 		}
 		if knownMethods[method] {
+			// A method nemo lacks still reads its session_id first.
+			if perr := checkSessionArg(method, payload); perr != nil {
+				return nil, perr
+			}
 			return nil, proto.Errorf("not_supported", "nemo does not implement %q yet", method)
 		}
 		return nil, proto.Errorf("method_not_found", "netapi: no handler for method %q", method)
 	}
+	if perr := checkSessionArg(method, payload); perr != nil {
+		return nil, perr
+	}
 	return h(s, c, payload)
+}
+
+// decodeInput is decode for the methods that name their input in their
+// errors (`client key request: decoding client.key input: ...`).
+func decodeInput(payload json.RawMessage, v any, prefix string) *proto.Error {
+	if len(payload) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(payload, v); err != nil {
+		return proto.Errorf("bad_request", "%s%v", prefix, err)
+	}
+	return nil
+}
+
+// absentSession reads an absent or zero session_id as "" (TREE-ID-002).
+func absentSession(id string) string {
+	if id == zeroSessionID {
+		return ""
+	}
+	return id
 }
 
 func decode(payload json.RawMessage, v any) *proto.Error {
@@ -488,6 +518,9 @@ func (s *Server) session(id string) (*Session, *proto.Error) {
 		if sess.ID == id {
 			return sess, nil
 		}
+	}
+	if id == "" {
+		id = zeroSessionID // an absent ID reads as the zero one (TREE-ID-002)
 	}
 	return nil, proto.Errorf("session_not_found", "session %s not found", id)
 }

@@ -19,6 +19,51 @@ Verification: unit
 IDs MUST be `<kind>:<UUIDv7>` in lowercase hex with dashes, for the kinds `session`, `window`, `layer`,
 `block`, `split` and `client`. IDs never change.
 
+### TREE-ID-002: Reading a session_id
+Verification: unit, conformance
+Source: rex-observed. A request's `session_id` is read in two passes.
+1. Before the method is looked up, the server reads `session_id` leniently.
+   - If it is a string `session:` followed by a UUID in any form the Go `uuid` package parses (upper case,
+     no dashes, braces, `urn:uuid:`) and the UUID is not all zeros, it MUST name a session. If not, the
+     answer is `session_not_found` (404, `session SESSION_ID not found`, with the ID in canonical lower
+     case).
+   - The caller MUST also be attached to it (TREE-ATTACH-001).
+   - This holds for every method, unknown methods and `server.*` included. The exceptions are the methods
+     that read `session_id` themselves: `session.attach`, `session.detach`, `session.attach_all`,
+     `session.bootstrap`, and the `client.*` methods other than `client.inspect`.
+   - Anything else in `session_id` is left to the method.
+2. A method that takes a `session_id` then reads it strictly, with `bad_request` (400) for a value it
+   cannot read. The messages are:
+   - `json: cannot unmarshal KIND into Go value of type string` for a value that is not a string;
+   - `session ID must start with "session:": "VALUE"` for a string without the prefix;
+   - `invalid session ID UUID: REASON` for a bad UUID, where REASON is the uuid package's
+     (`invalid UUID length: N`, `invalid UUID format`).
+   Each message has a prefix that depends on the method:
+   - The methods scoped to one session that cannot do without it (the list in TREE-ATTACH-001, except
+     `session.transfer_window`, `session.move`, `session.destroy` and the `block.*`, `data.connect`,
+     `client.key` and `focus_history.reverse` methods) use `netapi: decoding args for "METHOD": `.
+     - They add `session_id: ` before the two string messages.
+     - They answer an absent, `null` or all-zero ID with that prefix and `session_id is required`.
+   - `session.attach`, `session.detach`, `session.destroy`, `session.move`, `session.transfer_window`,
+     `block.close`, `block.method`, `block.event`, `data.connect`, `client.list`, `client.perform` and
+     `focus_history.reverse` use the same prefix without the field name.
+     - An absent ID reads as the zero ID (`session session:00000000-0000-0000-0000-000000000000 not
+       found` where a session is needed), except where:
+       - `session.detach` answers `decoding session.detach input: session_id is required`;
+       - `session.transfer_window` answers `session_id is required`;
+       - `block.close` and `block.method` first ask for their block (`block_id or window_id is
+         required`, `block_id is required`);
+       - `client.list` lists every client, and lists none when the session is unknown.
+   - `client.key` and `client.action` use `client key request: decoding client.key input: ` and
+     `client action request: decoding client.action input: `.
+     - `client.key` then needs a session (`client key request: session_id is required`) and a key (`client
+       key request: key is required`) before it looks the session up.
+     - `client.action` needs an action (`client action request: action is required`) before anything else.
+   - `client.set_script` refuses any `session_id`, `null` included: a script set on a client runs in every
+     session the client is attached to.
+   - The methods nemo does not implement read `session_id` this way before they answer `not_supported`.
+   - The other methods ignore `session_id`.
+
 ### TREE-LABEL-001: Default labels
 Verification: diff
 A new window's default label is `Window ` followed by the last 8 hex characters of its UUID. A new terminal
@@ -502,7 +547,11 @@ keeps listing only the options shared with the reference.
 Verification: unit, conformance
 Source: rex-observed. A control connection may read or change a session only while it is attached to it
 (TREE-ATTACH-003). Otherwise a request that names the session in `session_id` fails with `conflict` (409),
-message `stream is not attached to session SESSION_ID`. This covers each method scoped to a single
+message `stream is not attached to session SESSION_ID`. The router checks this for every request whose
+`session_id` names a session, before it looks the method up (TREE-ID-002), so even `server.version` or an
+unknown method is refused for a session the caller is not attached to. The methods that read their
+`session_id` themselves check it later in their own order. Among them are `client.key` (KEY-FN-004) and
+`client.action` (TREE-ATTACH-004). This covers each method scoped to a single
 session: `session.view`, `session.list_clients`, `session.list_blocks`, `session.describe_block`,
 `session.help`, `session.new_window`, `session.new_split`, `session.new_block`, `session.new_layer`,
 `session.focus_window`, `session.focus_block`, `session.focus_direction`, `session.focus_next_pane`,
@@ -516,10 +565,11 @@ destination needs no attachment), `session.move` (for `session_id`; `before_sess
 `session.destroy`, `block.close`, `block.method`, `block.event`, `data.connect`, `client.key`,
 `focus_history.reverse` when it names a `session_id`, and the block methods called by their full name
 (LUA-CALL-003), whose `CREATOR.METHOD` is checked first. Methods nemo does not implement yet are refused
-the same way before they report `not_supported`. These need no attachment: `session.create`,
-`session.list`, `session.attach`, `session.detach`, `session.attach_all`, `session.bootstrap`,
-`target.resolve`, `target.complete`, the `client.*` methods other than `client.key` and
-`client.action` (TREE-ATTACH-004), `server.*`, `help.all`, `hosts.*` and `block_creator.list`.
+the same way before they report `not_supported`. The rest need no attachment unless they name a session
+in `session_id`. These are `session.create`, `session.list`, `target.resolve`, `target.complete`,
+`server.*`, `help.all`, `hosts.*`, `block_creator.list` and `client.inspect`. `session.attach`,
+`session.detach`, `session.attach_all`, `session.bootstrap` and the other `client.*` methods never need
+one.
 
 ### TREE-ATTACH-002: Order of the checks
 Verification: unit, conformance
@@ -529,8 +579,8 @@ and before anything else in the payload is looked at. So a payload whose `sessio
 found`), even when the caller is not attached; but for a session that exists and a caller that is not
 attached, the `conflict` wins over every other mistake in the payload (a missing or unknown block or
 window, a bad direction, ratio or label, a missing layout or flavor). A request without a `session_id`
-is left to the method. (The reference also refuses malformed IDs, such as `foo` or `session:zzz`, with
-its own `bad_request` messages; nemo reports them as sessions not found.)
+is left to the method. A malformed `session_id`, such as `foo` or `session:zzz`, is not a session at all.
+The router passes over it, and the method refuses it with `bad_request` (TREE-ID-002).
 
 ### TREE-ATTACH-003: What counts as attached
 Verification: unit, conformance

@@ -52,6 +52,12 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if absentSession(req.SessionID) == "" {
+		s.mu.Lock()
+		_, perr := s.session("")
+		s.mu.Unlock()
+		return nil, perr // TREE-ID-002: no session_id names the zero session
+	}
 	if !reDataName.MatchString(req.DataRefID) {
 		return nil, proto.Errorf("bad_request", "invalid data_ref_id %q", req.DataRefID)
 	}

@@ -88,7 +88,7 @@ const ctlClient = `{"kind":"cli","platform":"test","name":"ctl","version":"0"}`
 
 func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 	if len(args) < 2 {
-		ts.Fatalf("usage: ctl open|resume|call|events|drop|close NAME ...")
+		ts.Fatalf("usage: ctl open|resume|call|try|events|drop|close NAME ...")
 	}
 	op, name := args[0], args[1]
 	switch op {
@@ -124,10 +124,12 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 		cs.put(ts, name, c)
 		ts.Setenv(name+"_ID", w.Client.ID)
 		writeStdout(ts, indent(welcome))
-	case "call":
+	case "call", "try":
+		// try is call that accepts either outcome, for probes.
 		if len(args) < 3 {
-			ts.Fatalf("usage: ctl call NAME METHOD [PAYLOAD]")
+			ts.Fatalf("usage: ctl call|try NAME METHOD [PAYLOAD]")
 		}
+		try := op == "try"
 		c := cs.get(ts, name)
 		payload := "{}"
 		if len(args) > 3 {
@@ -165,12 +167,12 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Check(json.Unmarshal(resp, &m))
 		if m.Error != nil {
 			writeStdout(ts, indent(m.Error))
-			if !neg {
+			if !neg && !try {
 				ts.Fatalf("ctl call %s failed: %s", args[2], m.Error)
 			}
 			return
 		}
-		if neg {
+		if neg && !try {
 			ts.Fatalf("ctl call %s: unexpected success", args[2])
 		}
 		writeStdout(ts, indent(m.Payload))

@@ -697,6 +697,12 @@ func (s *Server) mSessionMove(c *conn, payload json.RawMessage) (any, *proto.Err
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if absentSession(req.SessionID) == "" {
+		s.mu.Lock()
+		_, perr := s.session("")
+		s.mu.Unlock()
+		return nil, perr // TREE-ID-002: no session_id names the zero session
+	}
 	before := ""
 	if req.BeforeSessionID != nil {
 		before = *req.BeforeSessionID

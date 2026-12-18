@@ -51,8 +51,10 @@ func TestClientList(t *testing.T) {
 	if len(out.Clients) != 0 {
 		t.Errorf("kinds [app] gave %+v, want none", out.Clients)
 	}
-	if e := b.callErr("client.list", map[string]any{"session_id": "session:00000000-0000-7000-8000-000000000000"}); e.Code != "session_not_found" {
-		t.Errorf("unknown session: %v, want session_not_found", e)
+	// A session that does not exist has no clients (TREE-ID-002).
+	b.call("client.list", map[string]any{"session_id": "session:01900000-0000-7000-8000-000000000000"}, &out)
+	if len(out.Clients) != 0 {
+		t.Errorf("unknown session gave %+v, want none", out.Clients)
 	}
 }
 

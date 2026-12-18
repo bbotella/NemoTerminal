@@ -32,7 +32,7 @@ func (s *Server) mSessionBootstrap(c *conn, payload json.RawMessage) (any, *prot
 		return nil, err
 	}
 	if req.EventScope != "all" && req.EventScope != "session" {
-		return nil, proto.Errorf("bad_request", `event_scope must be "all" or "session"`)
+		return nil, proto.Errorf("bad_request", `session.attach_all request: event_scope must be "all" or "session"`)
 	}
 	if len(req.DataTickets) > maxBootstrapTickets {
 		return nil, proto.Errorf("bad_request", "data_tickets has %d entries, more than the limit of %d", len(req.DataTickets), maxBootstrapTickets)

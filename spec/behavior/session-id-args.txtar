@@ -1,0 +1,69 @@
+# covers: TREE-ID-002 TREE-ATTACH-001 TREE-ATTACH-002
+# A session_id is read by the router before the method, then strictly by the
+# method.
+
+cli new work
+cli ls -q
+stdoutvar SID
+ctl open w
+
+# The router: a well-formed unknown ID is not found for any method, even one
+# without a session_id or one that does not exist.
+! ctl call w server.version '{"session_id":"session:01900000-0000-7000-8000-000000000000"}'
+stdout '"code": "session_not_found"'
+stdout '"message": "session session:01900000-0000-7000-8000-000000000000 not found"'
+! ctl call w zz.nope '{"session_id":"session:01900000-0000-7000-8000-000000000000"}'
+stdout '"code": "session_not_found"'
+# Other spellings of the UUID are read, and reported in canonical form.
+! ctl call w session.list '{"session_id":"session:{01900000-0000-7000-8000-00000000ABCD}"}'
+stdout '"message": "session session:01900000-0000-7000-8000-00000000abcd not found"'
+# A known session needs the caller attached, whatever the method.
+! ctl call w help.all '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+# A malformed ID is left to the method: ignored by one that takes none.
+ctl call w server.version '{"session_id":"foo"}'
+! ctl call w zz.nope '{"session_id":"foo"}'
+stdout '"code": "method_not_found"'
+
+# Methods that need the session.
+! ctl call w session.view '{"session_id":"foo"}'
+stdout '"code": "bad_request"'
+stdout '"message": "netapi: decoding args for \\"session.view\\": session_id: session ID must start with \\"session:\\": \\"foo\\""'
+! ctl call w session.view '{"session_id":"session:zzz"}'
+stdout '"message": "netapi: decoding args for \\"session.view\\": session_id: invalid session ID UUID: invalid UUID length: 3"'
+! ctl call w session.view '{"session_id":5}'
+stdout '"message": "netapi: decoding args for \\"session.view\\": json: cannot unmarshal number into Go value of type string"'
+! ctl call w session.view '{}'
+stdout '"message": "netapi: decoding args for \\"session.view\\": session_id is required"'
+! ctl call w session.view '{"session_id":"session:00000000-0000-0000-0000-000000000000"}'
+stdout '"message": "netapi: decoding args for \\"session.view\\": session_id is required"'
+
+# Methods whose session_id is optional, or that ask for it their own way.
+! ctl call w session.attach '{"session_id":"session:zzz"}'
+stdout '"message": "netapi: decoding args for \\"session.attach\\": invalid session ID UUID: invalid UUID length: 3"'
+! ctl call w session.attach '{}'
+stdout '"message": "session session:00000000-0000-0000-0000-000000000000 not found"'
+! ctl call w session.detach '{}'
+stdout '"message": "decoding session.detach input: session_id is required"'
+! ctl call w block.close '{}'
+stdout '"message": "block_id or window_id is required"'
+ctl call w client.list '{"session_id":"session:01900000-0000-7000-8000-000000000000"}'
+stdout '"clients": \[\]'
+
+# The client methods.
+! ctl call w client.key '{"session_id":"foo"}'
+stdout '"message": "client key request: decoding client.key input: session ID must start with \\"session:\\": \\"foo\\""'
+! ctl call w client.key '{}'
+stdout '"message": "client key request: session_id is required"'
+! ctl call w client.key '{"session_id":"'$SID'"}'
+stdout '"message": "client key request: key is required"'
+! ctl call w client.action '{"session_id":"session:01900000-0000-7000-8000-000000000000"}'
+stdout '"message": "client action request: action is required"'
+! ctl call w client.set_script '{"session_id":null,"scripts":[]}'
+stdout '"message": "client script request: decoding client.set_script input: \\"session_id\\" is not accepted: a client script applies to every session the client is attached to"'
+! ctl call w client.set_script '{"scripts":null}'
+stdout '"message": "client script request: scripts array is required"'
+
+# A method nemo does not implement still reads its session_id first.
+! ctl call w session.new_layer '{"session_id":"foo"}'
+stdout '"message": "netapi: decoding args for \\"session.new_layer\\": session_id: session ID must start with \\"session:\\": \\"foo\\""'

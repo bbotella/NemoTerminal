@@ -27,7 +27,7 @@ func (s *Server) mAttachAll(c *conn, payload json.RawMessage) (any, *proto.Error
 		return nil, err
 	}
 	if req.Scope != "all" && req.Scope != "session" {
-		return nil, proto.Errorf("bad_request", `event_scope must be "all" or "session"`)
+		return nil, proto.Errorf("bad_request", `session.attach_all request: event_scope must be "all" or "session"`)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

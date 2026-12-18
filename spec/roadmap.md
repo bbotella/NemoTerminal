@@ -52,8 +52,8 @@ The validation infrastructure is built first, so every later feature starts by w
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
-- Every deviation is closed, accepted or deferred (DEV-025, DEV-026);
-  see `deviations.md`.
+- The open deviations are DEV-052, DEV-059 and DEV-061: missing methods and a few argument checks. The
+  ones left for later are DEV-025, DEV-026, DEV-057 and DEV-060. See `deviations.md`.
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
   the docs.
 

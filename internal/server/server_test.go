@@ -202,7 +202,7 @@ func TestEventOrderingAndWatermark(t *testing.T) {
 		t.Errorf("session.list: events=%v seq=%d, want none and %d", evs, *resp.Seq, last)
 	}
 	// Error responses carry the watermark too.
-	id = r.send("session.view", map[string]any{"session_id": "session:nope"})
+	id = r.send("session.view", map[string]any{"session_id": "session:01900000-0000-7000-8000-00000000abcd"})
 	_, resp = r.readUntilResponse(id, 5*time.Second)
 	if resp.Error == nil || resp.Error.Code != "session_not_found" || resp.Error.Status != 404 || *resp.Seq != last {
 		t.Errorf("session.view error = %+v seq=%d", resp.Error, *resp.Seq)

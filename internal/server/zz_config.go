@@ -309,9 +309,13 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 			ID   string `json:"id"`
 		} `json:"servers"`
 	}
-	if err := decode(payload, &req); err != nil {
+	if err := decodeInput(payload, &req, "client action request: decoding client.action input: "); err != nil {
 		return nil, err
 	}
+	if req.Action == "" {
+		return nil, proto.Errorf("bad_request", "client action request: action is required")
+	}
+	req.SessionID = absentSession(req.SessionID)
 	var args map[string]any
 	if a := strings.TrimSpace(string(req.Args)); a != "" && a != "null" {
 		dec := json.NewDecoder(strings.NewReader(a))
@@ -434,6 +438,9 @@ func (s *Server) mClientPerform(c *conn, payload json.RawMessage) (any, *proto.E
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.ClientID == "" {
+		return nil, proto.Errorf("bad_request", "client_id is required")
+	}
 	if !proto.IsID(req.ClientID, "client") {
 		return nil, proto.Errorf("bad_request", "netapi: decoding args for \"client.perform\": invalid client ID %q", req.ClientID)
 	}
@@ -458,14 +465,23 @@ func (s *Server) mClientPerform(c *conn, payload json.RawMessage) (any, *proto.E
 // mClientSetScript checks a client's own Lua scripts and reports the keys
 // they bind to functions (CFG-SCRIPT-001).
 func (s *Server) mClientSetScript(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	const prefix = "client script request: "
 	var req struct {
 		Scripts []struct {
 			Name   string `json:"name"`
 			Source string `json:"source"`
 		} `json:"scripts"`
 	}
-	if err := decode(payload, &req); err != nil {
+	// A script applies to every session the client is attached to, so a
+	// session_id, even null, is refused (TREE-ID-002).
+	if _, ok := sessionField(payload); ok {
+		return nil, proto.Errorf("bad_request", "%sdecoding client.set_script input: %q is not accepted: a client script applies to every session the client is attached to", prefix, "session_id")
+	}
+	if err := decodeInput(payload, &req, prefix+"decoding client.set_script input: "); err != nil {
 		return nil, err
+	}
+	if req.Scripts == nil {
+		return nil, proto.Errorf("bad_request", "%sscripts array is required", prefix)
 	}
 	keys := map[string]bool{}
 	var diags []nlua.Diagnostic

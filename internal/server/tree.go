@@ -526,6 +526,9 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.BlockID == "" && req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "block_id or window_id is required")
+	}
 	s.mu.Lock()
 	sess, b, w, perr := s.lookupBlock(req)
 	if perr != nil {

@@ -22,7 +22,7 @@
 //
 // `ctl` drives raw control connections, for what no CLI command does (see
 // ctl_test.go): `ctl open NAME [CLIENT]`, `ctl resume NAME FROM [CLIENT]`,
-// `ctl call NAME METHOD [PAYLOAD]`, `ctl events NAME TYPE...`, `ctl drop NAME`
+// `ctl call NAME METHOD [PAYLOAD]` (`ctl try` accepts success or failure), `ctl events NAME TYPE...`, `ctl drop NAME`
 // and `ctl close NAME`. `data` opens and reads data connections with tickets a
 // ctl connection asks for (see data_test.go).
 package conformance

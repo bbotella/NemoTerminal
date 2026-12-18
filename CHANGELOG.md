@@ -2,6 +2,15 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- A malformed `session_id` is refused with the same `bad_request` messages as Rex, method by method. A
+  well-formed ID of a session that doesn't exist is `session_not_found` for every method, and so is a
+  session the caller isn't attached to (`conflict`). Other spellings of a UUID (upper case, braces) are
+  accepted (DEV-051).
+- `target.resolve` needs at least one kind. `client.set_script` refuses a `session_id` and needs its
+  `scripts`. `client.list` lists no clients for a session that doesn't exist.
+
 ## 0.1.0
 
 The first release of nemo: a Rex-compatible terminal multiplexer server and CLI, written from a clean-room

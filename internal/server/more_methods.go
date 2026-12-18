@@ -71,10 +71,10 @@ func (s *Server) mClientList(c *conn, payload json.RawMessage) (any, *proto.Erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var sess *Session
-	if req.SessionID != "" {
-		var perr *proto.Error
-		if sess, perr = s.session(req.SessionID); perr != nil {
-			return nil, perr
+	if id := absentSession(req.SessionID); id != "" {
+		// A session that does not exist has no clients (TREE-ID-002).
+		if sess, _ = s.session(id); sess == nil {
+			return o("clients", []any{}), nil
 		}
 	}
 	list := []any{}
@@ -107,7 +107,7 @@ func (s *Server) mClientInspect(c *conn, payload json.RawMessage) (any, *proto.E
 		return nil, err
 	}
 	if req.ClientID == nil || *req.ClientID == "" {
-		return nil, proto.Errorf("bad_request", "client.inspect needs client_id")
+		return nil, proto.Errorf("bad_request", "decoding client.inspect input: client_id is required")
 	}
 	if !strings.HasPrefix(*req.ClientID, "client:") {
 		return nil, proto.Errorf("bad_request", "client_id %q is not a client ID", *req.ClientID)

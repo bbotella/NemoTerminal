@@ -159,7 +159,7 @@ func TestResumeInFlightNotRetried(t *testing.T) {
 	dir := shortDir(t)
 	prog, marker := resumeFixture(t, dir)
 	ep := "unix://" + filepath.Join(dir, "s.sock")
-	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:01900000-0000-7000-8000-000000000001", Label: "res",
 		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
 			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
 			Resume: []persist.ResumeRecord{{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(), InFlight: true}},
@@ -173,7 +173,7 @@ func TestResumeInFlightNotRetried(t *testing.T) {
 	if b, err := os.ReadFile(marker); err == nil {
 		t.Fatalf("in-flight record was retried: %s", b)
 	}
-	if r := c.resumeRecords("session:1", "block:1"); len(r.Records) != 0 {
+	if r := c.resumeRecords("session:01900000-0000-7000-8000-000000000001", "block:1"); len(r.Records) != 0 {
 		t.Fatalf("records = %+v, want none", r)
 	}
 }
@@ -268,7 +268,7 @@ func TestResumeRecheckedAtRestart(t *testing.T) {
 	ep := "unix://" + filepath.Join(dir, "s.sock")
 	rec := persist.ResumeRecord{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(),
 		Command: []string{prog, "x"}}
-	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:01900000-0000-7000-8000-000000000001", Label: "res",
 		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
 			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
 			Resume: []persist.ResumeRecord{rec},
@@ -308,7 +308,7 @@ func TestResumeRecordsHeldWhileRulesNotReady(t *testing.T) {
 	rec := persist.ResumeRecord{Pid: 4242, Time: time.Now().Unix(), Argv: []string{prog, "x"}, UID: os.Getuid(),
 		Command: []string{prog, "x"}}
 	snapDir := persist.Dir(filepath.Join(dir, "state"), ep)
-	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "held",
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:01900000-0000-7000-8000-000000000001", Label: "held",
 		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
 			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir,
 			Resume: []persist.ResumeRecord{rec},
@@ -378,7 +378,7 @@ func TestResumeRecordsNewestFirst(t *testing.T) {
 func savedBlock(t *testing.T, dir string, recs []persist.ResumeRecord) {
 	t.Helper()
 	ep := "unix://" + filepath.Join(dir, "s.sock")
-	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:1", Label: "res",
+	snap := &persist.Snapshot{Generation: 1, Sessions: []persist.Session{{ID: "session:01900000-0000-7000-8000-000000000001", Label: "res",
 		Windows: []persist.Window{{ID: "window:1", Label: "w", LayerID: "layer:1", Root: &persist.Node{Block: &persist.Block{
 			ID: "block:1", Label: "shell", Creator: TerminalCreator, Flavor: TerminalShellFlavor, Cwd: dir, Resume: recs,
 		}}}}}}}

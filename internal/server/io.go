@@ -28,6 +28,9 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.BlockID == "" {
+		return nil, proto.Errorf("bad_request", "block_id is required")
+	}
 	s.mu.Lock()
 	_, b, _, perr := s.lookupBlock(req.blockReq)
 	s.mu.Unlock()
@@ -108,11 +111,18 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		blockReq
-		Key    keyenc.Key `json:"key"`
-		Prefix []string   `json:"prefix"`
+		Key    *keyenc.Key `json:"key"`
+		Prefix []string    `json:"prefix"`
 	}
-	if err := decode(payload, &req); err != nil {
+	if err := decodeInput(payload, &req, "client key request: decoding client.key input: "); err != nil {
 		return nil, err
+	}
+	// TREE-ID-002: the request is complete before the session is looked up.
+	if req.SessionID = absentSession(req.SessionID); req.SessionID == "" {
+		return nil, proto.Errorf("bad_request", "client key request: session_id is required")
+	}
+	if req.Key == nil {
+		return nil, proto.Errorf("bad_request", "client key request: key is required")
 	}
 	// KEY-FN-004: the caller must be attached; the focused block is read
 	// once, before any function runs.
@@ -142,7 +152,7 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	// KEY-FN-001: functions bound to the key have the first chance at it.
 	good, _, _ := s.configState().snapshot()
-	handled, err := good.RunKeyFunctions(context.Background(), nlua.KeyRequest{Key: clientcore.KeyEvent(req.Key), Prefix: prefix,
+	handled, err := good.RunKeyFunctions(context.Background(), nlua.KeyRequest{Key: clientcore.KeyEvent(*req.Key), Prefix: prefix,
 		Ctx: nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID}, Caller: inprocCaller{s, c}})
 	if err != nil {
 		return nil, proto.Errorf("internal", "dispatching client key to the configuration file: %v", err)
@@ -160,7 +170,7 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 		return nil, perr
 	}
 	// TERM-KEY-001: only the last key of a sequence reaches the program.
-	if bs := keyenc.Encode(req.Key); len(bs) > 0 && b.term != nil {
+	if bs := keyenc.Encode(*req.Key); len(bs) > 0 && b.term != nil {
 		if _, err := b.term.write(bs); err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
@@ -260,6 +270,9 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	var req resolveReq
 	if err := decode(payload, &req); err != nil {
 		return nil, err
+	}
+	if len(req.Kinds) == 0 {
+		return nil, proto.Errorf("bad_request", "target requests require at least one kind")
 	}
 	if perr := checkWindowScope(req); perr != nil {
 		return nil, perr
