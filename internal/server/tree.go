@@ -373,6 +373,7 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if sess, _ := s.session(req.SessionID); sess != nil && len(sess.Windows) == 0 {
 		return nil, errNoWindows()
 	}
+	byBlock := req.BlockID != ""
 	if req.BlockID == "" && req.WindowID == "" {
 		// No block: the active window's focused one (TREE-M-REQUIRED-001).
 		if sess, _ := s.session(req.SessionID); sess != nil {
@@ -395,8 +396,10 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	// Activating the window, with focusing the block when zooming in, is its
 	// own view change, as observed; a request that changes nothing keeps the
 	// revision (LAYOUT-ZOOM-001).
+	// Only a named block activates its window; a window_id alone leaves the
+	// active window as it is, as observed.
 	focused := false
-	if sess.Active != w.ID {
+	if byBlock && sess.Active != w.ID {
 		sess.Active = w.ID
 		s.emit(sess, "active_window_changed", o("window_id", w.ID))
 		focused = true
@@ -617,10 +620,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.holdWindow(c, sess, w) // TREE-UNDO-001
 		rev := sess.Revision
 		s.mu.Unlock()
-		if req.WindowID == "" {
-			return o("revision", rev), nil
-		}
-		return o("window_id", w.ID, "revision", rev), nil
+		return o("revision", rev), nil // an undoable close names no window, as observed
 	}
 	blocks := w.blocks()
 	s.removeWindow(sess, w)

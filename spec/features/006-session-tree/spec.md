@@ -672,7 +672,8 @@ Source: rex-observed. `block.close` and `session.close_window` take `undoable` (
 and the session has the caller attached, what they close is held instead of ended: its programs keep
 running, it leaves the view and every list (`describe_block` answers `block not found: ID`), and only
 `session_view_changed` is sent, with no `block_closed`. A pane that was the last of its window takes the
-window along, with `window_closed` and `active_window_changed`. The answers are those of an ordinary close.
+window along, with `window_closed` and `active_window_changed`. The answers are those of an ordinary close,
+but an undoable `session.close_window` answers only `{revision}`.
 A hold lasts 60 seconds, as measured on Rex 1.0.1 (an undo at 55 seconds works, at 65 it does not). A
 detached block, or a caller that is not attached, closes at once.
 
@@ -707,6 +708,16 @@ focused pane of the restored window (or of a restored session's active window).
   caller; no `previous` when the caller owned it already), and `session_view_changed` again.
 - A session comes back with its ID at its old place in the session list (`session_created`, then
   `session_moved` unless it is last), with no client attached and no pane owned.
+- Bringing something back does not check the window and pane limits (TREE-CAP-002, TREE-CAP-003): what was
+  held counted against them before it was closed.
+
+### TREE-UNDO-005: Programs that end while held
+Verification: conformance
+Source: rex-observed. A held pane whose program ends, and that closes when its program does, sends nothing
+at that time. `client.undo_close` drops such panes first: each gets `block_closed` (none in a hidden
+session), a held window comes back without them, and a hidden session comes back without them and without
+the windows they leave empty. A held pane, or a window with no pane left, is then not brought back; its hold
+is forgotten and the next newer-to-older hold is undone instead, or the answer is `nothing to undo`.
 
 ### TREE-ATTACH-003: What counts as attached
 Verification: unit, conformance

@@ -13,6 +13,11 @@ Each release's section is also its notes on GitHub.
   actions a client lists in `client.keymap` are kept, shown by `client.inspect` and enforced; each client
   takes its calls in order, with Rex's timeouts, limits and `client_performed` reports (CFG-PERFORM-001
   to 004). Before, every `client.perform` failed with `not_found`.
+- `client.undo_close` drops held panes whose programs ended during the hold, and goes on to the close before
+  when nothing is left, as Rex does; an undoable `session.close_window` answers only the revision
+  (TREE-UNDO-005).
+- `session.zoom_block` with only a `window_id` no longer makes that window active, as in Rex.
+- `block.event` with `"event": null` gets Rex's `event type is required` message.
 - `session.help` gives a session's view of the API, in Rex's order and with its schemas (SRV-API-004).
 - Requests that leave out required fields get Rex's answers: `validating input: … missing properties`
   for session methods, and Rex's own messages where its methods word them. Without a pane or window,

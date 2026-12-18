@@ -3,6 +3,8 @@
 cli new work
 cli ls -q
 stdoutvar SID
+cli window ls -s work -q
+stdoutvar WIN1
 cli window new -s work second
 cli split -s work
 ctl open w
@@ -28,10 +30,16 @@ stdout '"message": "input: validating: layout is required"'
 stdout '"message": "window_id is required"'
 ! ctl call w block.event '{"session_id":"'$SID'","block_id":"block:01a288ff-ebdf-7484-8883-9bec7a0ed21c"}'
 stdout '"message": "event is required"'
+! ctl call w block.event '{"session_id":"'$SID'","block_id":"block:01a288ff-ebdf-7484-8883-9bec7a0ed21c","event":null}'
+stdout '"message": "netapi: decoding args for \\"block.event\\": event type is required"'
 ! ctl call w data.connect '{"session_id":"'$SID'","block_id":"block:01a288ff-ebdf-7484-8883-9bec7a0ed21c"}'
 stdout '"message": "invalid data reference: reference is empty"'
 ! ctl call w data.connect '{"session_id":"'$SID'","data_ref_id":"a b"}'
 stdout '"message": "block not found: block:00000000-0000-0000-0000-000000000000"'
+
+# A window_id alone zooms that window without making it active.
+ctl call w session.zoom_block '{"session_id":"'$SID'","window_id":"'$WIN1'"}'
+stdout '"zoomed": true'
 
 # Without a pane or window, zoom and close act on the active window.
 ctl call w session.zoom_block '{"session_id":"'$SID'"}'
@@ -40,3 +48,4 @@ ctl call w session.close_window '{"session_id":"'$SID'"}'
 ! stdout '"window_id"'
 cli window ls -s work -q
 stdout -count=1 'window:'
+stdout $WIN1

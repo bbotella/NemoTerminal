@@ -37,7 +37,8 @@ the other end. Each takes `session_id` and optional `wrap`, and replies `{"revis
 
 ### LAYOUT-ZOOM-001: Zoom revisions
 Verification: unit
-`session.zoom_block` first activates the block's window and, when zooming in, focuses the block: if either
+`session.zoom_block` first activates the block's window, when the request names a `block_id` (a `window_id`
+alone leaves the active window as it is), and, when zooming in, focuses the block: if either
 changed, that is one revision. Changing the zoom state is a second revision. A request that changes
 neither keeps the revision. The reply is `{"block_id","zoomed","revision"}` with the final revision.
 

@@ -175,13 +175,21 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	list := s.undo[c]
-	if len(list) == 0 {
-		return nil, proto.Errorf("not_found", "nothing to undo")
+	// A close whose programs have all ended is dropped, and the one before
+	// it is undone instead (TREE-UNDO-005).
+	var e *undoEntry
+	for e == nil {
+		list := s.undo[c]
+		if len(list) == 0 {
+			return nil, proto.Errorf("not_found", "nothing to undo")
+		}
+		e = list[len(list)-1]
+		s.undo[c] = list[:len(list)-1]
+		e.timer.Stop()
+		if !s.pruneHeld(e) {
+			e = nil
+		}
 	}
-	e := list[len(list)-1]
-	s.undo[c] = list[:len(list)-1]
-	e.timer.Stop()
 	sess := e.sess
 	var w *Window
 	switch e.kind {
@@ -233,6 +241,63 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	s.bump(sess)
 	return o("session_id", sess.ID, "window_id", w.ID, "block_id", w.Focused), nil
+}
+
+// ended reports whether b's program has ended and b would have closed
+// with it, had it been in view.
+func ended(b *Block) bool {
+	t := b.term
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.exited && t.closeOnExit
+}
+
+// pruneHeld drops the blocks of e whose programs ended while held, as
+// block_closed in a session in view, and reports whether anything is left
+// to bring back (TREE-UNDO-005). Called with s.mu held.
+func (s *Server) pruneHeld(e *undoEntry) bool {
+	var gone []*Block
+	e.blocks = slices.DeleteFunc(e.blocks, func(b *Block) bool {
+		if ended(b) {
+			gone = append(gone, b)
+			return true
+		}
+		return false
+	})
+	for _, b := range gone {
+		switch e.kind {
+		case "window":
+			removeBlock(e.win, b)
+		case "session":
+			s.pruneHidden(e.sess, b)
+		}
+		if e.kind != "session" {
+			s.emit(e.sess, "block_closed", o("block_id", b.ID))
+		}
+		b.term.kill()
+	}
+	return e.kind == "session" || len(e.blocks) > 0
+}
+
+// pruneHidden takes b out of a hidden session, with no events, since no one
+// sees the session; a window left empty goes too. Called with s.mu held.
+func (s *Server) pruneHidden(sess *Session, b *Block) {
+	sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
+	for _, w := range sess.Windows {
+		if w.Root != nil && w.Root.find(b.ID) != nil && removeBlock(w, b) {
+			sess.Windows = slices.DeleteFunc(sess.Windows, func(x *Window) bool { return x == w })
+			if sess.Active == w.ID {
+				sess.Active = ""
+				if len(sess.Windows) > 0 {
+					sess.Active = sess.Windows[0].ID
+				}
+			}
+			return
+		}
+	}
 }
 
 // unholdBlock puts a held block back where it was: its parent split comes

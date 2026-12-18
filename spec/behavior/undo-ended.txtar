@@ -1,0 +1,49 @@
+# covers: TREE-UNDO-001 TREE-UNDO-005
+# Held panes whose programs end are dropped when the close is undone.
+cli new work
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+cli block ls -s work -q
+stdoutvar B1
+ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$B1'","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}'
+cp stdout s1.txt
+exec sh -c 'grep -o "block:[0-9a-f-]*" s1.txt | sed -n 2p'
+stdoutvar LIVE
+ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$B1'","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","1"]}}}}'
+cp stdout s2.txt
+exec sh -c 'grep -o "block:[0-9a-f-]*" s2.txt | sed -n 2p'
+stdoutvar DIES
+
+# The newest close holds only an ended pane: it is dropped, and the one
+# before it is undone.
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$LIVE'","undoable":true}'
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$DIES'","undoable":true}'
+sleep 2500ms
+ctl call w session.list '{}'
+ctl events w block_closed child_exited
+! stdout .
+ctl call w client.undo_close '{}'
+stdout '"block_id": "'$LIVE'"'
+ctl events w block_closed
+stdout -count=1 block_closed
+stdout '"block_id":"'$DIES'"'
+! ctl call w client.undo_close '{}'
+stdout 'nothing to undo'
+
+# A held window comes back without its ended pane.
+ctl call w session.new_window '{"session_id":"'$SID'","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","1"]}}}}}}'
+cp stdout nw.txt
+exec sh -c 'grep -o "window:[0-9a-f-]*" nw.txt | head -1'
+stdoutvar W2
+exec sh -c 'grep -o "block:[0-9a-f-]*" nw.txt | sed -n 1p'
+stdoutvar KEEP
+ctl call w session.close_window '{"session_id":"'$SID'","window_id":"'$W2'","undoable":true}'
+! stdout window_id
+sleep 2500ms
+ctl call w client.undo_close '{}'
+stdout '"window_id": "'$W2'"'
+stdout '"block_id": "'$KEEP'"'
+ctl call w session.list_blocks '{"session_id":"'$SID'"}'
+stdout -count=3 '"block_id"'

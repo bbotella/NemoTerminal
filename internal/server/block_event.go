@@ -46,10 +46,11 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, err
 	}
 	// The event is read before the block is looked up (TREE-M-REQUIRED-001).
-	if req.Event == nil {
+	// Only a missing event is "required"; null reads as an empty one.
+	if _, ok := readFields(payload)["event"]; !ok {
 		return nil, proto.Errorf("bad_request", "event is required")
 	}
-	if req.Event.Type == "" {
+	if req.Event == nil || req.Event.Type == "" {
 		return nil, proto.Errorf("bad_request", "netapi: decoding args for \"block.event\": event type is required")
 	}
 	s.mu.Lock()
