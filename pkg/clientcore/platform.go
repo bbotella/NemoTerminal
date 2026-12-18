@@ -38,7 +38,7 @@ func MaxSocketPath() int {
 // to because it is too long, naming both lengths (CLI-CONN-003).
 func CheckSocketPath(path string) error {
 	if max := MaxSocketPath(); len(path) > max {
-		return fmt.Errorf("%w: %s is %d bytes, and this system allows at most %d; use a shorter path (for example under /tmp)",
+		return fmt.Errorf("%w: %s is %d bytes, and this system allows at most %d",
 			ErrSocketPathTooLong, path, len(path), max)
 	}
 	return nil

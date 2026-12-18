@@ -3,8 +3,16 @@
 # reference retries until its timeout instead, so this runs against nemo only.
 [!impl:nemo] skip
 
-env LONG=/tmp/nemo-long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/s.sock
+env LONG=$WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/s.sock
 ! cli -S unix://$LONG --timeout 30s ls
-stderr 'socket path too long: /tmp/nemo-long-socket-path-a+/s.sock is 1[0-9][0-9] bytes, and this system allows at most 10[37]'
+stderr 'no nemo server is listening on .*/s\.sock'
+stderr 'socket path too long: .*/s\.sock is [0-9]+ bytes, and this system allows at most 10[37]; use a shorter path'
 ! cli server run --listen $LONG
 stderr 'socket path too long'
+! exists $WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+# For the default socket, no server is started and the way out is named.
+env NEMO_RUNTIME_DIR=$WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+! exec $NEMO_TEST_CLI ls
+stderr 'socket path too long: .* is [0-9]+ bytes'
+stderr 'set NEMO_RUNTIME_DIR to a shorter directory'

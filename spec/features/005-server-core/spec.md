@@ -249,12 +249,14 @@ Verification: unit, conformance
 Source: nemo-specific. A Unix socket path longer than the system allows (103 bytes on macOS and the BSDs,
 107 on Linux: the size of `sun_path` less its NUL) can neither be listened on nor connected to. The
 reference, given one for its default socket, retries until its timeout and then reports `connect:
-invalid argument`; for another path it gives its no-server message (CLI-CONN-001). nemo never waits, and
+invalid argument` (seen when a CI runner's long temporary directory was the home; no scenario can
+lengthen the reference's default path); for another path it gives its no-server message (CLI-CONN-001). nemo never waits, and
 names the path, its length and the limit:
 - for a path that is not the default socket, or with `--autostart=false`, the CLI-CONN-001 message comes
   first and this explanation follows it, with exit 4;
-- for the default socket, nemo starts no server and exits 4 with the explanation alone;
-- `nemo server run` fails before it binds.
+- for the default socket, nemo starts no server and exits 4 with the explanation and how to choose a
+  shorter path;
+- `nemo server run` fails before it creates anything on disk.
 
 ### CLI-STUB-001: Commands the reference has not implemented
 Verification: conformance

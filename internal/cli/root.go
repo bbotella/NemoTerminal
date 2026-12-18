@@ -223,9 +223,11 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 		// started; the no-server message says what the reference says,
 		// and the reason follows it.
 		if !start || !g.autostart || !isDefault {
-			return nil, &unreachable{fmt.Errorf("%w\n%w", noServerError(ep, isDefault, !g.autostart, syscall.EINVAL), err)}
+			return nil, &unreachable{fmt.Errorf("%w\n%w; use a shorter path", noServerError(ep, isDefault, !g.autostart, syscall.EINVAL), err)}
 		}
-		return nil, &unreachable{err}
+		// The default socket's path comes from the home or state
+		// directory, so the way out is a shorter one, or another socket.
+		return nil, &unreachable{fmt.Errorf("%w; set NEMO_RUNTIME_DIR to a shorter directory, or name a shorter socket with --server", err)}
 	}
 	if !start || !g.autostart || !isDefault {
 		return nil, &unreachable{noServerError(ep, isDefault, !g.autostart, err)}
