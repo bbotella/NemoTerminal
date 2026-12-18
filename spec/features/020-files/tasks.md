@@ -7,5 +7,5 @@
 - [x] T5 tunnel blocks: dial, listen, info, connection_requested, streams, restore (FWD-BLOCK-*, FWD-INFO-001,
   FWD-LISTEN-001, FWD-DATA-001); scenario `tunnel-blocks`
 - [x] T6 `nemo forward new`, `ls`, `close` (FWD-CLI-*); scenario `forward-cli`
-- [ ] T7 `nemo forward open`, `share`
+- [x] T7 `nemo forward open`, `share` (FWD-CLI-OPEN-*, FWD-CLI-SHARE-001); scenario `forward-open`
 - [ ] T8 agent tunnels and every terminal's own `SSH_AUTH_SOCK`; `nemo forward ssh-agent`

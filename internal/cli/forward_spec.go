@@ -21,8 +21,8 @@ type fwdSpec struct {
 	typed  string
 
 	// The listening end: a TCP address, or a socket.
-	bind       string // an IP address, or "" for every interface
-	bindLabel  string // as the label shows it: 127.0.0.1, [::1] or *
+	bind       string // an IP address; * is 0.0.0.0
+	bindLabel  string // as the label shows it: 127.0.0.1 or [::1]
 	port       uint16
 	listenPath string
 
@@ -163,11 +163,11 @@ func (f *fwdSpec) sidePath(p string, onServer bool) (string, error) {
 }
 
 // parseBind reads a bind address: an IP address (IPv6 with or without
-// brackets), localhost, or * for every interface.
+// brackets), localhost, or * for every interface, which is 0.0.0.0.
 func parseBind(s string) (bind, label string, ok bool) {
 	switch s {
 	case "*":
-		return "", "*", true
+		return "0.0.0.0", "0.0.0.0", true
 	case "localhost":
 		return "127.0.0.1", "127.0.0.1", true
 	}
@@ -247,11 +247,7 @@ func (f *fwdSpec) blockOptions(here string) map[string]any {
 	case f.listenPath != "":
 		o["path"] = f.listenPath
 	default:
-		bind := f.bind
-		if bind == "" {
-			bind = "0.0.0.0"
-		}
-		o["address"] = bind
+		o["address"] = f.bind
 		if f.port != 0 {
 			o["port"] = f.port
 		}

@@ -1,0 +1,110 @@
+# covers: FWD-CLI-OPEN-001 FWD-CLI-OPEN-002 FWD-CLI-OPEN-003 FWD-CLI-SHARE-001
+# forward open and share each make a single forward, to a URL, to host:port,
+# to a bare port or (open only) to a terminal's listening port, and print
+# where it listens.
+
+cli new work
+tcp echo E
+chmod 755 br.sh
+
+# Targets are checked before anything connects.
+! cli forward open -s work ''
+stderr 'target must not be empty'
+! cli forward open -s work foo://h/x
+stderr 'target "foo://h/x": give a port; (rex|nemo) does not know the usual port for foo'
+! cli forward open -s work h:0
+stderr 'target "h:0": port "0" is not a number from 1 to 65535'
+! cli forward open -s work :8080
+stderr 'target ":8080": want a URL, host:port or port'
+! cli forward open -s work --bind nope 80
+stderr '[-]-bind: bind address "nope" is not an IP address, localhost or \*'
+! cli forward open -s work nosuch
+stderr 'block target "nosuch" not found'
+! cli forward share -s work nosuch
+stderr 'target "nosuch": want a URL, host:port or port'
+! cli forward share -s work ''
+stderr 'target "": want a URL, host:port or port'
+
+# open prints the URL as seen from here and opens it with $BROWSER.
+env BROWSER=$WORK/br.sh' %s'
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward open -s work 'http://127.0.0.1:'$E_PORT'/app?q=1' &op&
+until 5s '^active ' cli forward ls -s work
+cli forward ls -s work
+stdoutvar P '127\.0\.0\.1:(\d+) +127\.0\.0\.1:'$E_PORT' '
+cli block ls -s work
+stdout 'fwd -L 127\.0\.0\.1:0:127\.0\.0\.1:'$E_PORT' '
+tcp dial a 127.0.0.1:$P
+tcp send a one
+tcp read a 2s
+stdout '^data "echo:one"$'
+tcp close a
+exec sh -c 'i=0; while [ ! -s opened ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done'
+grep '^opened http://localhost:'$P'/app\?q=1$' opened
+kill -INT op
+wait
+stdout '^http://localhost:'$P'/app\?q=1$'
+env BROWSER=
+
+# A URL without a port gets its scheme's usual one.
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward open -s work --url-only postgres://u@db/app &pg&
+until 5s 'db:5432' cli block ls -s work
+kill -INT pg
+wait
+stdout '^postgres://u@localhost:[0-9]+/app$'
+
+# A terminal's one listening port is forwarded, as http.
+cli run -s work --label one -- $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L 0:127.0.0.1:$E_PORT
+until 5s '^active ' cli forward ls -s work
+cli forward ls -s work
+stdoutvar IN '127\.0\.0\.1:(\d+) +127\.0\.0\.1:'$E_PORT' '
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward open -s work --url-only one &web&
+until 5s '127\.0\.0\.1:\d+ +127\.0\.0\.1:'$IN' ' cli forward ls -s work
+cli forward ls -s work
+stdoutvar OUT '127\.0\.0\.1:(\d+) +127\.0\.0\.1:'$IN' '
+tcp dial b 127.0.0.1:$OUT
+tcp send b two
+tcp read b 2s
+stdout '^data "echo:two"$'
+tcp close b
+kill -INT web
+wait
+stdout '^http://localhost:'$OUT'$'
+
+# Several ports are listed for picking; none, or no terminal, is an error.
+cli run -s work --label two -- $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L 0:127.0.0.1:$E_PORT -L 0:127.0.0.1:$E_PORT
+until 5s '(?s)(127\.0\.0\.1:\d+ +127\.0\.0\.1:'$E_PORT' .*){3}' cli forward ls -s work
+! cli forward open -s work --url-only two
+stderr 'the programs in block "two" listen on 2 ports; forward one with:'
+stderr '^  (rex|nemo) forward open 127\.0\.0\.1:[0-9]+  \(\S+\)$'
+cli run -s work --label idle -- sleep 600
+! cli forward open -s work --url-only idle
+stderr 'no program in block "idle" is listening on a TCP port'
+cli forward ls -s work -q
+stdoutvar TUN
+! cli forward open -s work --url-only $TUN
+stderr 'is com\.superlogical\.tunnel\.dial, not a terminal, so it has no ports to forward'
+
+# share prints where the server listens: as a URL when the target was one.
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward share -s work 'http://127.0.0.1:'$E_PORT'/x' &sh&
+until 5s 'server -> client' cli forward ls -s work
+cli forward ls -s work
+stdoutvar S '127\.0\.0\.1:(\d+) +127\.0\.0\.1:'$E_PORT' +\d+\n?$'
+cli block ls -s work
+stdout 'fwd -R 127\.0\.0\.1:0:127\.0\.0\.1:'$E_PORT' '
+tcp dial c 127.0.0.1:$S
+tcp send c three
+tcp read c 2s
+stdout '^data "echo:three"$'
+tcp close c
+kill -INT sh
+wait
+stdout '^http://localhost:'$S'/x$'
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward share -s work --bind '*' $E_PORT &sh2&
+until 5s 'fwd -R 0\.0\.0\.0:0:localhost:'$E_PORT cli block ls -s work
+kill -INT sh2
+wait
+stdout '^localhost:[0-9]+$'
+
+-- br.sh --
+#!/bin/sh
+echo "opened $*" >> "$(dirname "$0")/opened"

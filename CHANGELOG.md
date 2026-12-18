@@ -21,6 +21,10 @@ Each release's section is also its notes on GitHub.
   (`com.superlogical.tunnel.dial` and `.listen`, with `info` and `connection_requested`); they survive a
   restart, and a forward reconnects, or a new run takes over what a killed one left; `forward new` labels its
   client with the short host name, as Rex's does (020 FWD-*).
+- `nemo forward open` and `forward share` make one forward from a URL, host:port or port, print where it
+  listens, and (open) open the URL with `$BROWSER` or the system's handler; open can also find the port a
+  terminal's program listens on (020 FWD-CLI-OPEN-*, FWD-CLI-SHARE-001). A `*` bind address is now
+  labelled `0.0.0.0`, as Rex labels it.
 - `nemo server install` makes systemd start the server at boot on Linux (`--user`: with your logins);
   `nemo server install ssh://HOST` copies this nemo (or `--binary`, the same version built for that
   machine) there, installs it the same way and adds the machine to your hosts. `server uninstall` undoes

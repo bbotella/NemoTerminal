@@ -39,7 +39,7 @@ func newForwardCmd(g *globals) *cobra.Command {
 		Long: `Forward connections through the server, as ssh -L and -R do, with tunnel blocks
 in a session that outlive a dropped connection.`,
 	}
-	cmd.AddCommand(newForwardNewCmd(g), newForwardLsCmd(g), newForwardCloseCmd(g))
+	cmd.AddCommand(newForwardNewCmd(g), newForwardOpenCmd(g), newForwardShareCmd(g), newForwardLsCmd(g), newForwardCloseCmd(g))
 	return cmd
 }
 
@@ -96,7 +96,7 @@ the path, and are removed when the forward ends.`,
 				return usageErr("give at least one -L or -R")
 			}
 			g.clientLabel = hostLabel()
-			return runForwards(cmd.Context(), g, session, specs)
+			return runForwards(cmd.Context(), g, session, specs, nil)
 		},
 	}
 	f := cmd.Flags()
@@ -165,15 +165,19 @@ type forwarder struct {
 	done     chan error    // the end of the run, and why
 	ended    chan struct{} // closed at the end of the run
 	endOnce  sync.Once
+
+	// ready, when set, hears where each forward listens once it does: an
+	// address here for -L, the server's tunnel address for -R.
+	ready func(fw *forwarder, addr string)
 }
 
-func runForwards(ctx context.Context, g *globals, session string, specs []*fwdSpec) error {
+func runForwards(ctx context.Context, g *globals, session string, specs []*fwdSpec, ready func(*forwarder, string)) error {
 	c, err := g.dial(ctx, true)
 	if err != nil {
 		return err
 	}
 	fw := &forwarder{g: g, log: &fwdLog{w: os.Stderr, verbose: g.verbose > 0}, c: c, clientID: c.Welcome.Client.ID,
-		info: g.clientInfo(), relays: map[*relayHandle]bool{}, done: make(chan error, 1), ended: make(chan struct{})}
+		info: g.clientInfo(), relays: map[*relayHandle]bool{}, done: make(chan error, 1), ended: make(chan struct{}), ready: ready}
 	rctx, cancel := g.ctx(ctx)
 	fw.sid, err = resolveSession(rctx, c, session)
 	if err == nil {
@@ -263,12 +267,23 @@ func (fw *forwarder) setUp(ctx context.Context, fwd *forward, tunnels []tunnelSt
 		var info struct {
 			Address string `json:"address"`
 		}
-		if err := fw.c.Call(rctx, "block.method", map[string]any{"session_id": fw.sid, "block_id": fwd.blockID, "method": "info"}, &info); err == nil {
-			fw.log.info("forwarding", "listen", info.Address, "on", fw.c.Origin().String(), "to", f.connectText())
+		err := fw.c.Call(rctx, "block.method", map[string]any{"session_id": fw.sid, "block_id": fwd.blockID, "method": "info"}, &info)
+		if err != nil {
+			if fw.ready != nil {
+				return fmt.Errorf("asking where %s listens: %w", f, err)
+			}
+			return nil
+		}
+		fw.log.info("forwarding", "listen", info.Address, "on", fw.c.Origin().String(), "to", f.connectText())
+		if fw.ready != nil {
+			fw.ready(fw, info.Address)
 		}
 		return nil
 	}
 	fw.log.info("forwarding", "listen", here, "to", f.connectText(), "via", fw.c.Origin().String())
+	if fw.ready != nil {
+		fw.ready(fw, here)
+	}
 	go fw.acceptLoop(ctx, fwd)
 	return nil
 }

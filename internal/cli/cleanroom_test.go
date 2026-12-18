@@ -54,13 +54,20 @@ func TestHelpTextOwnWords(t *testing.T) {
 			text := strings.ReplaceAll(strings.ToLower(l), "nemo", "rex")
 			tw := word.FindAllString(text, -1)
 			for i := 0; i+6 <= len(tw); i++ {
-				if g := strings.Join(tw[i:i+6], " "); grams[g] {
+				if g := strings.Join(tw[i:i+6], " "); grams[g] && !messageAllowed[g] {
 					t.Errorf("%s: %q shares %q with the reference docs; reword it", f, l, g)
 					break
 				}
 			}
 		}
 	}
+}
+
+// messageAllowed are six-word runs of error messages that nemo repeats
+// word for word, because scripts and tests match them; they are
+// interface, not prose.
+var messageAllowed = map[string]bool{
+	"a url host port or port": true, // "target %q: want a URL, host:port or port"
 }
 
 // specAllowed are six-word runs the specs may share with the reference

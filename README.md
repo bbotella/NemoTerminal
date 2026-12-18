@@ -136,6 +136,17 @@ nemo -S build forward new -L 5432:localhost:5432   # reach build's database from
 nemo -S build forward new -R 8080:localhost:3000   # let build reach a dev server running here
 ```
 
+For a single forward there are shorthands. `nemo forward open` makes one to a URL, host:port or port that
+the server reaches, or to the port a program in a terminal listens on, then prints and opens its URL
+(through `$BROWSER` for web pages). `nemo forward share` makes one the other way and prints where the
+server listens:
+
+```sh
+nemo -S build forward open http://localhost:8080/   # build's web app, in your browser
+nemo -S build forward open dev                      # whatever the "dev" pane is serving
+nemo -S build forward share 3000                    # prints the address on build that reaches port 3000 here
+```
+
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`
 shows the server's state, and `nemo server stop` stops it; sessions are restored when it starts again.
 
