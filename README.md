@@ -206,13 +206,13 @@ engine is cvt; server process only unless it says CLI):
 | Create a session (p50) | 17 ms | 3.8 ms |
 | Idle memory | 41 MiB | 18 MiB |
 | `ls` from the CLI (p50) | 26 ms | 9.5 ms |
-| Key echo, typed (p50) | 1.2 ms | 0.7 ms |
-| Key echo, back to back (p50) | 0.40 ms | 0.20 ms |
+| Key echo, typed (p50) | 1.3 ms | 0.65 ms |
+| Key echo, back to back (p50) | 0.39 ms | 0.20 ms |
 | 32 panes printing at once: CPU, peak memory | 119 s, 2.1 GiB | 83 s, 269 MiB |
 | 20 panes with full scrollback: peak memory | 1.3 GiB | 408 MiB |
-| `cp` of a 256 MiB file, up / down | 777 / 1,535 MiB/s | 1,762 / 1,934 MiB/s |
+| `cp` of a 256 MiB file, up / down | 736 / 1,425 MiB/s | 1,920 / 1,833 MiB/s |
 | `cp` of 2,000 small files, each way | 13 s | 0.27 s |
-| `forward`, bulk, up / down | 1,536 / 2,036 MiB/s | 2,085 / 2,216 MiB/s |
+| `forward`, bulk, up / down | 1,533 / 2,023 MiB/s | 2,166 / 2,358 MiB/s |
 
 Rex still uses less CPU on dense output (such as base64 streams) and keeps more throughput with many
 clients calling at once. The harness is [`tools/bench`](tools/bench); it starts each server isolated
