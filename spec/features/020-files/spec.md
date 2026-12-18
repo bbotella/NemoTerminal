@@ -189,8 +189,9 @@ the block closes its streams with 4000 `block closed`.
 Verification: conformance
 A server started by `nemo server run` keeps links under `RUNTIME/agent/H/`, where RUNTIME is its runtime
 directory and H the first 8 hex digits of the SHA-256 of its endpoint URL. It makes the directory with mode
-0700 when it starts, clearing links an earlier run left, and removes it when it stops. When the server
-was started with `SSH_AUTH_SOCK`, its own agent, the file `ambient` holds that path and each session has a
+0700 when it starts (refusing a link or another account's directory there), clearing links an earlier run
+left, and removes it when it stops. When the server
+was started with `SSH_AUTH_SOCK`, its own agent, read once at start, the file `ambient` holds that path and each session has a
 link `s-ID12` (the last 12 characters of its ID) to it; without one there is no `ambient` and a session has
 an `s-` link only while an agent tunnel holds it. Each terminal has a link `t-ID12` to its session's
 `s-` link, and the program's `SSH_AUTH_SOCK` is that link, unless the client gave the terminal an

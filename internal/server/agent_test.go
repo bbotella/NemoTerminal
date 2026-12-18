@@ -124,6 +124,25 @@ func TestAgentLinksWithoutAmbient(t *testing.T) {
 	}
 }
 
+// A link where the agent directory goes is refused, not followed.
+func TestAgentDirNotALink(t *testing.T) {
+	run := t.TempDir()
+	dir := agentDir(run, "unix:///x/s.sock")
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newAgentLinks(run, "unix:///x/s.sock", "/agents/mine"); err == nil {
+		t.Fatal("a link for the agent directory was accepted")
+	}
+	if _, err := os.Stat(filepath.Join(elsewhere, "ambient")); !os.IsNotExist(err) {
+		t.Fatalf("wrote through the link: %v", err)
+	}
+}
+
 // A pane's SSH_AUTH_SOCK is its own link, unless its client gave one.
 //
 // covers: FWD-AGENT-001, TERM-ENV-001
@@ -140,7 +159,9 @@ func TestPaneAgentSocket(t *testing.T) {
 		env  map[string]string
 		want func(string) bool
 	}{
-		{nil, func(s string) bool { return strings.HasPrefix(s, filepath.Join(run, "agent")+"/") && target(t, target(t, s)) == "/agents/mine" }},
+		{nil, func(s string) bool {
+			return strings.HasPrefix(s, filepath.Join(run, "agent")+"/") && target(t, target(t, s)) == "/agents/mine"
+		}},
 		{map[string]string{"SSH_AUTH_SOCK": "/given"}, func(s string) bool { return s == "/given" }},
 	} {
 		cr := c.createSession("ag", &layout{Block: &blockSpec{Options: map[string]any{
