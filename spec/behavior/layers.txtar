@@ -1,0 +1,133 @@
+# covers: TREE-LAYER-001 TREE-LAYER-002 TREE-LAYER-003 TREE-LAYER-004 TREE-LAYER-005 TREE-LAYER-006 TREE-DETACH-001
+# Floating layers over a window, and detaching blocks.
+cli new work
+cli ls -q
+stdoutvar SID
+cli split -s work
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+cli block ls -s work -q
+cp stdout b.txt
+exec sh -c 'sed -n 1p b.txt'
+stdoutvar B1
+exec sh -c 'sed -n 2p b.txt'
+stdoutvar B2
+
+# A new layer goes in front, with new blocks the caller owns.
+ctl call w session.new_layer '{"session_id":"'$SID'","bounds":[0.1,0.1,0.5,0.5],"layout":{"split":{"direction":"vertical","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"block":{"flavor":"com.superlogical.terminal.shell"}}}}}'
+stdout '"revision": 4'
+cp stdout nl.txt
+exec sh -c 'grep -o "layer:[0-9a-f-]*" nl.txt'
+stdoutvar L1
+exec sh -c 'grep -o "block:[0-9a-f-]*" nl.txt | sed -n 1p'
+stdoutvar F1
+exec sh -c 'grep -o "block:[0-9a-f-]*" nl.txt | sed -n 2p'
+stdoutvar F2
+ctl call w session.new_layer '{"session_id":"'$SID'","bounds":{"x":0.2,"y":0.2,"w":0.5,"h":0.5},"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}'
+cp stdout nl.txt
+exec sh -c 'grep -o "layer:[0-9a-f-]*" nl.txt'
+stdoutvar L2
+exec sh -c 'grep -o "block:[0-9a-f-]*" nl.txt'
+stdoutvar G1
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout -count=2 '"kind": "floating"'
+stdout '"focused_block_id": "'$B2'"'
+cp stdout v.txt
+exec sh -c 'grep -o "layer:[0-9a-f-]*" v.txt | head -1'
+stdoutvar LT
+ctl call w session.list_blocks '{"session_id":"'$SID'"}'
+stdout -count=5 '"placement": "placed"'
+
+# Bad bounds and layouts.
+! ctl call w session.new_layer '{"session_id":"'$SID'","bounds":[0,0,1],"layout":{"block":{}}}'
+stdout '"message": "decoding input: rectangle must be \[x, y, w, h\], got 3 numbers"'
+! ctl call w session.new_layer '{"session_id":"'$SID'","bounds":[0.8,0.8,0.5,0.5],"layout":{"block":{}}}'
+stdout 'bounds must be a finite normalized rectangle with positive size contained within the unit square'
+! ctl call w session.new_layer '{"session_id":"'$SID'","bounds":[0,0,0.5,0.5],"layout":null}'
+stdout '"message": "input: validating: layout is required"'
+
+# Stacking: changes bump the revision, no-ops keep it.
+ctl call w session.raise_layer '{"session_id":"'$SID'","layer_id":"'$L1'"}'
+stdout '"revision": 6'
+ctl call w session.raise_layer '{"session_id":"'$SID'","layer_id":"'$L1'"}'
+stdout '"revision": 6'
+ctl call w session.lower_layer '{"session_id":"'$SID'","layer_id":"'$L1'","relative_layer_id":"'$L2'"}'
+stdout '"revision": 7'
+! ctl call w session.raise_layer '{"session_id":"'$SID'","layer_id":"'$LT'"}'
+stdout '"message": "cannot raise or lower tiled layer '$LT'"'
+! ctl call w session.raise_layer '{"session_id":"'$SID'","layer_id":"'$L1'","relative_layer_id":"'$L1'"}'
+stdout 'relative_layer_id must identify a different layer'
+! ctl call w session.lower_layer '{"session_id":"'$SID'","layer_id":"'$L1'","relative_layer_id":"'$LT'"}'
+stdout 'is a tiled layer, not a floating layer'
+! ctl call w session.raise_layer '{"session_id":"'$SID'","layer_id":"x"}'
+stdout '"message": "decoding input: layer ID must start with \\"layer:\\": \\"x\\""'
+ctl call w session.resize_layer '{"session_id":"'$SID'","layer_id":"'$L2'","bounds":[0.3,0.3,0.2,0.2]}'
+stdout '"revision": 8'
+ctl call w session.resize_layer '{"session_id":"'$SID'","layer_id":"'$L2'","bounds":[0.3,0.3,0.2,0.2]}'
+stdout '"revision": 8'
+! ctl call w session.resize_layer '{"session_id":"'$SID'","layer_id":"'$LT'","bounds":[0.3,0.3,0.2,0.2]}'
+stdout 'cannot resize tiled layer'
+
+# Pane order: tiled, then floating layers back to front.
+ctl call w session.focus_block '{"session_id":"'$SID'","block_id":"'$B1'"}'
+ctl call w session.focus_next_pane '{"session_id":"'$SID'"}'
+ctl call w session.focus_next_pane '{"session_id":"'$SID'"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"focused_block_id": "'$F1'"'
+ctl call w session.focus_next_pane '{"session_id":"'$SID'"}'
+ctl call w session.focus_next_pane '{"session_id":"'$SID'"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"focused_block_id": "'$G1'"'
+
+# Minimizing moves focus back to the newest focused block still shown;
+# focusing a block shows its layer again.
+ctl call w session.set_layer_state '{"session_id":"'$SID'","layer_id":"'$L2'","state":"minimized"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"state": "minimized"'
+stdout '"focused_block_id": "'$F2'"'
+! ctl call w session.set_layer_state '{"session_id":"'$SID'","layer_id":"'$L2'","state":"minimized","focus":true}'
+stdout 'focus needs state to be'
+! ctl call w session.set_layer_state '{"session_id":"'$SID'","layer_id":"'$LT'","state":"minimized"}'
+stdout 'cannot change tiled layer state'
+ctl call w session.focus_block '{"session_id":"'$SID'","block_id":"'$G1'"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+! stdout '"state"'
+ctl call w session.set_layer_state '{"session_id":"'$SID'","layer_id":"'$L1'","state":"normal","focus":true}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"focused_block_id": "'$F2'"'
+
+# A floating zoom fills only zoomed_block_id.
+ctl call w session.zoom_block '{"session_id":"'$SID'","block_id":"'$G1'"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"zoomed_block_id": "'$G1'"'
+! stdout tiled_zoomed_block_id
+ctl call w session.zoom_block '{"session_id":"'$SID'","block_id":"'$G1'","zoom":false}'
+
+# Floating a tiled block; closing a layer.
+ctl call w session.float_block '{"session_id":"'$SID'","block_id":"'$B2'","bounds":[0.5,0.5,0.4,0.4]}'
+stdout '"layer_id": "layer:'
+! ctl call w session.float_block '{"session_id":"'$SID'","block_id":"'$F1'","bounds":[0.5,0.5,0.4,0.4]}'
+stdout '"message": "block '$F1' is already in floating layer '$L1'"'
+! ctl call w session.close_layer '{"session_id":"'$SID'","layer_id":"'$LT'"}'
+stdout 'cannot close tiled layer'
+ctl call w session.list '{}'
+ctl events w block_closed
+ctl call w session.close_layer '{"session_id":"'$SID'","layer_id":"'$L1'"}'
+ctl call w session.list '{}'
+ctl events w block_closed
+stdout -count=2 block_closed
+
+# Detaching: idempotent, and the tiled layer stays when it empties.
+ctl call w session.detach_block '{"session_id":"'$SID'","block_id":"'$B1'"}'
+stdout '"revision": (\d+)'
+cp stdout d1.txt
+ctl call w session.detach_block '{"session_id":"'$SID'","block_id":"'$B1'"}'
+cmp stdout d1.txt
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"layout": null'
+ctl call w session.list_blocks '{"session_id":"'$SID'"}'
+stdout -count=1 '"placement": "detached"'
+! ctl call w session.detach_block '{"session_id":"'$SID'","block_id":"block:01a28937-e862-7631-92ee-ec2c3b5a1f7b"}'
+stdout '"message": "block not found: block:01a28937-e862-7631-92ee-ec2c3b5a1f7b"'
+! ctl call w session.float_block '{"session_id":"'$SID'","block_id":"'$B1'","bounds":[0.5,0.5,0.4,0.4]}'
+stdout 'not found in any window'

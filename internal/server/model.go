@@ -4,6 +4,7 @@
 package server
 
 import (
+	"slices"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -32,15 +33,144 @@ type Session struct {
 	created  time.Time
 }
 
-// Window is one window (a tab). Phase 0 has exactly one tiled layer.
+// Window is one window (a tab): a tiled layer, which stays when it is
+// empty, and floating layers over it (TREE-LAYER-001).
 type Window struct {
-	ID      string
-	Label   string
-	LayerID string
-	Root    *Node
-	Focused string // block ID
-	Zoomed  string // block ID, "" when not zoomed
-	sess    *Session
+	ID       string
+	Label    string
+	LayerID  string // the tiled layer's
+	Root     *Node  // the tiled layout
+	Floating []*Layer
+	Focused  string // block ID
+	Zoomed   string // block ID, "" when not zoomed
+	sess     *Session
+	// recent holds the blocks focused in this window, newest first; focus
+	// goes back to the newest one left when a layer goes away
+	// (TREE-LAYER-004).
+	recent []string
+}
+
+// Layer is a floating layer: its own layout, drawn within Bounds over the
+// tiled layer (TREE-LAYER-001). A window's floating layers are kept back
+// to front.
+type Layer struct {
+	ID        string
+	Bounds    rect
+	Minimized bool
+	Root      *Node
+}
+
+// find returns the leaf of block id in any layer of w.
+func (w *Window) find(id string) *Node {
+	if n := w.Root.find(id); n != nil {
+		return n
+	}
+	for _, l := range w.Floating {
+		if n := l.Root.find(id); n != nil {
+			return n
+		}
+	}
+	return nil
+}
+
+// findSplit returns split id's node in any layer of w.
+func (w *Window) findSplit(id string) *Node {
+	if n := w.Root.findSplit(id); n != nil {
+		return n
+	}
+	for _, l := range w.Floating {
+		if n := l.Root.findSplit(id); n != nil {
+			return n
+		}
+	}
+	return nil
+}
+
+// rootOf returns the layout, tiled or floating, that holds block id.
+func (w *Window) rootOf(id string) *Node {
+	if l := w.layerOf(id); l != nil {
+		return l.Root
+	}
+	return w.Root
+}
+
+// layerOf returns the floating layer that holds block id, or nil when the
+// block is tiled or not in w.
+func (w *Window) layerOf(id string) *Layer {
+	for _, l := range w.Floating {
+		if l.Root.find(id) != nil {
+			return l
+		}
+	}
+	return nil
+}
+
+// layer returns w's floating layer id.
+func (w *Window) layer(id string) *Layer {
+	for _, l := range w.Floating {
+		if l.ID == id {
+			return l
+		}
+	}
+	return nil
+}
+
+// empty reports whether w has no block in any layer.
+func (w *Window) empty() bool { return w.Root == nil && len(w.Floating) == 0 }
+
+// shown reports whether block id is in w and not in a minimized layer.
+func (w *Window) shown(id string) bool {
+	if w.Root.find(id) != nil {
+		return true
+	}
+	l := w.layerOf(id)
+	return l != nil && !l.Minimized
+}
+
+// shownBlocks lists the blocks of w that are not in minimized layers, in
+// layout order.
+func (w *Window) shownBlocks() []*Block {
+	out := w.Root.leaves(nil)
+	for _, l := range w.Floating {
+		if !l.Minimized {
+			out = l.Root.leaves(out)
+		}
+	}
+	return out
+}
+
+// noteFocus records w's focused block as the newest in its history.
+func (w *Window) noteFocus() {
+	if w.Focused == "" || (len(w.recent) > 0 && w.recent[0] == w.Focused) {
+		return
+	}
+	w.recent = slices.DeleteFunc(w.recent, func(id string) bool { return id == w.Focused })
+	w.recent = append([]string{w.Focused}, w.recent...)
+	if len(w.recent) > 64 {
+		w.recent = w.recent[:64]
+	}
+}
+
+// refocus moves focus off a block that left or was hidden: to the newest
+// focused block still shown, else the first shown block of the front-most
+// layer, else none (TREE-LAYER-004).
+func (w *Window) refocus() {
+	for _, id := range w.recent {
+		if id != w.Focused && w.shown(id) {
+			w.Focused = id
+			return
+		}
+	}
+	for i := len(w.Floating) - 1; i >= 0; i-- {
+		if l := w.Floating[i]; !l.Minimized {
+			w.Focused = l.Root.leaves(nil)[0].ID
+			return
+		}
+	}
+	w.Focused = ""
+	if bs := w.Root.leaves(nil); len(bs) > 0 {
+		w.Focused = bs[0].ID
+	}
 }
 
 // Node is a layout node: either a leaf holding Block, or a split.
@@ -141,8 +271,15 @@ func (n *Node) findSplit(id string) *Node {
 	return n.After.findSplit(id)
 }
 
-// blocks returns every block of the window in layout order.
-func (w *Window) blocks() []*Block { return w.Root.leaves(nil) }
+// blocks returns every block of the window in layout order: the tiled
+// layout, then each floating layer from back to front.
+func (w *Window) blocks() []*Block {
+	out := w.Root.leaves(nil)
+	for _, l := range w.Floating {
+		out = l.Root.leaves(out)
+	}
+	return out
+}
 
 // rect is [x, y, w, h] in fractions of the layer.
 type rect [4]float64
@@ -253,7 +390,8 @@ type LayerView struct {
 	LayerID string      `json:"layer_id"`
 	Kind    string      `json:"kind"`
 	Bounds  rect        `json:"bounds"`
-	Layout  LayoutNode  `json:"layout"`
+	State   string      `json:"state,omitempty"`
+	Layout  *LayoutNode `json:"layout"` // null for an empty tiled layer
 	Blocks  []BlockInfo `json:"blocks"`
 }
 
@@ -261,21 +399,31 @@ type LayerView struct {
 func (s *Server) viewJSON(sess *Session) View {
 	v := View{Revision: sess.Revision, SessionID: sess.ID, Label: sess.Label, ActiveWindowID: sess.Active, Windows: []WindowView{}}
 	for _, w := range sess.Windows {
-		blocks := []BlockInfo{}
-		for _, b := range w.blocks() {
-			blocks = append(blocks, s.blockJSON(b))
+		layer := func(id, kind string, bounds rect, root *Node) LayerView {
+			blocks := []BlockInfo{}
+			for _, b := range root.leaves(nil) {
+				blocks = append(blocks, s.blockJSON(b))
+			}
+			lv := LayerView{LayerID: id, Kind: kind, Bounds: bounds, Blocks: blocks}
+			if root != nil {
+				l := layoutJSON(root, bounds)
+				lv.Layout = &l
+			}
+			return lv
 		}
-		v.Windows = append(v.Windows, WindowView{
-			WindowID:           w.ID,
-			Label:              w.Label,
-			FocusedBlockID:     w.Focused,
-			ZoomedBlockID:      w.Zoomed,
-			TiledZoomedBlockID: w.Zoomed,
-			Layers: []LayerView{{
-				LayerID: w.LayerID, Kind: "tiled", Bounds: rect{0, 0, 1, 1},
-				Layout: layoutJSON(w.Root, rect{0, 0, 1, 1}), Blocks: blocks,
-			}},
-		})
+		wv := WindowView{WindowID: w.ID, Label: w.Label, FocusedBlockID: w.Focused, ZoomedBlockID: w.Zoomed,
+			Layers: []LayerView{layer(w.LayerID, "tiled", rect{0, 0, 1, 1}, w.Root)}}
+		if w.Zoomed != "" && w.Root.find(w.Zoomed) != nil {
+			wv.TiledZoomedBlockID = w.Zoomed // a floating zoom fills only zoomed_block_id (TREE-LAYER-006)
+		}
+		for _, l := range w.Floating {
+			lv := layer(l.ID, "floating", l.Bounds, l.Root)
+			if l.Minimized {
+				lv.State = "minimized"
+			}
+			wv.Layers = append(wv.Layers, lv)
+		}
+		v.Windows = append(v.Windows, wv)
 	}
 	return v
 }

@@ -9,3 +9,6 @@
 - [x] T7 scenarios session-lifecycle, window-run with reference goldens
 - [x] T8 scenarios for focus/zoom/rename/close and inspect output
 - [x] T9 list order, owners, pane context and listing every session; block inspect text (TREE-M-BLOCKS-001, TREE-OWNER-003, TREE-M-RESOLVE-006, CLI-LS-001..004, CLI-BLOCK-INSPECT-001)
+- [x] T10 floating layers and session.detach_block: view, stacking, bounds, minimizing, focus history, pane
+  order, floating zoom, undo and snapshots (TREE-LAYER-001..007, TREE-DETACH-001); closes DEV-059; conformance
+  scenario `layers`

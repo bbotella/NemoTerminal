@@ -14,7 +14,7 @@ import (
 // findBlock locates a block in a session. Called with s.mu held.
 func findBlock(sess *Session, id string) (*Block, *Window) {
 	for _, w := range sess.Windows {
-		if n := w.Root.find(id); n != nil {
+		if n := w.find(id); n != nil {
 			return n.Block, w
 		}
 	}
@@ -152,11 +152,11 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if req.AnchorID != nil && *req.AnchorID != "" {
 		anchorID = *req.AnchorID
 		for _, win := range sess.Windows {
-			if n := win.Root.find(anchorID); n != nil {
+			if n := win.find(anchorID); n != nil {
 				w, anchor = win, n
 				break
 			}
-			if n := win.Root.findSplit(anchorID); n != nil {
+			if n := win.findSplit(anchorID); n != nil {
 				w, anchor = win, n
 				break
 			}
@@ -168,7 +168,7 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 			w = sess.activeWindow()
 		}
 		if w != nil {
-			anchor = w.Root.find(w.Focused)
+			anchor = w.find(w.Focused)
 			anchorID = w.Focused
 		}
 	}
@@ -505,14 +505,26 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 // parent split's place. It returns true when the window became empty.
 // Called with s.mu held.
 func removeBlock(w *Window, b *Block) bool {
-	n := w.Root.find(b.ID)
+	n := w.find(b.ID)
 	if n == nil {
 		return false
 	}
 	p := n.parent
 	if p == nil {
-		w.Root = nil
-		return true
+		// The block was a whole layout: the tiled one empties, a floating
+		// layer goes (TREE-LAYER-004).
+		if l := w.layerOf(b.ID); l != nil {
+			w.Floating = slices.DeleteFunc(w.Floating, func(x *Layer) bool { return x == l })
+		} else {
+			w.Root = nil
+		}
+		if w.Zoomed == b.ID {
+			w.Zoomed = ""
+		}
+		if w.Focused == b.ID && !w.empty() {
+			w.refocus()
+		}
+		return w.empty()
 	}
 	sib := p.Before
 	if sib == n {
@@ -620,7 +632,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.holdWindow(c, sess, w) // TREE-UNDO-001
 		rev := sess.Revision
 		s.mu.Unlock()
-		return o("revision", rev), nil // an undoable close names no window, as observed
+		return o("revision", rev), nil
 	}
 	blocks := w.blocks()
 	s.removeWindow(sess, w)
@@ -631,10 +643,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
-	if req.WindowID == "" {
-		return o("revision", rev), nil // as the reference answers (TREE-M-REQUIRED-001)
-	}
-	return o("window_id", w.ID, "revision", rev), nil
+	return o("revision", rev), nil // the reference's output schema has only the revision
 }
 
 // destroy removes a session (TREE-M-CLOSE-001). Called with s.mu held.

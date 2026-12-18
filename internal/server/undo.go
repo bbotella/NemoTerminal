@@ -30,7 +30,10 @@ type undoEntry struct {
 	// sibling (a block or split ID) that took the split's place.
 	splitID, direction, side, sibling string
 	ratio                             float64
-	timer                             *time.Timer
+	// layer is the floating layer a held pane was alone in, and at its
+	// place back to front.
+	layer *Layer
+	timer *time.Timer
 }
 
 // holding reports whether c may make its closes in sess undoable: only a
@@ -57,10 +60,22 @@ func (s *Server) pushUndo(e *undoEntry) {
 // (TREE-UNDO-001). The last block of a window takes the window with it, and
 // undoing brings the window back. Called with s.mu held.
 func (s *Server) holdBlock(c *conn, sess *Session, w *Window, b *Block) int64 {
-	n := w.Root.find(b.ID)
-	if n == nil || n.parent == nil {
+	n := w.find(b.ID)
+	if n == nil || len(w.blocks()) == 1 {
 		s.holdWindow(c, sess, w)
 		return sess.Revision
+	}
+	if n.parent == nil {
+		// A whole layout of a window that has other panes: the tiled one,
+		// or a floating layer of its own.
+		e := &undoEntry{kind: "block", owner: c, sess: sess, win: w, blocks: []*Block{b}}
+		if l := w.layerOf(b.ID); l != nil {
+			e.layer, e.index = l, slices.Index(w.Floating, l)
+		}
+		removeBlock(w, b)
+		b.win = nil
+		s.pushUndo(e)
+		return s.bump(sess)
 	}
 	p := n.parent
 	e := &undoEntry{kind: "block", owner: c, sess: sess, win: w, blocks: []*Block{b},
@@ -287,7 +302,7 @@ func (s *Server) pruneHeld(e *undoEntry) bool {
 func (s *Server) pruneHidden(sess *Session, b *Block) {
 	sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
 	for _, w := range sess.Windows {
-		if w.Root != nil && w.Root.find(b.ID) != nil && removeBlock(w, b) {
+		if w.find(b.ID) != nil && removeBlock(w, b) {
 			sess.Windows = slices.DeleteFunc(sess.Windows, func(x *Window) bool { return x == w })
 			if sess.Active == w.ID {
 				sess.Active = ""
@@ -307,10 +322,24 @@ func (s *Server) pruneHidden(sess *Session, b *Block) {
 func (s *Server) unholdBlock(e *undoEntry) *Window {
 	sess, b := e.sess, e.blocks[0]
 	w := e.win
+	live := slices.Contains(sess.Windows, w)
+	if e.splitID == "" && live {
+		// It was a whole layout: its floating layer comes back at its
+		// place, or it fills the tiled layout again if that is empty.
+		if l := e.layer; l != nil {
+			l.Root = &Node{Block: b}
+			w.Floating = slices.Insert(w.Floating, min(e.index, len(w.Floating)), l)
+			return w
+		}
+		if w.Root == nil {
+			w.Root = &Node{Block: b}
+			return w
+		}
+	}
 	var sib *Node
-	if slices.Contains(sess.Windows, w) && w.Root != nil {
-		if sib = w.Root.find(e.sibling); sib == nil {
-			sib = w.Root.findSplit(e.sibling)
+	if slices.Contains(sess.Windows, w) {
+		if sib = w.find(e.sibling); sib == nil {
+			sib = w.findSplit(e.sibling)
 		}
 	}
 	if sib == nil {

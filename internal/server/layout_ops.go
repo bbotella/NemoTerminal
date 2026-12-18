@@ -48,6 +48,10 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 		w.Focused = b.ID
 		changed = true
 	}
+	if l := w.layerOf(b.ID); l != nil && l.Minimized {
+		l.Minimized = false // focusing a pane shows its layer (TREE-LAYER-004)
+		changed = true
+	}
 	if w.Zoomed != "" && w.Zoomed != b.ID {
 		w.Zoomed = ""
 		changed = true
@@ -92,6 +96,11 @@ func paneRects(w *Window) []paneRect {
 	}
 	if w.Root != nil {
 		walk(layoutJSON(w.Root, rect{0, 0, 1, 1}))
+	}
+	for _, l := range w.Floating {
+		if !l.Minimized {
+			walk(layoutJSON(l.Root, l.Bounds))
+		}
 	}
 	return out
 }
@@ -203,7 +212,7 @@ func (s *Server) stepPane(c *conn, payload json.RawMessage, step int) (any, *pro
 	if w == nil {
 		return nil, errNoWindows()
 	}
-	bs := w.blocks()
+	bs := w.shownBlocks() // tiled, then floating back to front (TREE-LAYER-005)
 	i := 0
 	for j, b := range bs {
 		if b.ID == w.Focused {
@@ -280,13 +289,17 @@ func (s *Server) mFocusPreviousWindow(c *conn, payload json.RawMessage) (any, *p
 // parent's place. Focus and zoom are left to the caller. Called with s.mu
 // held.
 func detachLeaf(w *Window, id string) (string, *Node) {
-	n := w.Root.find(id)
+	n := w.find(id)
 	if n == nil {
 		return "", nil
 	}
 	p := n.parent
 	if p == nil {
-		w.Root = nil
+		if l := w.layerOf(id); l != nil {
+			w.Floating = slices.DeleteFunc(w.Floating, func(x *Layer) bool { return x == l })
+		} else {
+			w.Root = nil
+		}
 		return "", nil
 	}
 	sib := p.Before
@@ -403,7 +416,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	if src == nil {
 		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
-		created := insertBeside(dst.Root.find(anchorBlock.ID), b, direction, side, ratio)
+		created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)
 		b.win = dst
 		return o("created_split_id", created, "revision", s.bump(sess)), nil
 	}
@@ -414,7 +427,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		if src.Zoomed == b.ID {
 			src.Zoomed = ""
 		}
-		if src.Root == nil {
+		if src.empty() {
 			want := ""
 			if wasFocused {
 				want = dst.ID
@@ -422,9 +435,11 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 			s.dropEmptyWindow(sess, src, want)
 		} else if wasFocused && repl != nil {
 			src.Focused = repl.leaves(nil)[0].ID
+		} else if wasFocused {
+			src.refocus() // its floating layer went (TREE-LAYER-004)
 		}
 	}
-	created := insertBeside(dst.Root.find(anchorBlock.ID), b, direction, side, ratio)
+	created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)
 	b.win = dst
 	if src != dst && wasFocused {
 		// Focus travels with the block, and its window becomes active.
@@ -494,7 +509,7 @@ func (s *Server) mSwapBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 // active window's focused block moved, activate is called with the window it
 // moved to.
 func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activate func(*Window)) {
-	na, nb := wa.Root.find(a.ID), wb.Root.find(b.ID)
+	na, nb := wa.find(a.ID), wb.find(b.ID)
 	na.Block, nb.Block = b, a
 	a.win, b.win = wb, wa
 	if wa == wb {
@@ -580,7 +595,7 @@ func (s *Server) mResizePane(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if wa != wb {
 		return nil, proto.Errorf("bad_request", "blocks %s and %s are not in the same window", before.ID, after.ID)
 	}
-	split := splitBetween(wb.Root, before.ID, after.ID)
+	split := splitBetween(wb.rootOf(before.ID), before.ID, after.ID)
 	if split == nil || split.Direction != *req.Direction {
 		return nil, proto.Errorf("bad_request", "no %s split has block %s before it and block %s after it", *req.Direction, before.ID, after.ID)
 	}

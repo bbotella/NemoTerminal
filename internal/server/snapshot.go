@@ -97,8 +97,20 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		}
 		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed, sess: sess}
 		w.Root = s.restoreNode(pw.Root, nil, w, sess)
-		if w.Root == nil {
+		for _, pl := range pw.Floating {
+			if s.restoreDup("layer", pl.ID) {
+				continue
+			}
+			if root := s.restoreNode(pl.Root, nil, w, sess); root != nil {
+				w.Floating = append(w.Floating, &Layer{ID: pl.ID, Bounds: rect(pl.Bounds), Minimized: pl.Minimized, Root: root})
+			}
+		}
+		if w.empty() {
 			continue
+		}
+		if w.find(w.Focused) == nil {
+			w.Focused = ""
+			w.refocus()
 		}
 		sess.Windows = append(sess.Windows, w)
 	}
@@ -240,8 +252,12 @@ func (s *Server) saveSnapshot() {
 	for _, sess := range s.sessions {
 		ps := persist.Session{ID: sess.ID, Label: sess.Label, Active: sess.Active, Created: sess.created}
 		for _, w := range sess.Windows {
-			ps.Windows = append(ps.Windows, persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
-				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)})
+			pw := persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
+				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)}
+			for _, l := range w.Floating {
+				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root)})
+			}
+			ps.Windows = append(ps.Windows, pw)
 		}
 		for _, b := range sess.Detached {
 			if b.ephemeral {

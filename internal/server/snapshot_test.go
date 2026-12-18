@@ -223,3 +223,44 @@ func TestRestoreDamagedInput(t *testing.T) {
 		t.Errorf("restored grid = %dx%d", cols, rows)
 	}
 }
+
+// covers: TREE-LAYER-007
+func TestRestoreLayers(t *testing.T) {
+	dir := shortDir(t)
+	ts, stop := runServer(t, dir, true)
+	c := dial(t, ts)
+	cr := c.createSession("work", &layout{Block: &blockSpec{Label: "tiled", Options: map[string]any{"command": []string{"/bin/sh"}}}})
+	sid := cr.SessionID
+	shell := map[string]any{"block": map[string]any{"flavor": TerminalShellFlavor,
+		"options": map[string]any{"command": []string{"/bin/sh"}}}}
+	var l1, l2 struct {
+		LayerID string `json:"layer_id"`
+	}
+	c.call("session.new_layer", map[string]any{"session_id": sid, "bounds": []float64{0.1, 0.1, 0.5, 0.5}, "layout": shell, "focus": true}, &l1)
+	c.call("session.new_layer", map[string]any{"session_id": sid, "bounds": map[string]float64{"x": 0.2, "y": 0.3, "w": 0.4, "h": 0.5}, "layout": shell}, &l2)
+	c.call("session.set_layer_state", map[string]any{"session_id": sid, "layer_id": l2.LayerID, "state": "minimized"}, nil)
+	c.Close() // ownership is not saved
+	r := dial(t, ts)
+	var before map[string]any
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		before = inspect(r, sid)
+		b, _ := json.Marshal(before)
+		if !strings.Contains(string(b), `"owner"`) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(2 * saveDelay)
+	stop()
+
+	ts2, _ := runServer(t, dir, true)
+	after := inspect(dial(t, ts2), sid)
+	b1, _ := json.Marshal(before)
+	b2, _ := json.Marshal(after)
+	if string(b1) != string(b2) {
+		t.Fatalf("restored layers differ\nbefore %s\nafter  %s", b1, b2)
+	}
+	if !strings.Contains(string(b2), `"state":"minimized"`) || strings.Count(string(b2), `"kind":"floating"`) != 2 {
+		t.Errorf("layers not restored: %s", b2)
+	}
+}

@@ -50,6 +50,16 @@ type Window struct {
 	Focused string `json:"focused_block_id,omitempty"`
 	Zoomed  string `json:"zoomed_block_id,omitempty"`
 	Root    *Node  `json:"root"`
+	// Floating are the window's floating layers, back to front.
+	Floating []Layer `json:"floating,omitempty"`
+}
+
+// Layer is a floating layer of a window.
+type Layer struct {
+	ID        string     `json:"id"`
+	Bounds    [4]float64 `json:"bounds"`
+	Minimized bool       `json:"minimized,omitempty"`
+	Root      *Node      `json:"root"`
 }
 
 // Node is a leaf (Block set) or a split.

@@ -265,7 +265,7 @@ Closing a block removes it from the layout (its sibling takes the parent's place
 emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
 block of a window closes the window: `window_closed`, then `active_window_changed` when it was the active
 window, before `session_view_changed`. Closing the last window does not destroy the session
-(TREE-EMPTY-001). `session.destroy` closes every block (in reverse creation order),
+(TREE-EMPTY-001). `session.close_window` returns `{"revision"}`. `session.destroy` closes every block (in reverse creation order),
 emits `session_destroyed` as a server-level event, and returns `{}`.
 
 ### TREE-CLI-INSPECT-001: session inspect
@@ -652,7 +652,7 @@ before this; nemo checks them after (DEV-061).
 
 The fields the schemas leave optional, or that are sent as `null`, are then read as follows:
 - `session.zoom_block` without a block zooms (or unzooms) the active window's focused pane;
-  `session.close_window` without a window closes the active window and answers only `revision`;
+  `session.close_window` without a window closes the active window;
 - `session.focus_block` and `session.set_block_label` without `block_id` or `window_id` answer `input:
   validating: block_id is required`; `session.focus_window` and `session.set_window_label` without
   `window_id`, `input: validating: window_id is required`;
@@ -672,8 +672,7 @@ Source: rex-observed. `block.close` and `session.close_window` take `undoable` (
 and the session has the caller attached, what they close is held instead of ended: its programs keep
 running, it leaves the view and every list (`describe_block` answers `block not found: ID`), and only
 `session_view_changed` is sent, with no `block_closed`. A pane that was the last of its window takes the
-window along, with `window_closed` and `active_window_changed`. The answers are those of an ordinary close,
-but an undoable `session.close_window` answers only `{revision}`.
+window along, with `window_closed` and `active_window_changed`. The answers are those of an ordinary close.
 A hold lasts 60 seconds, as measured on Rex 1.0.1 (an undo at 55 seconds works, at 65 it does not). A
 detached block, or a caller that is not attached, closes at once.
 
@@ -718,6 +717,77 @@ at that time. `client.undo_close` drops such panes first: each gets `block_close
 session), a held window comes back without them, and a hidden session comes back without them and without
 the windows they leave empty. A held pane, or a window with no pane left, is then not brought back; its hold
 is forgotten and the next newer-to-older hold is undone instead, or the answer is `nothing to undo`.
+
+
+### TREE-LAYER-001: Floating layers
+Verification: conformance
+Source: rex-observed. A window has a tiled layer, which stays (with its `layer_id`) when it holds no block,
+and floating layers over it, kept back to front. Each floating layer has its own layout, drawn within its
+`bounds` `[x, y, w, h]`. The view lists the tiled layer first (its `layout` is `null` when empty), then the
+floating layers back to front, each with `kind` `floating`, `bounds`, `state` `minimized` when minimized,
+and a layout whose rects lie within the bounds. `session.list_blocks` lists a floating block as placed in
+its window. `session.new_layer {session_id, window_id?, bounds, layout, focus?}` opens a layer at the front
+of the window (default the active one) with new blocks, owned by the caller (`block_created` for each, then
+`session_view_changed`); with `focus` its first block is focused and its window made active. It answers
+`{layer_id, block_ids, revision}`. Bounds are an array or `{x, y, w, h}`; anything but four numbers is
+`decoding input: rectangle must be [x, y, w, h], got N numbers`, and bounds that are not finite, positive in
+size and within the unit square are `input: validating: bounds must be a finite normalized rectangle with
+positive size contained within the unit square`. Without windows, `new_layer` is `conflict` (`session has no
+windows`).
+
+### TREE-LAYER-002: Floating a block and closing a layer
+Verification: conformance
+Source: rex-observed. `session.float_block {session_id, block_id, bounds}` lifts a block out of the tiled layout
+into a layer of its own, placed frontmost, and answers `{layer_id, revision}`; focus stays, and a zoom on the block ends.
+A block already floating is `bad_request` (`block ID is already in floating layer LAYER`); a detached one is
+`not_found` (`block ID not found in any window`). `session.close_layer {session_id, layer_id}` ends the
+layer's blocks (`block_closed` for each, then `session_view_changed`) and answers `{revision}`; the tiled
+layer cannot be closed (`cannot close tiled layer ID`). A window left with no block closes.
+
+### TREE-LAYER-003: Stacking and bounds
+Verification: conformance
+Source: rex-observed. `session.raise_layer` and `session.lower_layer {session_id, layer_id,
+relative_layer_id?}` restack a floating layer: frontmost or backmost, or directly above or below
+another floating layer of the same window. `session.resize_layer {session_id, layer_id, bounds}` sets its bounds.
+Each answers `{revision}`; a request that changes nothing keeps the revision and sends no event. Errors:
+`input: validating: layer_id is required`; `decoding input: layer ID must start with "layer:": "X"`; `layer
+ID not found`; `input: validating: relative_layer_id must identify a different layer`; `cannot raise or
+lower tiled layer ID`; `relative layer ID is a tiled layer, not a floating layer`; `relative layer ID is not
+in the same window as layer ID`; `cannot resize tiled layer ID`.
+
+### TREE-LAYER-004: Minimizing and focus
+Verification: conformance
+Source: rex-observed. `session.set_layer_state {session_id, layer_id, state, focus?}` sets `state` `normal`
+or `minimized` (else `input: validating: state must be 'normal' or 'minimized'`). `focus` needs `normal`
+(`input: validating: focus needs state to be 'normal'`) and also brings the layer to the front, focuses its
+most recently focused block (else its first) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
+tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
+cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
+in a minimized layer shows the layer again. Each window remembers the blocks it focused; when the focused
+block's layer is minimized or goes away, focus moves to the most recently focused block still shown.
+
+### TREE-LAYER-005: Pane order
+Verification: conformance
+Source: rex-observed. `session.focus_next_pane` and `session.focus_previous_pane` go through the tiled
+layout, then the shown floating layers from back to front; `session.focus_direction` considers the shown
+floating panes with their rects too.
+
+### TREE-LAYER-006: Zooming a floating block
+Verification: conformance
+Source: rex-observed. Zooming a floating block sets `zoomed_block_id` only; `tiled_zoomed_block_id` is set
+only for a tiled block.
+
+### TREE-LAYER-007: Layers across restarts
+Verification: unit
+A window's floating layers are kept in the snapshot, with their IDs, bounds, order, state and layouts, and
+come back with it.
+
+### TREE-DETACH-001: session.detach_block
+Verification: conformance
+Source: rex-observed. `session.detach_block {session_id, block_id}` takes a placed block out of its window;
+its program keeps running and it is listed as detached. Only `session_view_changed` is sent; a block already
+detached changes nothing and keeps the revision. Its window closes when it held nothing else, and a
+floating layer goes with its last block. An unknown block is `not_found` (`block not found: ID`).
 
 ### TREE-ATTACH-003: What counts as attached
 Verification: unit, conformance

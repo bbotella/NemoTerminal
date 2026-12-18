@@ -207,7 +207,7 @@ func TestSessionTreeLifecycle(t *testing.T) {
 		Revision int64  `json:"revision"`
 	}
 	c.call("session.close_window", map[string]any{"session_id": sid, "window_id": w2}, &cw)
-	if cw.WindowID != w2 || cw.Revision != 4 {
+	if cw.WindowID != "" || cw.Revision != 4 {
 		t.Errorf("close_window = %+v", cw)
 	}
 	if processExists(p2) || processExists(p3) {
