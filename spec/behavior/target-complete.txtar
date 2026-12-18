@@ -1,0 +1,68 @@
+# covers: TREE-M-COMPLETE-001 TREE-M-RESOLVE-006 TREE-M-RESOLVE-007
+# target.complete offers labels, then positions, then short IDs, kind by
+# kind, and checks its kinds, scope and context as target.resolve does.
+cli new work
+cli ls -q
+stdoutvar SID
+cli new Workshop
+cli new other
+cli window new -s work editor
+cli window new -s work Logs
+cli split -s work
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.terminal.shell","label":"shell","options":{"command":["/bin/sleep","60"]}}'
+
+# Sessions: labels without regard to case, then six-digit IDs.
+ctl call w target.complete '{"kinds":["session"],"prefix":" W"}'
+stdout -count=2 '"form": "label"'
+stdout '(?s)"value": "work".*"value": "Workshop"'
+! stdout '"form": "id"'
+ctl call w target.complete '{"kinds":["session"]}'
+stdout -count=3 '"form": "id"'
+stdout '(?s)"value": "other".*"value": "work".*"value": "Workshop".*"value": "[0-9a-f]{6}",\s+"form": "id"'
+ctl call w target.complete '{"kinds":["session"],"prefix":"session:"}'
+stdout '"completions": \[\]'
+
+# Windows in a scope: no "where"; positions in numeric order.
+ctl call w target.complete '{"kinds":["window"],"prefix":"","scope":{"session":"work"}}'
+stdout '(?s)"value": "editor".*"value": "Logs".*"value": "1",\s+"form": "ordinal".*"value": "2",.*"value": "3",'
+! stdout '"where"'
+ctl call w target.complete '{"kinds":["window"],"prefix":"1"}'
+stdout -count=3 '"form": "ordinal"'
+stdout '(?s)"where": "in work".*"where": "in Workshop".*"where": "in other"'
+
+# Equal pane labels go by window position, detached panes last.
+ctl call w target.complete '{"kinds":["block"],"prefix":"sh"}'
+stdout '(?s)"where": "window 1 of work".*"where": "window 1 of Workshop".*"where": "window 1 of other".*"where": "window 2 of work".*"where": "window 3 of work".*"where": "window 3 of work".*"where": "detached in work"'
+ctl call w target.complete '{"kinds":["block"],"prefix":"","scope":{"session":"work","window":"editor"}}'
+stdout -count=1 '"form": "label"'
+stdout '"where": "window 2"'
+
+# The kinds come in the order given.
+ctl call w target.complete '{"kinds":["session","window"],"prefix":"w"}'
+stdout '(?s)"value": "work".*"value": "Workshop".*"kind": "window"'
+
+# A scope that names nothing gives nothing.
+ctl call w target.complete '{"kinds":["window"],"prefix":"","scope":{"session":"nosuch"}}'
+stdout '"completions": \[\]'
+
+# Refusals, in Rex's order.
+! ctl call w target.complete '{"prefix":""}'
+stdout '"message": "target requests require at least one kind"'
+! ctl call w target.complete '{"kinds":["client","bogus"]}'
+stdout '"message": "client targets cannot be resolved together with sessions, windows, or blocks"'
+! ctl call w target.complete '{"kinds":["bogus","window","window"]}'
+stdout '"message": "target requests support sessions, windows, blocks, and clients only"'
+! ctl call w target.complete '{"kinds":["window","window","bogus"]}'
+stdout '"message": "kinds\[1\] duplicates \\"window\\""'
+! ctl call w target.complete '{"kinds":["session"],"scope":{}}'
+stdout '"message": "session target requests do not accept a scope"'
+! ctl call w target.complete '{"kinds":[],"context":{"block_id":"nope"}}'
+stdout '"message": "netapi: decoding args for \\"target.complete\\": block ID must start with \\"block:\\": \\"nope\\""'
+! ctl call w target.resolve '{"kinds":["block"],"queries":[""],"context":{"session_id":"nope"}}'
+stdout '"message": "netapi: decoding args for \\"target.resolve\\": session ID must start with \\"session:\\": \\"nope\\""'
+
+# target.resolve ignores space around queries and scopes.
+ctl call w target.resolve '{"kinds":["window"],"queries":[" editor "],"scope":{"session":" work"}}'
+stdout '"query": " editor ",\s+"status": "resolved"'

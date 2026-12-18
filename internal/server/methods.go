@@ -59,6 +59,7 @@ func init() {
 		"session.disown_block":     (*Server).mDisownBlock,
 		"client.key":               (*Server).mClientKey,
 		"target.resolve":           (*Server).mResolve,
+		"target.complete":          (*Server).mComplete,
 	}
 	maps.Copy(methods, layoutMethods) // layout_ops.go
 }

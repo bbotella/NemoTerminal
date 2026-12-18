@@ -220,18 +220,48 @@ type resolveReq struct {
 	} `json:"context"`
 }
 
-// checkContext refuses context IDs of the wrong kind (TREE-M-RESOLVE-006).
-func checkContext(req resolveReq) *proto.Error {
+// checkContext refuses context IDs of the wrong kind, as a decoding error
+// of the method's input (TREE-M-RESOLVE-006).
+func checkContext(method string, req resolveReq) *proto.Error {
 	if req.Context == nil {
 		return nil
 	}
 	if b := req.Context.BlockID; b != nil && !strings.HasPrefix(*b, "block:") {
-		return proto.Errorf("bad_request", "context block_id %q is not a block ID", *b)
+		return proto.Errorf("bad_request", "netapi: decoding args for %q: block ID must start with \"block:\": %q", method, *b)
 	}
 	if sid := req.Context.SessionID; sid != nil && !strings.HasPrefix(*sid, "session:") {
-		return proto.Errorf("bad_request", "context session_id %q is not a session ID", *sid)
+		return proto.Errorf("bad_request", "netapi: decoding args for %q: session ID must start with \"session:\": %q", method, *sid)
 	}
 	return nil
+}
+
+// checkTargetReq checks what target.resolve and target.complete share:
+// the context, then the kinds, then the scope (TREE-M-RESOLVE-007).
+func checkTargetReq(method string, req resolveReq) *proto.Error {
+	if perr := checkContext(method, req); perr != nil {
+		return perr
+	}
+	if len(req.Kinds) == 0 {
+		return proto.Errorf("bad_request", "target requests require at least one kind")
+	}
+	// Each kind in turn: mixed with clients, unknown, or repeated.
+	for i, k := range req.Kinds {
+		before := req.Kinds[:i]
+		isClient := func(x string) bool { return x == "client" }
+		if (k == "client" && slices.ContainsFunc(before, func(x string) bool { return !isClient(x) })) ||
+			(k != "client" && slices.ContainsFunc(before, isClient)) {
+			return proto.Errorf("bad_request", "client targets cannot be resolved together with sessions, windows, or blocks")
+		}
+		switch k {
+		case "session", "window", "block", "client":
+		default:
+			return proto.Errorf("bad_request", "target requests support sessions, windows, blocks, and clients only")
+		}
+		if slices.Contains(before, k) {
+			return proto.Errorf("bad_request", "kinds[%d] duplicates %q", i, k)
+		}
+	}
+	return checkWindowScope(req)
 }
 
 // contextOf finds the live session (and block) a request's context names:
@@ -271,13 +301,7 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
-	if len(req.Kinds) == 0 {
-		return nil, proto.Errorf("bad_request", "target requests require at least one kind")
-	}
-	if perr := checkWindowScope(req); perr != nil {
-		return nil, perr
-	}
-	if perr := checkContext(req); perr != nil {
+	if perr := checkTargetReq("target.resolve", req); perr != nil {
 		return nil, perr
 	}
 	s.mu.Lock()
@@ -319,11 +343,13 @@ func blockTarget(sess *Session, w *Window, ord int, b *Block, named bool) obj {
 	return o("kind", "block", "session_id", sess.ID, "window_id", w.ID, "block_id", b.ID, "label", b.Label, "where", where)
 }
 
-func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
+func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 	if onlyClientKind(req.Kinds) {
-		return s.resolveClient(q) // TREE-M-RESOLVE-004
+		return s.resolveClient(query) // TREE-M-RESOLVE-004
 	}
-	res := resolveResult{Query: q, Status: "not_found"}
+	// Space around a query is ignored; the result echoes it as sent.
+	q := strings.TrimSpace(query)
+	res := resolveResult{Query: query, Status: "not_found"}
 	sessionScoped := req.Scope != nil && req.Scope.Session != ""
 	ctxSess, ctxBlock := s.contextOf(req)
 	named := !sessionScoped && ctxSess == nil && len(s.sessions) > 1
@@ -335,7 +361,7 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 		sessions = []*Session{ctxSess}
 	}
 	if sessionScoped {
-		sess, st, cands := s.matchSession(req.Scope.Session)
+		sess, st, cands := s.matchSession(strings.TrimSpace(req.Scope.Session))
 		if sess == nil {
 			res.Status, res.Reason = st, fmt.Sprintf("session scope: session %q %s", req.Scope.Session, scopeStatusText(st))
 			for _, x := range cands {
@@ -347,7 +373,7 @@ func (s *Server) resolveOne(req resolveReq, q string) resolveResult {
 	}
 	var inWindow *Window // TREE-M-RESOLVE-003
 	if req.Scope != nil && req.Scope.Window != "" {
-		w, st, cands := scopeWindow(sessions, req.Scope.Window)
+		w, st, cands := scopeWindow(sessions, strings.TrimSpace(req.Scope.Window))
 		if w == nil {
 			res.Status, res.Reason = st, fmt.Sprintf("window scope: window %q %s", req.Scope.Window, scopeStatusText(st))
 			for _, x := range cands {

@@ -2,6 +2,13 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
+  does (TREE-M-COMPLETE-001).
+- `target.resolve` refuses unknown and repeated kinds, reports a bad `context` ID with Rex's message, and
+  ignores space around a query, as Rex does.
+
 ## 0.1.1
 
 Changes that can break a script:

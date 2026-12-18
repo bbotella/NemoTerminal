@@ -208,11 +208,15 @@ func cutBytes(s string, n int) string {
 
 // resolveClient resolves a client query for target.resolve
 // (TREE-M-RESOLVE-004). Called with s.mu held.
-func (s *Server) resolveClient(q string) resolveResult {
-	res := resolveResult{Query: q, Status: "not_found"}
-	target := func(cl *conn) obj {
-		return o("kind", "client", "client_id", cl.id, "label", cl.info.Label, "where", strings.TrimSpace(cl.info.Name+" "+cl.info.Version))
-	}
+// clientTarget is a client as target.resolve and target.complete give it.
+func clientTarget(cl *conn) obj {
+	return o("kind", "client", "client_id", cl.id, "label", cl.info.Label, "where", strings.TrimSpace(cl.info.Name+" "+cl.info.Version))
+}
+
+func (s *Server) resolveClient(query string) resolveResult {
+	res := resolveResult{Query: query, Status: "not_found"}
+	q := strings.TrimSpace(query)
+	target := clientTarget
 	conns := s.connsInOrder()
 	if q == "" {
 		var apps []*conn

@@ -153,7 +153,8 @@ Response: `{"anchor_id","block_ids","split_ids","revision"}`.
 Verification: diff
 Given `kinds`, `queries` and an optional `scope` (`{"session":Q}`), each query resolves in this order:
 full ID, label (case-insensitive), 1-based position (windows only), then an ID suffix of at least 4 hex
-characters. Each result is `{"query","status":"resolved","target":{…}}`; failures use
+characters. Space before or after a query, or around a scope's session or window query, is ignored; the
+result still echoes the query as sent. Each result is `{"query","status":"resolved","target":{…}}`; failures use
 `"status":"not_found"` or `"ambiguous"`. A block target carries `session_id, window_id, block_id, label`
 and `where` (`window N`); a window target carries `ordinal`. An empty query resolves the default
 (focused) target in scope.
@@ -281,7 +282,9 @@ whole-unit form (`5m`, `3h`, `2d`); only `Ns` has been observed.
 Verification: unit
 `target.resolve` takes an optional `context {block_id, session_id, client_id}` naming where the caller
 runs. A `block_id` that does not start with `block:`, or a `session_id` that does not start with
-`session:`, is `bad_request`. The context session is the session holding the context block when that
+`session:`, is `bad_request`, reported as a decoding error before anything else is checked:
+`netapi: decoding args for "target.resolve": block ID must start with "block:": "ID"` (or `session ID must
+start with "session:"`). The context session is the session holding the context block when that
 block exists, else the context session when it exists; IDs that name nothing are ignored. Without
 `scope.session`, the context session scopes block and window queries as `scope.session` would (so a block
 of another session is `not_found`, even by its full ID), and `where` does not name the session; session
@@ -290,6 +293,26 @@ queries still match every session. An empty query then names: for `session`, the
 (also a detached one), else the active window's focused block. With a `scope.session` or
 `scope.window` that the context block is outside of, the context block is not used, and the scope decides
 as before. nemo ignores `client_id`.
+
+### TREE-M-COMPLETE-001: target.complete
+Verification: conformance
+Source: rex-observed. `target.complete` takes `kinds`, `prefix`, and the `scope` and `context` of
+`target.resolve`, which it checks the same way (TREE-M-RESOLVE-006, TREE-M-RESOLVE-007). It answers
+`{"completions":[{"value","form","target"}]}`, where `target` is what `target.resolve` would give for that
+item (`where` included). Each item offers up to three values, each its own completion: its label (`form`
+`label`, when the label is not empty), its position (`ordinal`, windows only), and the last six hex digits
+of its ID (`id`). A value is offered when it starts with `prefix`, letter case and the space around
+`prefix` ignored; an absent `prefix` offers everything, and full IDs are never offered.
+
+Each kind's completions follow the previous kind's, as `kinds` lists them. Within a kind, labels come first, ordered
+without regard to case; then positions, in numeric order; then short IDs, in text order. Equal values keep
+the order of the tree (sessions in order, then windows, then panes), except that equal pane labels are
+ordered by their window's position, with detached panes last.
+
+Sessions are completed from every session; clients from every client. Windows and panes come from the part
+of the tree the scope or context selects, as in `target.resolve`, detached panes included unless a window
+scope is given. A session or window scope that does not name exactly one session or window gives an
+empty list, not an error. Fields other than these are ignored.
 
 ### CLI-CTX-001: The pane context on every command
 Verification: unit, conformance
@@ -395,9 +418,12 @@ naming the window scope. A window scope on a request for `window` or `session` t
 
 ### TREE-M-RESOLVE-007: Refused combinations and the not-found reason
 Verification: unit, conformance
-Source: rex-observed. `target.resolve` refuses with `bad_request`: `client` together with any other kind
-(`client targets cannot be resolved together with sessions, windows, or blocks`); then, looking at the kinds
-in the order given, `session` with any `scope` object, even an empty one (`session target requests do not
+Source: rex-observed. `target.resolve` refuses with `bad_request` a request with no kinds (`target requests
+require at least one kind`). Then it looks at each kind in the order given, and refuses the first one that
+is a client after another kind, or another kind after a client (`client targets cannot be resolved
+together with sessions, windows, or blocks`); that is unknown (`target requests support sessions,
+windows, blocks, and clients only`); or that repeats an earlier one (`kinds[N] duplicates "KIND"`, N
+counted from 0). Only then, again in the order given, it refuses `session` with any `scope` object, even an empty one (`session target requests do not
 accept a scope`), and `window` with a window scope (`window target requests do not accept a window
 scope`). A query of a request that names several kinds and matches nothing is `not_found` with the reason
 `no A or B matched`, or `no A, B, or C matched` for three, the kinds in the order given; a request for one
