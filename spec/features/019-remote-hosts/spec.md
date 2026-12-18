@@ -198,10 +198,13 @@ with exit 1: `no host has that label: "L"`.
 Verification: conformance
 `nemo hosts check [LABEL...] [--json]` tries every host, or those named, all at once: each host's
 endpoints in turn, each with up to `--timeout`. A host is `reachable` at the first endpoint whose server
-answers, `down` when a machine answered but no server did, else `not reachable from here`. The table is
-`LABEL STATUS ENDPOINT DETAIL`, sorted by label, DETAIL saying why the first endpoint failed (`no socket at
-this path` for a missing socket). `--json` prints `{hosts: [{label, id, status, endpoint, detail?,
-attempts: [{endpoint, error?}]}]}`. It exits 0 even when no host answers.
+answers; `down` when ssh reached its machine but found no server running there, or neither program
+installed; otherwise `unreachable_from_here` (in the table, `not reachable from here`), including when
+nemo cannot use the endpoint at all. The table is `LABEL STATUS ENDPOINT DETAIL`, sorted by label:
+ENDPOINT is the one that answered, else the first tried (or the one that was down), and DETAIL says why
+in a few words (`no socket at this path` for a missing socket). `--json` prints `{hosts: [{label, id,
+status, detail?, endpoint?, attempts: [{endpoint, error?}]}]}` with the token as status and `endpoint`
+only when one answered. It exits 0 even when no host answers.
 
 ### HOSTS-CLI-006: `-S LABEL`
 Verification: conformance

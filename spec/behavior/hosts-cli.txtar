@@ -41,6 +41,14 @@ stdout '^gone +not reachable from here +unix://\S+nothing.sock +no socket at thi
 stdout '^me +reachable +unix://'
 cli hosts check --json me
 stdout '"status": "reachable"'
+cli hosts check --json gone
+stdout '"status": "unreachable_from_here"'
+stdout '"detail": "no socket at this path"'
+! stdout '"endpoint": "unix:[^"]*",\n *"attempts"'
+cli hosts add web https://web.invalid
+cli hosts check web
+stdout '^web +not reachable from here +https://web.invalid'
+cli hosts remove web
 ! cli hosts check nope
 stderr 'no host has that label: "nope"'
 

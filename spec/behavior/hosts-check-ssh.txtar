@@ -1,0 +1,17 @@
+# covers: HOSTS-CLI-005
+# hosts check calls a host down when ssh reaches its machine but no server
+# runs there (and none may be started).
+[!sshd] skip 'no sshd can run here'
+sshd autostart=0
+env REX_HOME=$NEMO_TEST_SOCK
+env REX_RUNTIME_DIR=$SHORT/own
+env NEMO_RUNTIME_DIR=$SHORT/own
+
+cli hosts add far ssh://$SSHUSER@far
+cli --timeout 30s hosts check --json
+stdout '"status": "down"'
+stdout '"detail": "no (Rex )?server is running"'
+cli --timeout 30s hosts check
+stdout '^far +down +ssh://\S+@far +no (Rex )?server is running$'
+
+exec sh -c 'env -u REX_HOME "$NEMO_TEST_CLI" server stop || true'

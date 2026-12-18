@@ -402,14 +402,19 @@ type checkAttempt struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// checkResult is one host's line of hosts check. Status is a token in
+// JSON (reachable, unreachable_from_here or down) and words in the table.
 type checkResult struct {
 	Label    string         `json:"label"`
 	ID       string         `json:"id"`
 	Status   string         `json:"status"`
-	Endpoint string         `json:"endpoint"`
 	Detail   string         `json:"detail,omitempty"`
+	Endpoint string         `json:"endpoint,omitempty"` // the one that answered
 	Attempts []checkAttempt `json:"attempts"`
+	shown    string         // the table's ENDPOINT: the one that answered, else the first tried
 }
+
+var checkWords = map[string]string{"unreachable_from_here": "not reachable from here"}
 
 func newHostsCheckCmd(g *globals) *cobra.Command {
 	var asJSON bool
@@ -458,7 +463,11 @@ func newHostsCheckCmd(g *globals) *cobra.Command {
 			}
 			var rows [][]string
 			for _, r := range results {
-				rows = append(rows, []string{r.Label, r.Status, r.Endpoint, r.Detail})
+				status := r.Status
+				if w, ok := checkWords[status]; ok {
+					status = w
+				}
+				rows = append(rows, []string{r.Label, status, r.shown, r.Detail})
 			}
 			table(cmd.OutOrStdout(), "LABEL\tSTATUS\tENDPOINT\tDETAIL", rows)
 			return nil
@@ -470,8 +479,7 @@ func newHostsCheckCmd(g *globals) *cobra.Command {
 
 // checkHost tries a host's endpoints in turn (HOSTS-CLI-005).
 func checkHost(parent context.Context, g *globals, h hostEntry) checkResult {
-	r := checkResult{Label: h.Label, ID: h.ID, Status: "not reachable from here", Attempts: []checkAttempt{}}
-	down := false
+	r := checkResult{Label: h.Label, ID: h.ID, Status: "unreachable_from_here", Attempts: []checkAttempt{}}
 	for _, s := range h.Eps {
 		ctx, cancel := context.WithTimeout(parent, g.timeout)
 		ep, err := parseAddress(s)
@@ -483,20 +491,16 @@ func checkHost(parent context.Context, g *globals, h hostEntry) checkResult {
 		}
 		cancel()
 		if err == nil {
-			r.Status, r.Endpoint, r.Detail = "reachable", s, ""
+			r.Status, r.Endpoint, r.shown, r.Detail = "reachable", s, s, ""
 			r.Attempts = append(r.Attempts, checkAttempt{Endpoint: s})
 			return r
 		}
 		r.Attempts = append(r.Attempts, checkAttempt{Endpoint: s, Error: err.Error()})
-		if r.Endpoint == "" {
-			r.Endpoint, r.Detail = s, checkDetail(err)
+		if why, ok := noServer(err); ok && r.Status != "down" {
+			r.Status, r.shown, r.Detail = "down", s, why
+		} else if r.shown == "" {
+			r.shown, r.Detail = s, checkDetail(err)
 		}
-		if answeredButNoServer(err) {
-			down = true
-		}
-	}
-	if down {
-		r.Status = "down"
 	}
 	return r
 }
@@ -516,14 +520,20 @@ func checkDetail(err error) string {
 	return err.Error()
 }
 
-// answeredButNoServer: the machine was reached, but no server answered.
-func answeredButNoServer(err error) bool {
+// noServer tells whether ssh reached the machine but found no server there
+// to talk to; only then is the host down (HOSTS-CLI-005).
+func noServer(err error) (string, bool) {
 	var se *clientcore.SSHError
-	if errors.As(err, &se) {
-		return strings.HasPrefix(se.Msg, "no server") || strings.HasPrefix(se.Msg, "neither nemo nor rex")
+	if !errors.As(err, &se) {
+		return "", false
 	}
-	var ue *clientcore.UnreachableError
-	return !errors.As(err, &ue)
+	switch {
+	case strings.HasPrefix(se.Msg, "no server"):
+		return "no server is running", true
+	case strings.HasPrefix(se.Msg, "neither nemo nor rex"):
+		return "neither nemo nor rex is installed", true
+	}
+	return "", false
 }
 
 // ---- an object that keeps its members' order -------------------------------
