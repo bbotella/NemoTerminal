@@ -1,0 +1,50 @@
+{
+  "hosts": [
+    {
+      "id": "<host:1>",
+      "label": "laptop",
+      "endpoints": [
+        "ssh://laptop.local"
+      ],
+      "icon": "laptop",
+      "source": "init.lua:1"
+    },
+    {
+      "id": "<host:2>",
+      "label": "studio",
+      "endpoints": [
+        "ssh://studio",
+        "https://studio.example.ts.net"
+      ],
+      "source": "init.lua:2"
+    }
+  ],
+  "hash": "<sha256>",
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "source": "init.lua:4",
+      "message": "rex.host: member \"endpoints\" is required, so this host is ignored"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:5",
+      "message": "rex.host: unknown member \"color\", so this host is ignored"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:6",
+      "message": "rex.host: member \"id\": host ID must start with \"host:\": \"zzz\", so this host is ignored"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:7",
+      "message": "host \" sp\" is ignored: host record label: \" sp\" has leading or trailing space"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:3",
+      "message": "the label \"studio\" is already used by the host at ssh://studio declared at init.lua:2"
+    }
+  ]
+}

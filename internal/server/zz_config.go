@@ -147,6 +147,7 @@ func (s *Server) mConfigReload(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	cs.reloadLocked(s)
 	gen, last := cs.generation, cs.last
 	cs.mu.Unlock()
+	s.hostsConfigChanged() // HOSTS-EVENT-001
 	// Every connected client learns that its keymap may have changed
 	// (CFG-RELOAD-002).
 	s.mu.Lock()

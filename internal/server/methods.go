@@ -4,8 +4,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -36,6 +34,8 @@ func init() {
 		"session.attach":           (*Server).mSessionAttach,
 		"session.bootstrap":        (*Server).mSessionBootstrap,
 		"hosts.list":               (*Server).mHostsList,
+		"hosts.put":                (*Server).mHostsPut,
+		"hosts.remove":             (*Server).mHostsRemove,
 		"session.detach":           (*Server).mSessionDetach,
 		"session.view":             (*Server).mSessionView,
 		"session.list_clients":     (*Server).mSessionListClients,
@@ -309,13 +309,6 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	n := len(s.sessions)
 	s.mu.Unlock()
 	return o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)}), nil
-}
-
-// mHostsList reports the server's host list, which nemo does not keep
-// (SRV-HOSTS-001).
-func (s *Server) mHostsList(c *conn, _ json.RawMessage) (any, *proto.Error) {
-	sum := sha256.Sum256([]byte("[]"))
-	return o("hosts", []any{}, "hash", hex.EncodeToString(sum[:])), nil
 }
 
 func (s *Server) mVersion(c *conn, _ json.RawMessage) (any, *proto.Error) {

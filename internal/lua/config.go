@@ -112,6 +112,9 @@ type Config struct {
 	Actions     []*Action
 	Settings    []Setting
 	Diagnostics []Diagnostic
+	// Hosts are the rex.host declarations, in file order; the server checks
+	// them and reports their problems with the host list (HOSTS-DECL-001).
+	Hosts []HostDecl
 
 	dir      string
 	opts     LoadOptions

@@ -59,7 +59,8 @@ and nemo. Known open items, none blocking:
   the docs.
 
 ## In progress: remote hosts (019)
-The `ssh://` transport and `server start` are done; next are the host list (DEV-057), `-H`, and `terminfo
+The `ssh://` transport, `server start` and the server's host list are done; next are `nemo hosts` and
+`-S LABEL` (DEV-057), `-H`, and `terminfo
 host` (DEV-025). See `features/019-remote-hosts/tasks.md`.
 
 ## Later (not phase 0)

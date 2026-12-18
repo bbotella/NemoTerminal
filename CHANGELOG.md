@@ -8,6 +8,9 @@ Each release's section is also its notes on GitHub.
   with your own `ssh`, keys and configuration, starts your server there if none runs, and forwards a local
   socket to it. It works whether the far machine runs nemo or Rex (SSH-ADDR-001, SSH-FIND-001 to 003,
   SSH-FWD-001, SSH-ERR-001).
+- The host list: `hosts.list`, `hosts.put` and `hosts.remove`, and `rex.host{…}` in init.lua, with Rex's
+  checks, messages, order and hash; hosts are kept in `hosts.json` in the state directory, and every client
+  hears `hosts_changed` when the list changes (HOSTS-*). Before, the list was always empty.
 - `nemo server start [--json]` starts a background server unless one is running (CLI-START-001).
   `nemo server status` no longer starts a server when none is running; it fails, as Rex's does.
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex

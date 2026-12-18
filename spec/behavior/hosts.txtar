@@ -1,0 +1,75 @@
+# covers: HOSTS-LIST-001 HOSTS-LIST-002 HOSTS-DECL-001 HOSTS-DECL-002 HOSTS-PUT-001 HOSTS-PUT-002 HOSTS-PUT-003 HOSTS-REMOVE-001
+# The host list: hosts init.lua declares, and hosts clients store.
+ctl open a
+ctl call a hosts.list '{}'
+golden declared
+
+# A stored host is kept as sent, with an id and updated_at added.
+ctl call a hosts.put '{"host":{"id":"host:01900000-0000-7000-8000-000000000001","label":"build","endpoints":["ssh://alice@build.example.com"],"icon":"server","extra":{"a":1},"source":"x"}}'
+stdout '"id": "host:01900000-0000-7000-8000-000000000001",\s+"label": "build",\s+"endpoints": \[\s+"ssh://alice@build.example.com"\s+\],\s+"icon": "server",\s+"extra": \{\s+"a": 1\s+\},\s+"updated_at": "'
+! stdout '"source"'
+stdoutvar PUT1
+ctl call a hosts.put '{"host":{"label":"later","endpoints":["https://later.example.ts.net"]}}'
+stdout '"label": "later",\s+"endpoints": \[\s+"https://later.example.ts.net"\s+\],\s+"id": "host:[0-9a-f-]{36}",\s+"updated_at": '
+
+# The same host again changes nothing.
+ctl call a hosts.put '{"host":{"id":"host:01900000-0000-7000-8000-000000000001","label":"build","endpoints":["ssh://alice@build.example.com"],"icon":"server","extra":{"a":1}}}'
+stdout '"updated_at": "'
+
+# Labels are unique, ignoring case.
+! ctl call a hosts.put '{"host":{"label":"BUILD","endpoints":["ssh://b"]}}'
+stdout 'the label \\"build\\" is already used by the host at ssh://alice@build.example.com'
+! ctl call a hosts.put '{"host":{"label":"Laptop","endpoints":["ssh://b"]}}'
+stdout 'the label \\"laptop\\" is already used by the host at ssh://laptop.local declared at init.lua:1'
+
+# What a host must be.
+! ctl call a hosts.put '{"host":{"label":" x","endpoints":["ssh://x"]}}'
+stdout 'host record label: \\" x\\" has leading or trailing space'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":[]}}'
+stdout 'host record endpoints: is empty, but a host needs at least one endpoint'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":["ssh://x",""]}}'
+stdout 'host record endpoints\[1\]: server endpoint is empty'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":["tcp://x"]}}'
+stdout 'unsupported server endpoint scheme \\"tcp\\"'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":["ssh://u:p@x"]}}'
+stdout 'must not include a password'
+! ctl call a hosts.put '{"host":{"id":"h1","label":"y","endpoints":["ssh://x"]}}'
+stdout 'host ID must start with \\"host:\\": \\"h1\\"'
+
+# Putting a declared host's id stores a host in its place; removing that
+# removes both, and a later put brings it back.
+ctl call a hosts.put '{"host":{"id":"host:01900000-0000-7000-8000-0000000000aa","label":"laptop","endpoints":["ssh://new.local"]}}'
+ctl call a hosts.list '{}'
+stdout '"ssh://new.local"'
+! stdout 'ssh://laptop.local'
+ctl call a hosts.remove '{"id":"host:01900000-0000-7000-8000-0000000000aa"}'
+stdout '"removed": true'
+ctl call a hosts.remove '{"id":"host:01900000-0000-7000-8000-0000000000bb"}'
+stdout '"removed": true'
+ctl call a hosts.list '{}'
+! stdout 'laptop'
+! stdout '"studio"'
+ctl call a hosts.remove '{"id":"host:01900000-0000-7000-8000-0000000000bb"}'
+stdout '"removed": false'
+ctl call a hosts.remove '{}'
+stdout '"removed": false'
+! ctl call a hosts.remove '{"id":"nope"}'
+stdout 'host ID must start with'
+
+# With studio gone, the declaration it hid takes its label.
+ctl call a hosts.list '{}'
+stdout '"label": "STUDIO"'
+! ctl call a hosts.put '{"host":{"id":"host:01900000-0000-7000-8000-0000000000bb","label":"studio","endpoints":["ssh://studio"]}}'
+stdout 'the label \\"STUDIO\\" is already used by the host at ssh://b declared at init.lua:3'
+ctl call a hosts.put '{"host":{"id":"host:01900000-0000-7000-8000-0000000000bb","label":"studio2","endpoints":["ssh://studio"]}}'
+ctl call a hosts.list '{}'
+stdout '"label": "studio2"'
+
+-- init.lua --
+rex.host{ label = "laptop", endpoint = "ssh://laptop.local", icon = "laptop", id = "host:01900000-0000-7000-8000-0000000000aa" }
+rex.host{ label = "studio", endpoints = { "ssh://studio", "https://studio.example.ts.net" }, id = "host:01900000-0000-7000-8000-0000000000bb" }
+rex.host{ label = "STUDIO", endpoints = { "ssh://b" }, id = "host:01900000-0000-7000-8000-0000000000cc" }
+rex.host{ label = "nothing" }
+rex.host{ label = "odd", endpoints = { "ssh://e" }, color = "red" }
+rex.host{ label = "badid", id = "zzz", endpoints = { "ssh://e" } }
+rex.host{ label = " sp", endpoints = { "ssh://e" }, id = "host:01900000-0000-7000-8000-0000000000dd" }

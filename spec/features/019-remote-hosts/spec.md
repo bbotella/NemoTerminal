@@ -8,8 +8,9 @@ A client reaches a server on another machine with an `ssh://` address. Nothing n
 the system's own `ssh` logs in with the user's keys, agent and configuration, finds or starts the far
 server, and forwards a local Unix socket to the far one. Everything after that is the ordinary protocol.
 
-Left for later in this feature: the host list (`hosts.*`, `rex.host`, `nemo hosts`, `-S LABEL`; DEV-057),
-running a block on another host (`-H`), `terminfo host` (DEV-025) and `server install ssh://`.
+Every server also keeps a host list: other servers, by label, that clients can reach. Left for later in
+this feature: `nemo hosts` and `-S LABEL` (DEV-057), running a block on another host (`-H`), `terminfo host`
+(DEV-025) and `server install ssh://`.
 
 ## Starting a server
 
@@ -73,3 +74,83 @@ Every failure of the ssh transport exits 4 and begins `connecting to ssh://…:`
 could not connect to the host (with ssh's last line of error); neither nemo nor rex was found there;
 no server is running there and none was started (autostart off, with the far side's error); the far server
 did not say where it listens; or no server answered through the forward. Messages are nemo's own.
+
+## The host list
+
+### HOSTS-LIST-001: `hosts.list`
+Verification: conformance
+`hosts.list` answers `{hosts, hash, diagnostics?}`. `hosts` holds the hosts declared in init.lua (each as
+`{id, label, endpoints, icon?, source}`, `source` being the declaring `FILE:LINE`) that no stored host
+replaces and none was removed, and the hosts stored with `hosts.put`, each exactly as it was stored. They
+are sorted by label, ignoring case. `diagnostics`, left out when empty, holds a warning for each declaration
+left out (HOSTS-DECL-002).
+
+### HOSTS-LIST-002: The hash
+Verification: conformance
+`hash` is the hex SHA-256 of `hosts` written as compact JSON (Go's encoding: `<`, `>` and `&` escaped),
+`[]` when there are none. Every answer of `hosts.put` and `hosts.remove` carries the list's hash after the
+call.
+
+### HOSTS-DECL-001: `rex.host{…}`
+Verification: conformance
+In init.lua only, `rex.host{label=, endpoints= | endpoint=, id=, icon=}` declares a host. A declaration
+problem never stops the file; the host is left out of the list instead. A declaration without `id` gets a
+stable one made from its label, ignoring case. Source: nemo-choice for that id, which differs from the
+reference's.
+
+### HOSTS-DECL-002: Declarations that are left out
+Verification: conformance
+nemo drops a declaration, and warns about it naming its line, when a member is unknown, is of the wrong type,
+or is missing (`endpoints` or `endpoint`); when its id is not a host ID; when its label or endpoints fail
+the checks `hosts.put` makes (HOSTS-PUT-002); or when an earlier declaration, not removed, already has its
+label, ignoring case. The warnings come in that order: member problems, then label and endpoint problems,
+then labels taken, each in file order. Taken labels are worded as for `hosts.put` (HOSTS-PUT-002), naming the
+label already in use. A removed declaration takes no label, so one that its label hid is listed instead.
+
+### HOSTS-PUT-001: `hosts.put`
+Verification: conformance
+`hosts.put {host}` stores `host` exactly as sent, members in the order sent and unknown ones kept, except
+that `source` is dropped, `id` is added when missing (`host:` and a new UUIDv7, after the other members),
+and `updated_at` is set to the time of the put (in place when present, else last). A host with the id of a
+stored one replaces it in place; with the id of a declared one, it is listed instead of the declaration; a
+removed declaration comes back. It answers `{host, hash}`.
+
+### HOSTS-PUT-002: What a host must be
+Verification: conformance
+Checked in this order, each failure `bad_request` with the reference's wording: `id`, when given, is
+`host:` and a UUID; `label` is not empty, has no white space at either end and at most 64 characters;
+`endpoints` has at least one; each endpoint is non-empty and, when it has a scheme, is `unix://` with an
+absolute path, `ssh://` with a host, no password and a valid port, `http(s)://` with a host and no query or
+fragment, or `npipe://` with a path only; `tailnet`, `tailnet-serve` and `login-server` are listen-only, and
+other schemes are refused. A value with no scheme passes (a path or a label). A label another listed host
+already has, ignoring case, is `conflict`: `the label "L" is already used by the host at ENDPOINT`, with
+` declared at FILE:LINE` for a declared one.
+
+### HOSTS-PUT-003: A put that changes nothing
+Verification: conformance
+A put of the stored host with the same id that differs from it only in `updated_at` stores nothing and
+answers the stored host, with no event.
+
+### HOSTS-PUT-004: Where hosts are kept, and how many
+Verification: unit
+A server without a state directory lists only declared hosts; `hosts.put` and `hosts.remove` (of a listed
+host) fail with `not_supported`. A put that would make the stored file larger than 1 MiB fails with
+`too_large`. A stored file that cannot be read makes every hosts call fail with `conflict`, naming the file.
+
+### HOSTS-STORE-001: The stored file
+Verification: unit
+Stored hosts and removed declarations are kept in `hosts.json` in the state directory, so they outlive the
+server. Source: nemo-choice for the file's place (the reference keeps an equivalent file elsewhere).
+
+### HOSTS-REMOVE-001: `hosts.remove`
+Verification: conformance
+`hosts.remove {id}` takes the host out of the list and answers `{removed: true, hash}`. A stored host is
+deleted; a declared one is hidden until a put with its id, and removing a stored host that replaced a
+declared one hides the declaration too. An id that is not listed, or none, answers `removed: false` and
+changes nothing. An id that is not `host:` and a UUID is `bad_request`.
+
+### HOSTS-EVENT-001: `hosts_changed`
+Verification: unit
+Whenever the list's hash changes, by a put, a remove or a config reload, every connected client receives
+`hosts_changed {hash}`. Source: nemo-choice. The reference's documentation describes this event; the
+reference 1.0.1 was not seen to send it.

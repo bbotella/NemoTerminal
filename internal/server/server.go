@@ -137,6 +137,7 @@ func New(cfg Config) (*Server, error) {
 	sum := sha256.Sum256(conf)
 	s.configHash = hex.EncodeToString(sum[:])
 	s.loadConfig() // read init.lua at start (CFG-FILE-001; zz_config.go)
+	s.initHosts()  // the host list's starting hash (hosts.go)
 	return s, nil
 }
 

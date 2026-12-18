@@ -189,7 +189,7 @@ func (r *runtime) install() {
 	fn("modes", r.modes)
 	fn("action", r.action)
 	fn("set", r.set)
-	fn("host", func(L *lua.LState) int { r.loadOnly("rex.host"); return 0 })
+	fn("host", r.host)
 	fn("servers", func(L *lua.LState) int { L.Push(L.NewTable()); return 1 })
 	fn("server", func(L *lua.LState) int {
 		L.RaiseError("rex.server: no server is labelled %q", L.CheckString(1))
