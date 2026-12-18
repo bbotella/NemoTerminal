@@ -55,7 +55,8 @@ ctl call a session.own_block '{"session_id":"'$SID'","mode":"request"}'
 ctl call b session.detach '{"session_id":"'$SID'"}'
 ctl call a session.disown_block '{"session_id":"'$SID'","block_ids":[]}'
 golden nobody
-sleep 300ms
+# A reply comes after every event sent before it on the same connection.
+ctl call w server.version
 ctl events w block_owner_changed session_view_changed client_disconnected
 golden events
 
@@ -71,9 +72,8 @@ stdout '"owner": "'$a_ID'"'
 stdout '"client_id": "'$c_ID'",\n\s+"columns": 90,\n\s+"rows": 20,'
 ctl call c session.own_block '{"session_id":"'$SID'","mode":"request"}'
 ctl call a session.disown_block '{"session_id":"'$SID'"}'
-until 10s '"columns":90' cli block call -s own -b $BLK size
-ctl close c
-sleep 300ms
 ctl call a block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"size"}'
-stdout '"owner": null'
-stdout '"desired": \[\]'
+stdout '"columns": 90,\n\s+"rows": 20,'
+ctl close c
+until 10s '"owner":null' cli block call -s own -b $BLK size
+stdout '"desired":\[\]'

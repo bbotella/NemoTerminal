@@ -128,7 +128,8 @@ input event to a terminal block, which turns it into what a terminal sends its p
 Lua key bindings are not consulted. The reply is `{}`. `type` is `focus`, `paste`, `key`, `mouse` or `wheel`;
 any other is `bad_request`, `event type "T" is not supported by this server`. A missing payload reads as
 empty; a payload whose fields have the wrong JSON types is `bad_request` ("decoding T event payload: …"). An
-unknown block is `not_found`.
+unknown block is `not_found`. Ownership (TREE-OWNER-005) governs a block's size, not its input: any client
+may send events to a block, whoever owns it.
 
 ### TERM-EVENT-002: Focus events
 Verification: conformance
@@ -451,9 +452,11 @@ Source: rex-observed (Rex 1.0.1). Every `block.method resize` from a client is k
 size, replacing its earlier one; `size` lists them in `desired` as `{client_id, columns, rows, updated_at}`,
 latest first (`updated_at` in the form of `connected_at`). The resize is applied only when the caller owns
 the block or the block has no owner. When a block passes to another owner (TREE-OWNER-005, TREE-OWNER-006,
-TREE-OWNER-007) that asked for a size, that size is applied. A client's desired sizes are dropped when it
-leaves the session; a lost client keeps them. A resize asked for by no connection (the configuration file)
-is applied and not kept.
+TREE-OWNER-007) that asked for a size, that size is applied: before `session.own_block` or
+`session.disown_block` replies when one of them made the change, and shortly after a change made by a client
+leaving or coming back. A client's desired sizes are dropped when it leaves the session; a lost client keeps
+them. A resize asked for by no connection (the configuration file) is applied and not kept. The RESIZE
+frames of nemo's own data stream are resizes asked for by the ticket's client (ATTACH-SIZE-001).
 
 ### TERM-RESIZE-002: Bounded emulator grid
 Verification: unit

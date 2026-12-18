@@ -10,6 +10,10 @@ stdoutvar BLK
 until 20s 'READY' cli capture -s ev
 ctl open a
 ctl call a session.attach '{"session_id":"'$SID'"}'
+# Another client owns the block; a's events reach it all the same.
+ctl open b
+ctl call b session.attach '{"session_id":"'$SID'"}'
+ctl call b session.own_block '{"session_id":"'$SID'"}'
 
 ! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"bell","payload":{}}}'
 stdout 'event type \\"bell\\" is not supported by this server'

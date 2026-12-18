@@ -72,9 +72,13 @@ paste; keys before it in the same read are handled first.
 
 ### ATTACH-SIZE-001: Size ownership
 Verification: unit
-The most recent RESIZE from any attached data connection sets the block's size. Phase 0 has no
-smallest-client rule; the Ghostty bridge gives each block one attach.
+A RESIZE from a data connection is a resize asked for by the client that took the connection's ticket,
+under the rules of TERM-RESIZE-005: it is kept as that client's desired size and applied when that client
+owns the block or nobody does. Blocks a client creates while attached are its own (TREE-OWNER-001), and
+blocks nobody owns follow the latest RESIZE. Phase 0 has no smallest-client rule; the Ghostty bridge gives
+each block one attach.
 
 ## Changelog
 - 2026-12-17: first draft.
 - 2026-12-17: key routing through the config's bindings (ATTACH-KEYS-001..004), closing DEV-020.
+- 2026-12-18: ATTACH-SIZE-001 follows block ownership (TERM-RESIZE-005).

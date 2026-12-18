@@ -225,11 +225,12 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		s.serveRexTerminal(ctx, ws, b.term, snap, sub)
 		return
 	}
-	s.serveTerminalData(ctx, ws, b.term)
+	s.serveTerminalData(ctx, ws, b, tk.client)
 }
 
 // serveTerminalData runs nemo.data.terminal.v1 (DATA-TERM-002/003).
-func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *termBlock) {
+func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, blk *Block, client *conn) {
+	t := blk.term
 	snap, cols, rows, sub := t.subscribe()
 	defer t.unsubscribe(sub)
 	ctx, cancel := context.WithCancel(ctx)
@@ -251,8 +252,9 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *t
 					}
 				}
 			case proto.FrameResize:
+				// The ticket's client asks for the size (ATTACH-SIZE-001).
 				if c, r, _, err := proto.ParseSize(b); err == nil {
-					t.resizeAnnounced(c, r)
+					s.requestSize(client, blk, desiredSize{cols: c, rows: r})
 				}
 			}
 		}

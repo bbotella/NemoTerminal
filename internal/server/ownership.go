@@ -31,7 +31,10 @@ func (s *Server) ownerEvent(sess *Session, b *Block, prev *conn, reason string) 
 	}
 	s.emit(sess, "block_owner_changed", append(ev, kv{"reason", reason}))
 	if b.owner != nil && b.term != nil && b.wanted(b.owner) != nil {
-		go s.applyOwnerSize(b) // after s.mu is let go (TERM-RESIZE-005)
+		// Applied once s.mu is let go (TERM-RESIZE-005): at once by the
+		// request that changed the owner (settleSizes), and here for
+		// changes no request waits for, such as a dropped connection.
+		go s.applyOwnerSize(b)
 	}
 }
 
@@ -125,12 +128,13 @@ func (s *Server) mOwnBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 		return nil, proto.Errorf("bad_request", "unknown mode %q: expected \"take\" or \"request\"", req.Mode)
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	sess, blocks, perr := s.ownTargets(c, req)
 	if perr != nil {
+		s.mu.Unlock()
 		return nil, perr
 	}
 	placed := false
+	var changed []*Block
 	for _, b := range blocks {
 		if b.owner == c {
 			continue
@@ -151,11 +155,15 @@ func (s *Server) mOwnBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 		b.owner, b.lostFrom = c, nil
 		s.ownerEvent(sess, b, prev, req.Mode)
 		placed = placed || b.win != nil
+		changed = append(changed, b)
 	}
 	if placed {
 		s.bump(sess)
 	}
-	return ownersReply(blocks), nil
+	reply := ownersReply(blocks)
+	s.mu.Unlock()
+	s.settleSizes(changed)
+	return reply, nil
 }
 
 // mDisownBlock implements session.disown_block (TREE-OWNER-006).
@@ -165,23 +173,28 @@ func (s *Server) mDisownBlock(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	sess, blocks, perr := s.ownTargets(c, req)
 	if perr != nil {
+		s.mu.Unlock()
 		return nil, perr
 	}
 	placed := false
+	var changed []*Block
 	for _, b := range blocks {
 		if b.owner != c {
 			b.unqueue(c)
 			continue
 		}
 		placed = s.giveUp(sess, b, c, "disown") || placed
+		changed = append(changed, b)
 	}
 	if placed {
 		s.bump(sess)
 	}
-	return ownersReply(blocks), nil
+	reply := ownersReply(blocks)
+	s.mu.Unlock()
+	s.settleSizes(changed)
+	return reply, nil
 }
 
 // desiredSize is the size a client last asked a block to have
@@ -263,15 +276,29 @@ func (s *Server) applyOwnerSize(b *Block) {
 	}
 }
 
+// settleSizes applies the owners' sizes of blocks whose owner a request
+// may have changed, before the request answers (TERM-RESIZE-005). Called
+// without s.mu.
+func (s *Server) settleSizes(blocks []*Block) {
+	for _, b := range blocks {
+		if b.term != nil {
+			s.applyOwnerSize(b)
+		}
+	}
+}
+
 // applySize resizes the terminal. Unless always is set, a size it already
 // has changes nothing. Called with t.sizeMu held.
 func (t *termBlock) applySize(d desiredSize, always bool) {
+	cols, rows := t.size()
+	cw, ch := t.cellSize()
+	same := cols == d.cols && rows == d.rows && (d.cellW == nil || (cw == *d.cellW && ch == *d.cellH))
+	if same && !always {
+		return
+	}
 	if d.cellW != nil {
 		t.cellW.Store(uint32(*d.cellW))
 		t.cellH.Store(uint32(*d.cellH))
-	}
-	if cols, rows := t.size(); !always && cols == d.cols && rows == d.rows && d.cellW == nil {
-		return
 	}
 	t.resizeAnnounced(d.cols, d.rows)
 }
