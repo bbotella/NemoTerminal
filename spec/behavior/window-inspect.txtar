@@ -27,15 +27,16 @@ stderr 'unknown command "bogus" for "(rex|nemo) block"'
 stderr '^  (rex|nemo) block \[command\] \[flags\]$'
 
 cli window new -s insp two -- /bin/sh
+# Type only once the login shell shows its prompt, and read until the
+# output is there.
+until 20s '\S' cli block capture -s insp -w 1 -b right
+until 20s '\S' cli capture -s insp -w 2
 cli block send -s insp -w 1 -b right 'echo one-$((40+2))'
 cli block send-key -s insp -w 1 -b right enter
 cli send -s insp -w two 'echo two-$((40+3))'
 cli send-key -s insp -w two --action press enter
-sleep 3s
-cli block capture -s insp -w 1 -b right
-stdout '^one-42$'
-cli capture -s insp -w 2
-stdout '^two-43$'
+until 20s '^one-42$' cli block capture -s insp -w 1 -b right
+until 20s '^two-43$' cli capture -s insp -w 2
 ! cli send -s insp -w 1 -b nosuch x
 stderr 'not found'
 ! cli send -s insp -w 9 x

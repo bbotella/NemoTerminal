@@ -78,6 +78,7 @@ type termBlock struct {
 	outMu   sync.Mutex
 	subs    map[*subscriber]bool
 	outDone bool
+	ended   bool // the block is closing: no new rex.data.terminal.v1 connections
 	// For rex.data.terminal.v1 (data_rex.go): where the output stream is,
 	// and whether in-band events wait for it to leave a sequence.
 	esc           escTracker
@@ -540,6 +541,10 @@ func (t *termBlock) kill() {
 		return
 	}
 	t.killOnce.Do(func() {
+		// The block is going away: its rex.data.terminal.v1 connections
+		// end now, and no new one registers while the engine closes
+		// (DATA-TERM-007).
+		t.endRexStreams(closeBlockClosed, reasonBlockClosed)
 		pid := t.cmd.Process.Pid
 		select {
 		case <-t.procDone:
@@ -557,9 +562,6 @@ func (t *termBlock) kill() {
 		t.closePTY()
 		go t.vt.Close()
 	})
-	// The block is going away: its rex.data.terminal.v1 connections end
-	// now (DATA-TERM-007).
-	t.endRexStreams(closeBlockClosed, reasonBlockClosed)
 }
 
 func (t *termBlock) closePTY() {

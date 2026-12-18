@@ -42,6 +42,9 @@ const (
 
 var errStreamBusy = errors.New("the client already streams this block")
 
+// errBlockEnded is subscribeRex's answer once the block is closing.
+var errBlockEnded = errors.New("the block is closing")
+
 // nativeSnapshots reports whether the block's engine can serve
 // rex.data.terminal.v1.
 func (t *termBlock) nativeSnapshots() bool {
@@ -80,6 +83,9 @@ type rexChildExited struct {
 func (t *termBlock) subscribeRex(c *conn, nonce uint64) ([]byte, *subscriber, error) {
 	t.outMu.Lock()
 	defer t.outMu.Unlock()
+	if t.ended {
+		return nil, nil, errBlockEnded
+	}
 	for sub := range t.subs {
 		if sub.rex && sub.client == c && c != nil {
 			return nil, nil, errStreamBusy
@@ -248,13 +254,14 @@ func (t *termBlock) rexExitLocked() {
 }
 
 // endRexStreams closes every rex.data.terminal.v1 connection to the block
-// (the block is closing).
+// and refuses new ones (the block is closing).
 func (t *termBlock) endRexStreams(code websocket.StatusCode, reason string) {
 	if t == nil {
 		return
 	}
 	t.outMu.Lock()
 	defer t.outMu.Unlock()
+	t.ended = true
 	for sub := range t.subs {
 		if sub.rex {
 			sub.closeWith(code, reason)

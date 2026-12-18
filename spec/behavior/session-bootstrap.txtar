@@ -1,0 +1,99 @@
+# covers: TREE-BOOT-001 TREE-BOOT-002 TREE-BOOT-003 TREE-BOOT-004 TREE-BOOT-005
+# A client's first request: status, sessions, attachments and data tickets
+# in one reply; and session.detach.
+
+# No sessions: nothing is selected.
+ctl open empty
+ctl call empty session.bootstrap '{"event_scope":"session"}'
+stdout '"client_id": "'$empty_ID'"'
+stdout '"server_status": \{'
+stdout '"instance_id"'
+stdout '"sessions": \[\]'
+stdout '"selected_session": null'
+! stdout attached_sessions
+! stdout data_tickets
+
+cli new work
+cli ls -q
+stdoutvar SID
+cli split -s work
+cli window new -s work
+cli new other
+
+# The event scope is required.
+ctl open bad
+! ctl call bad session.bootstrap '{}'
+stdout '"code": "bad_request"'
+stdout 'event_scope must be \\"all\\" or \\"session\\"'
+! ctl call bad session.bootstrap '{"event_scope":"nope"}'
+stdout '"code": "bad_request"'
+! ctl call bad session.bootstrap '{"event_scope":"session","data_tickets":[{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"},{"creator_name":"a","data_ref_id":"x"}]}'
+stdout '"code": "bad_request"'
+stdout 'data_tickets has 9 entries, more than the limit of 8'
+
+# An empty attach list, as the app sends: nothing selected or attached,
+# but the session list comes back and events are watched.
+ctl open app
+ctl call app session.bootstrap '{"attach_session_ids":[],"data_tickets":[{"creator_name":"com.superlogical.terminal","data_ref_id":"terminal","subprotocol":"rex.data.terminal.v1"}],"event_scope":"session"}'
+stdout '"label": "work"'
+stdout '"label": "other"'
+stdout '"selected_session": null'
+! stdout attached_sessions
+! stdout data_tickets
+ctl call app session.list_clients '{"session_id":"'$SID'"}'
+! stdout '"client_id": "'$app_ID'"'
+
+# Listed sessions are attached in order, unknown IDs and repeats skipped;
+# every terminal block of every window gets a ticket for each matching entry.
+ctl open b
+ctl call b session.bootstrap '{"attach_session_ids":["'$SID'","session:01900000-0000-7000-8000-000000000000","'$SID'"],"data_tickets":[{"creator_name":"com.superlogical.terminal","data_ref_id":"terminal","subprotocol":"rex.data.terminal.v1"},{"creator_name":"com.example.none","data_ref_id":"x"}],"event_scope":"session"}'
+stdout '"selected_session": null'
+stdout -count=1 '"attached_sessions"'
+stdout -count=3 '"data_ref_id": "terminal"'
+stdout -count=3 '"subprotocol": "rex.data.terminal.v1"'
+stdout -count=3 '"expires_in_ms": 60000'
+! stdout '"data_ref_id": "x"'
+ctl call b session.list_clients '{"session_id":"'$SID'"}'
+stdout '"client_id": "'$b_ID'"'
+
+# Without a list, the preferred session is selected and attached; an
+# unknown preference falls back to the first session. A ticket entry
+# without a subprotocol gives tickets without one.
+ctl open c
+ctl call c session.bootstrap '{"preferred_session_id":"'$SID'","event_scope":"all","data_tickets":[{"creator_name":"com.superlogical.terminal","data_ref_id":"terminal"}]}'
+stdout '"selected_session": \{'
+stdout '"session_id": "'$SID'"'
+! stdout attached_sessions
+stdout -count=3 '"data_ref_id": "terminal"'
+! stdout subprotocol
+ctl call c session.list_clients '{"session_id":"'$SID'"}'
+stdout '"client_id": "'$c_ID'"'
+ctl open e
+ctl call e session.bootstrap '{"preferred_session_id":"session:01900000-0000-7000-8000-000000000000","event_scope":"session"}'
+stdout '"selected_session": \{'
+stdout '"label": "work"'
+
+# session.detach ends an attachment; it is idempotent, and needs a session_id.
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl open d
+ctl call d session.attach '{"session_id":"'$SID'"}'
+ctl call d session.detach '{"session_id":"'$SID'"}'
+stdout '^\{\}$'
+! ctl call d session.view '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+ctl call d session.detach '{"session_id":"'$SID'"}'
+stdout '^\{\}$'
+ctl call d session.detach '{"session_id":"session:01900000-0000-7000-8000-000000000000"}'
+stdout '^\{\}$'
+! ctl call d session.detach '{}'
+stdout '"code": "bad_request"'
+stdout 'session_id is required'
+ctl events w client_disconnected
+stdout -count=1 '"client_id":"'$d_ID'"'
+
+# A connection that watches every session stays attached to them.
+ctl call d session.attach_all '{"event_scope":"session"}'
+ctl call d session.detach '{"session_id":"'$SID'"}'
+ctl call d session.view '{"session_id":"'$SID'"}'
+stdout '"revision"'

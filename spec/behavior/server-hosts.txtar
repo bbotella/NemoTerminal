@@ -1,0 +1,7 @@
+# covers: SRV-HOSTS-001
+# A server without hosts lists none, with the hash of the empty list.
+
+ctl open a
+ctl call a hosts.list '{}'
+stdout '"hosts": \[\]'
+stdout '"hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"'

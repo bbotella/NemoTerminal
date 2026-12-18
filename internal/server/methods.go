@@ -4,6 +4,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -31,6 +33,9 @@ func init() {
 		"session.create":           (*Server).mSessionCreate,
 		"session.list":             (*Server).mSessionList,
 		"session.attach":           (*Server).mSessionAttach,
+		"session.bootstrap":        (*Server).mSessionBootstrap,
+		"hosts.list":               (*Server).mHostsList,
+		"session.detach":           (*Server).mSessionDetach,
 		"session.view":             (*Server).mSessionView,
 		"session.list_clients":     (*Server).mSessionListClients,
 		"session.new_window":       (*Server).mNewWindow,
@@ -246,6 +251,13 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	n := len(s.sessions)
 	s.mu.Unlock()
 	return o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)}), nil
+}
+
+// mHostsList reports the server's host list, which nemo does not keep
+// (SRV-HOSTS-001).
+func (s *Server) mHostsList(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	sum := sha256.Sum256([]byte("[]"))
+	return o("hosts", []any{}, "hash", hex.EncodeToString(sum[:])), nil
 }
 
 func (s *Server) mVersion(c *conn, _ json.RawMessage) (any, *proto.Error) {
@@ -478,10 +490,7 @@ func (s *Server) mSessionAttach(c *conn, payload json.RawMessage) (any, *proto.E
 	if perr != nil {
 		return nil, perr
 	}
-	if !sess.clients[c] {
-		sess.clients[c] = true
-		s.emit(sess, "client_connected", o("client_id", c.id, "principal", c.principal, "connected_at", c.connected.Format("2006-01-02T15:04:05.999999Z07:00")))
-	}
+	s.attachLocked(sess, c)
 	return o("client_id", c.id, "view", s.viewJSON(sess)), nil
 }
 

@@ -70,6 +70,25 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if b, _ := findAnyBlock(sess, req.BlockID); b == nil || b.term == nil {
 		return nil, proto.Errorf("not_found", "block %s not found in session %s", req.BlockID, sess.ID)
 	}
+	return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
+}
+
+// stillAttached reports whether the client that asked for tk is still
+// attached to the ticket's session. A client that leaves after this check
+// closes the stream itself (dropClientStreams, session.detach).
+func (s *Server) stillAttached(tk *ticket) bool {
+	if tk.client == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, _ := s.session(tk.sessionID)
+	return s.conns[tk.client] && sess != nil && sess.clients[tk.client]
+}
+
+// newTicket grants c one data connection to a block of sess and returns
+// the ticket (DATA-TICKET-001/002). Called with s.mu held.
+func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol string) string {
 	raw := make([]byte, proto.TicketBytes)
 	_, _ = rand.Read(raw)
 	if s.tickets == nil {
@@ -82,11 +101,11 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 		}
 	}
 	s.tickets[string(raw)] = &ticket{
-		uid: c.principal.UID, sessionID: sess.ID, blockID: req.BlockID,
-		dataRef: req.DataRefID, subprotocol: req.Subprotocol, expires: now.Add(ticketLifetime),
+		uid: c.principal.UID, sessionID: sess.ID, blockID: blockID,
+		dataRef: dataRef, subprotocol: subprotocol, expires: now.Add(ticketLifetime),
 		client: c,
 	}
-	return o("ticket", base64.RawURLEncoding.EncodeToString(raw), "expires_in_ms", ticketLifetime.Milliseconds()), nil
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 // handleData serves /api/data (DATA-HS-001..003).
@@ -168,6 +187,13 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errStreamBusy):
 			reject(proto.RejectBusy, websocket.StatusPolicyViolation)
 			return
+		case errors.Is(err, errBlockEnded):
+			// The block closed after the ticket was looked up.
+			if ws.Write(ctx, websocket.MessageBinary, acc.Marshal()) == nil {
+				ws.Close(closeBlockClosed, reasonBlockClosed)
+			}
+			ws.CloseNow()
+			return
 		case err != nil:
 			// No snapshot, for example inside a sequence longer than the
 			// engine keeps: accepted, then closed (DATA-TERM-007).
@@ -177,6 +203,16 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 			ws.CloseNow()
 			return
 		}
+	}
+	if sub != nil && !s.stillAttached(tk) {
+		// The ticket's client left the session before the subscriber was
+		// registered, so leaving did not close it (DATA-TERM-007).
+		b.term.unsubscribe(sub)
+		if ws.Write(ctx, websocket.MessageBinary, acc.Marshal()) == nil {
+			ws.Close(websocket.StatusGoingAway, reasonCanceled)
+		}
+		ws.CloseNow()
+		return
 	}
 	if err := ws.Write(ctx, websocket.MessageBinary, acc.Marshal()); err != nil {
 		if sub != nil {

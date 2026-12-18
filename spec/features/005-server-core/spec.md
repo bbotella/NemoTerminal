@@ -108,6 +108,14 @@ entry has `name`, `title`, `description`, `host_id` (the server's host ID), `fla
 reports). Titles and descriptions are nemo's own words. The reference also lists the `fs`, `onboarding`
 and `tunnel` creators, which nemo does not have.
 
+### SRV-HOSTS-001: hosts.list
+Verification: conformance
+Source: rex-observed for a server with no hosts; nemo-choice beyond it. `hosts.list` returns
+`{"hosts": [...], "hash": HASH}`, where HASH is the lowercase hex SHA-256 of the `hosts` array's JSON
+(`[]` for none), which a client compares to see whether the list changed. nemo keeps no host list, so
+it always returns `{"hosts": [], "hash": "4f53cda1…"}` (the hash of `[]`); the Rex app asks for it once
+it connects. `hosts.put` and `hosts.remove` are not implemented (DEV-057).
+
 ### SRV-CLIENT-001: client.list
 Verification: conformance
 `client.list` returns `{"clients":[…]}`, the open control connections in the order they connected. Each

@@ -15,6 +15,9 @@
 // stdout in $NAME. $NEMO_TEST_CLI names the CLI binary, for scenarios that
 // run it in the background with `exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK ... &NAME&`.
 //
+// `until DURATION REGEX cli ARGS...` repeats a CLI command until its stdout
+// matches, instead of sleeping a fixed time.
+//
 // `[impl:NAME]` is true when NEMO_IMPL is NAME (nemo, rex or rex-cli).
 //
 // `ctl` drives raw control connections, for what no CLI command does (see
@@ -30,6 +33,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -226,6 +230,37 @@ func TestScenarios(t *testing.T) {
 			"ctl": ctls.cmd,
 			// data opens and reads data connections (data_test.go).
 			"data": dataCmd(ctls),
+			// until DURATION REGEX cli ARGS... runs the CLI command until
+			// its stdout matches REGEX, for at most DURATION; the last
+			// stdout stays. It replaces fixed sleeps before reading what a
+			// program has printed.
+			"until": func(ts *testscript.TestScript, neg bool, args []string) {
+				if len(args) < 4 || args[2] != "cli" {
+					ts.Fatalf("usage: until DURATION REGEX cli ARGS...")
+				}
+				d, err := time.ParseDuration(args[0])
+				ts.Check(err)
+				re, err := regexp.Compile("(?m)" + args[1])
+				ts.Check(err)
+				sock := ts.Getenv("NEMO_TEST_SOCK")
+				deadline := time.Now().Add(d)
+				for {
+					err := ts.Exec(cliBin, append([]string{"-S", sock}, args[3:]...)...)
+					if err == nil && re.MatchString(ts.ReadFile("stdout")) {
+						if neg {
+							ts.Fatalf("unexpected match")
+						}
+						return
+					}
+					if time.Now().After(deadline) {
+						if neg {
+							return
+						}
+						ts.Fatalf("no match for %q within %v", args[1], d)
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			},
 			// sleep DURATION pauses the script.
 			"sleep": func(ts *testscript.TestScript, neg bool, args []string) {
 				if len(args) != 1 {

@@ -268,6 +268,7 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 	for {
 		typ, data, err := ws.Read(ctx)
 		if err != nil {
+			c.srv.log.Debug("control connection ended", "client_id", c.id, "err", err)
 			if websocket.CloseStatus(err) != -1 || ctx.Err() != nil {
 				return false
 			}

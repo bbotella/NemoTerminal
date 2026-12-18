@@ -496,8 +496,8 @@ its own `bad_request` messages; nemo reports them as sessions not found.)
 Verification: unit, conformance
 Source: rex-observed. Attachment belongs to one connection: another connection of the same user is not
 attached because this one is. A connection is attached to a session from its `session.attach` until it
-closes; attaching again changes nothing. (The reference also ends it with `session.detach`, after which
-the session's methods are refused again; nemo does not implement `session.detach` yet.) Creating a session does not attach its creator, so a client
+closes or detaches (TREE-BOOT-005); attaching again changes nothing. `session.bootstrap` attaches too
+(TREE-BOOT-002). Creating a session does not attach its creator, so a client
 that creates a session and then changes it attaches in between, as the CLI does. A connection that
 called `session.attach_all` (either scope) counts as attached to every session, including sessions
 created after the call, until it closes. A destroyed session is `session_not_found` for everyone.
@@ -517,6 +517,50 @@ script's session before the script starts (LUA-SCRIPT-001); a script that reache
 attaches to it itself. Requests that the server makes for itself, without any connection, are not
 checked (nemo-choice; nemo makes none today).
 
+
+### TREE-BOOT-001: Bootstrap reply
+Verification: conformance
+Source: rex-observed. `session.bootstrap` is meant as a client's first request. It needs `event_scope`
+(`all` or `session`; anything else, or none, is `bad_request` saying `event_scope must be "all" or
+"session"`) and starts watching events as `session.attach_all` with that scope does (EVT-ALL-001). The
+reply has, in this order: `client_id`; `server_status`, what `server.status` reports; `attach_all`,
+`{"sessions": [...]}` with each session's `session_id` and `label` as `session.attach_all` returns them;
+`selected_session`; `attached_sessions` when there are any; `data_tickets` when there are any.
+
+### TREE-BOOT-002: Which sessions are attached
+Verification: conformance
+Source: rex-observed. With `attach_session_ids` (an array, even an empty one), the connection attaches to
+each listed session in order, skipping IDs that name no session and repeats; `selected_session` is
+`null`, and `attached_sessions` lists `{"session": {"session_id", "label"}, "view": VIEW}` for each, where
+VIEW is what `session.view` returns. Without it, the session named by `preferred_session_id` is attached,
+or, when that names none or is absent, the first session; `selected_session` is that session in the same
+`{"session", "view"}` form, or `null` when the server has no session. An attached session announces the
+client as `session.attach` does (TREE-ATTACH-003).
+
+### TREE-BOOT-003: Data tickets
+Verification: conformance
+Source: rex-observed. `data_tickets` asks for at most 8 kinds of data connection, each
+`{"creator_name", "data_ref_id", "subprotocol"?}`; more is `bad_request` (`data_tickets has N entries,
+more than the limit of 8`). For every attached session, every block placed in its windows whose creator
+is `creator_name` gets a ticket as `data.connect` would give it (DATA-TICKET-001), listed as
+`{"session_id", "block_id", "data_ref_id", "subprotocol"?, "ticket", "expires_in_ms"}`;
+`subprotocol` is left out when the request left it out. A request matching no block gives no tickets
+and no `data_tickets` field. (The reference does not check `data_ref_id` here; nemo does not either.)
+
+### TREE-BOOT-004: Bootstrap without sessions
+Verification: conformance
+Source: rex-observed. On a server with no session, `attach_all.sessions` is `[]` and `selected_session` is
+`null`; the connection still watches events, so it learns of sessions created later.
+
+### TREE-BOOT-005: Detaching
+Verification: conformance
+Source: rex-observed; nemo-choice for the ownership reason. `session.detach` with a `session_id` ends the
+connection's attachment to that session and replies `{}`: the session's other clients get
+`client_disconnected` for it, blocks it owned there are released (`block_owner_changed` with reason
+`disconnect`, as for a closed connection), and the session's methods are refused again (TREE-ATTACH-001).
+Detaching from a session it is not attached to, or that does not exist, also replies `{}` and announces
+nothing. A missing `session_id` is `bad_request`. A connection that called `session.attach_all` stays
+attached to every session through it.
 ## Limits
 
 ### TREE-CAP-001: At most 64 sessions

@@ -101,11 +101,13 @@ rex.set("terminal.program", "nemo")
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
 - Where nemo behaves differently, the difference is deliberate and recorded in
   [`spec/deviations.md`](spec/deviations.md). The main one today: nemo has no SSH or remote servers yet.
-- Rex's terminal stream (`rex.data.terminal.v1`, what Rex's apps attach with) is served by builds with
-  the libghostty-vt engine (see [Terminal engines](#terminal-engines)); its traffic matches the
-  reference's, but attaching the Rex app itself to nemo has not been tried yet. Panes of the cvt engine,
-  and plain `go build` binaries, refuse it and offer nemo's own stream (`nemo.data.terminal.v1`), which
-  `nemo attach` uses with either engine.
+- The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine (see
+  [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
+  Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,
+  where you can open panes, type in them and split them. Taking over a pane's size from another client
+  (`session.own_block`) and focus reports (`block.event`) are not implemented yet. Panes of the cvt
+  engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
+  nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
 
 ### Performance
 

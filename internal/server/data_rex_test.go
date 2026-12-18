@@ -404,3 +404,43 @@ func TestRexStreamSnapshotFails(t *testing.T) {
 		t.Errorf("close = %d %q (%v)", code, reason, err)
 	}
 }
+
+// Detaching ends the client's streams in that session, and a ticket used
+// after its client detached is accepted, then closed.
+//
+// covers: DATA-TERM-007, TREE-BOOT-005
+func TestRexStreamEndsOnDetach(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	cr := c.createSession("rex", cmdBlock("/bin/sh", "-c", "exec cat"))
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	c.attach(sid)
+	r, err := openRex(t, c, ts.ep, sid, bid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.call("session.detach", map[string]any{"session_id": sid}, nil)
+	r.read(5*time.Second, func() bool { return false })
+	if code, reason := closeStatus(r.err); code != websocket.StatusGoingAway || reason != "data provider canceled" {
+		t.Errorf("after session.detach: %d %q (%v)", code, reason, r.err)
+	}
+
+	c.attach(sid)
+	var tk struct {
+		Ticket string `json:"ticket"`
+	}
+	c.call("data.connect", map[string]any{"session_id": sid, "block_id": bid, "data_ref_id": "terminal",
+		"subprotocol": proto.DataTerminalRex}, &tk)
+	c.call("session.detach", map[string]any{"session_id": sid}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d, err := clientcore.DialData(ctx, ts.ep, tk.Ticket, proto.DataTerminalRex)
+	if err != nil {
+		t.Fatalf("a ticket of a detached client: %v, want ACCEPT then a close", err)
+	}
+	defer d.Close()
+	_, err = d.ReadRaw(ctx)
+	if code, reason := closeStatus(err); code != websocket.StatusGoingAway || reason != "data provider canceled" {
+		t.Errorf("a ticket of a detached client: %d %q (%v)", code, reason, err)
+	}
+}
