@@ -43,6 +43,7 @@ var (
 	only     = flag.String("only", "", "comma-separated workloads to run (default all)")
 	sampleTo = flag.String("sample", "", "directory for macOS sample(1) CPU profiles of the throughput workloads")
 	outJSON  = flag.String("json", "", "write all results as JSON to this file")
+	pprofTo  = flag.String("pprof", "", "directory for Go CPU profiles of nemo servers (servers whose name starts with nemo), one per workload run")
 	tmpDir   = flag.String("tmpdir", "/tmp", "directory for the servers' sockets, homes and state (keep it short: socket paths are limited)")
 )
 
@@ -57,6 +58,9 @@ type server struct {
 	ready     time.Duration
 	env       []string // the servers' environment, also used for CLI runs
 }
+
+// profN numbers the CPU profiles of a run.
+var profN int
 
 func start(name, bin string) (*server, error) {
 	dir, err := os.MkdirTemp(*tmpDir, "nb-")
@@ -79,8 +83,13 @@ func start(name, bin string) (*server, error) {
 	env = append(env, "HOME="+home, "SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8",
 		"NEMO_RUNTIME_DIR="+filepath.Join(dir, "r"), "REX_RUNTIME_DIR="+filepath.Join(dir, "r"))
 	s.env = env
-	s.cmd = exec.Command(bin, "server", "run", "--listen", "unix://"+s.sock,
-		"--state-dir", filepath.Join(dir, "state"), "--config", filepath.Join(dir, "init.lua"), "--restore=false")
+	args := []string{"server", "run", "--listen", "unix://" + s.sock,
+		"--state-dir", filepath.Join(dir, "state"), "--config", filepath.Join(dir, "init.lua"), "--restore=false"}
+	if *pprofTo != "" && strings.HasPrefix(name, "nemo") {
+		profN++
+		args = append(args, "--cpuprofile", filepath.Join(*pprofTo, fmt.Sprintf("%s-%03d.prof", name, profN)))
+	}
+	s.cmd = exec.Command(bin, args...)
 	s.cmd.Env, s.cmd.Dir = env, home
 	logf, _ := os.Create(filepath.Join(dir, "server.log"))
 	s.cmd.Stdout, s.cmd.Stderr = logf, logf

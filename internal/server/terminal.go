@@ -446,6 +446,7 @@ var errWriteTimeout = errors.New("the program is not reading its input")
 func (t *termBlock) readLoop() {
 	defer close(t.readerDone)
 	buf := make([]byte, 32*1024)
+	var pace readPacer
 	for {
 		n, err := t.ptmx.Read(buf)
 		if n > 0 {
@@ -455,11 +456,63 @@ func (t *termBlock) readLoop() {
 			t.outMu.Unlock()
 			t.noteActivity()
 			t.scanStatus(buf[:n])
+			if d := pace.after(n, time.Now()); d > 0 {
+				time.Sleep(d)
+			}
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+// readPacer says how long to wait before reading a PTY again. A program
+// writing to a terminal is usually line buffered: read at once, the PTY
+// gives a line (a few bytes) per read, and the reads cost more CPU than
+// the output itself. A short pause after a small read lets the next lines
+// gather. It comes after the output read is handled, so an echo is never
+// delayed. A PTY holds about 1 KiB (macOS) to 4 KiB (Linux), so a fast
+// writer would fill it during a pause and wait: when reads after pauses
+// come back nearly full fastReads times running, the pause is cut to
+// fastPause for a while. (A line-at-a-time writer such as seq gathers
+// about 300 bytes in a pause, and only rarely a full PTY.) On an M1 this
+// takes the server's CPU for printing 3M short lines from 4.6 s to 0.7 s,
+// and for 86 MiB of base64 from 2.0 s to 1.1 s.
+type readPacer struct {
+	paused   bool      // the last read followed a pause
+	full     int       // reads after pauses that came back nearly full, running
+	fastTill time.Time // pauses are fastPause before this
+}
+
+const (
+	smallRead = 512                   // a read this short may be followed by a pause
+	fullRead  = 1000                  // a read this long after a pause means a fast writer
+	readPause = 20 * time.Microsecond // the pause
+	fastPause = 5 * time.Microsecond  // the pause for a fast writer
+	fastReads = 3                     // nearly full reads after pauses that mean a fast writer
+	fastSpell = 10 * time.Millisecond // how long a fast writer gets the short pause
+)
+
+func (p *readPacer) after(n int, now time.Time) time.Duration {
+	if p.paused {
+		if n >= fullRead {
+			p.full++
+		} else {
+			p.full = 0
+		}
+		if p.full >= fastReads {
+			p.full, p.fastTill = 0, now.Add(fastSpell)
+		}
+	}
+	p.paused = false
+	switch {
+	case n >= smallRead:
+		return 0
+	case now.Before(p.fastTill):
+		return fastPause
+	}
+	p.paused = true
+	return readPause
 }
 
 // waitLoop reports the exit after the last output has been read

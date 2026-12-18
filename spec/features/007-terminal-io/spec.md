@@ -84,6 +84,12 @@ Every byte the process writes MUST be fed, in order, to the block's VT emulator 
 chosen by CFG-SET-005), which keeps the screen, the alternate screen and the scrollback. Replies the emulator
 generates (DA, DSR, …) MUST be written back to the PTY.
 
+The server reads the PTY as soon as output arrives, so output is never held back before it is handled. After
+a read of under 512 bytes it waits 20 µs before reading again, so the lines of a program that writes one at a
+time are read together rather than one per read (nemo-choice). When three reads running after such a wait
+come back with 1,000 bytes or more, the writer is filling the PTY during the wait; the wait is then 5 µs for
+the next 10 ms.
+
 The scrollback has two bounds, which every engine MUST keep: a line limit (100,000 rows) and a memory budget
 of 64 MiB (67108864 bytes). Rows leave it only from the oldest end, and a soft-wrapped line is bounded the same
 way, row by row, however long it is. How many rows the budget holds, and how closely the line limit is kept,

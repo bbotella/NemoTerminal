@@ -60,6 +60,11 @@ Each release's section is also its notes on GitHub.
 - Faster bulk transfers: `cp` and `forward` now move 1.8 to 2.2 GB/s, four times what they did, with a
   third of the CPU. Connections over a Unix socket get 512 KiB kernel buffers (macOS gives 8 KiB), and
   byte streams are read into reused buffers instead of a new one per message.
+- Less CPU for terminal output. A program writing to a terminal usually writes a line at a time, and the
+  server used to read each line on its own; it now waits a few microseconds after a short read so lines
+  arrive together, waiting less when the writer is fast (TERM-VT-001), and its own scans of the output skip
+  plain text instead of stepping through every byte. Printing 3M short lines costs the server 0.8 s of CPU
+  instead of 4.6 s, and 86 MiB of base64 1.1 s instead of 2.0 s (libghostty-vt build).
 - Keys echo at once when typed back to back (key repeat, pastes): a terminal stream now holds output back
   only after a batch of 4 KiB or more, or after 16 small ones (or 4 KiB of them) within 2 ms, not after
   every batch (DATA-TERM-003). Back-to-back echoes took 2.5 ms; they take 0.2 ms.

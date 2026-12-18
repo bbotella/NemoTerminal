@@ -52,3 +52,43 @@ func TestPacer(t *testing.T) {
 		t.Fatalf("a small batch in a new interval waits %v", w)
 	}
 }
+
+// covers: TERM-VT-001
+func TestReadPacer(t *testing.T) {
+	var p readPacer
+	now := time.Unix(1000, 0)
+	if d := p.after(4096, now); d != 0 {
+		t.Fatalf("a large read is followed by a pause of %v", d)
+	}
+	if d := p.after(20, now); d != readPause {
+		t.Fatalf("a small read is followed by %v", d)
+	}
+	// A slow writer: small reads after pauses keep the long pause, and
+	// one full read now and then changes nothing.
+	for i := 0; i < 10; i++ {
+		n, want := 300, readPause
+		if i == 5 {
+			n, want = 1024, 0
+		}
+		if d := p.after(n, now); d != want {
+			t.Fatalf("slow writer, read %d (%d bytes): pause %v, want %v", i, n, d, want)
+		}
+		if n >= smallRead {
+			p.after(20, now) // back to pausing
+		}
+	}
+	// A fast writer fills the PTY in every pause: after fastReads such
+	// reads the pause is short, for fastSpell.
+	var q readPacer
+	q.after(20, now)
+	for i := 0; i < fastReads; i++ {
+		q.after(1024, now)
+		q.after(100, now) // the next small read pauses again
+	}
+	if d := q.after(100, now); d != fastPause {
+		t.Fatalf("a fast writer's small read is followed by %v", d)
+	}
+	if d := q.after(100, now.Add(fastSpell)); d != readPause {
+		t.Fatalf("after the fast spell the pause is %v", d)
+	}
+}

@@ -56,7 +56,16 @@ const (
 )
 
 func (sc *oscScanner) scan(p []byte, emit func(scanEvent)) {
-	for _, c := range p {
+	for i := 0; i < len(p); i++ {
+		if sc.state == scGround {
+			// Only ESC leaves the ground state: skip to the next one.
+			k := bytes.IndexByte(p[i:], 0x1b)
+			if k < 0 {
+				return
+			}
+			i += k
+		}
+		c := p[i]
 		switch sc.state {
 		case scGround:
 			if c == 0x1b {

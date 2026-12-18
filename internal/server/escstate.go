@@ -3,6 +3,8 @@
 
 package server
 
+import "bytes"
+
 // escTracker follows a program's output just far enough to tell whether a
 // terminal reading it is between sequences: not inside an escape or control
 // sequence, a control string (OSC, DCS, SOS, PM, APC) or a UTF-8 character.
@@ -32,8 +34,37 @@ func (e *escTracker) Ground() bool { return e.st == stGround && e.utf8 == 0 }
 
 // Feed advances over p.
 func (e *escTracker) Feed(p []byte) {
-	for _, b := range p {
-		e.step(b)
+	for len(p) > 0 {
+		if e.st != stGround {
+			e.step(p[0])
+			p = p[1:]
+			continue
+		}
+		// Between sequences only ESC starts one; CAN, SUB and the
+		// bytes of characters change only the count of continuation
+		// bytes still expected. A byte that is not a continuation sets
+		// that count whatever it was, so the count after the text is
+		// found by stepping from the last such byte.
+		k := bytes.IndexByte(p, 0x1b)
+		text := p
+		if k >= 0 {
+			text = p[:k]
+		}
+		j := len(text) - 1
+		for j >= 0 && text[j]&0xc0 == 0x80 && len(text)-j <= 4 {
+			j--
+		}
+		if j < 0 || len(text)-j > 4 {
+			j = 0 // a run of continuation bytes: step it all
+		}
+		for _, b := range text[j:] {
+			e.step(b)
+		}
+		if k < 0 {
+			return
+		}
+		e.step(0x1b)
+		p = p[k+1:]
 	}
 }
 
