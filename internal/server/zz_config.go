@@ -17,7 +17,6 @@ import (
 	"os"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -35,6 +34,7 @@ func init() {
 	add("client.keymap", (*Server).mClientKeymap)
 	add("client.action", (*Server).mClientAction)
 	add("client.perform", (*Server).mClientPerform)
+	add("client.reply", (*Server).mClientReply)
 	add("client.set_script", (*Server).mClientSetScript)
 	add("server.config_reload", (*Server).mConfigReload)
 	// server.status reports the live config generation and hash
@@ -218,6 +218,18 @@ func (s *Server) mClientKeymap(c *conn, payload json.RawMessage) (any, *proto.Er
 	luaActions := good.LuaActions()
 	var known map[string]nlua.KeymapAction
 	if req.Actions != nil {
+		// The client's own actions, kept for client.inspect and
+		// client.perform (CFG-PERFORM-001).
+		args := map[string]any{}
+		for _, a := range req.Actions {
+			args[a.Name] = a.Args
+		}
+		s.mu.Lock()
+		c.declared, c.declaredArgs = req.Actions, args
+		if len(req.Actions) == 0 {
+			c.declared, c.declaredArgs = nil, nil // an empty list holds the client to nothing
+		}
+		s.mu.Unlock()
 		known = map[string]nlua.KeymapAction{}
 		for _, a := range req.Actions {
 			known[a.Name] = a
@@ -266,6 +278,9 @@ func (ic inprocCaller) Call(ctx context.Context, method string, payload any) (js
 		raw = b
 	}
 	res, perr := ic.s.dispatch(ic.c, method, raw)
+	if f, ok := res.(deferred); ok && perr == nil {
+		res, perr = f() // a client.perform from Lua waits for its answer
+	}
 	if perr != nil {
 		return nil, errors.New(perr.Message)
 	}
@@ -424,40 +439,6 @@ func knownCreators() map[string]bool {
 		m[e.Name()] = true
 	}
 	return m
-}
-
-// ---- client.perform ------------------------------------------------------------
-
-// mClientPerform forwards an action request to a client. Since nemo has
-// no app clients yet, every such request fails (CFG-CLIENT-001).
-func (s *Server) mClientPerform(c *conn, payload json.RawMessage) (any, *proto.Error) {
-	var req struct {
-		ClientID string `json:"client_id"`
-		Action   string `json:"action"`
-	}
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	if req.ClientID == "" {
-		return nil, proto.Errorf("bad_request", "client_id is required")
-	}
-	if !proto.IsID(req.ClientID, "client") {
-		return nil, proto.Errorf("bad_request", "netapi: decoding args for \"client.perform\": invalid client ID %q", req.ClientID)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for cl := range s.conns {
-		if cl.id == req.ClientID && !cl.lostAt.IsZero() {
-			// A lost client cannot act until it is back (SRV-CLIENT-004).
-			name := strings.TrimSpace(cl.info.Name + " " + cl.info.Version)
-			if cl.info.Label != "" {
-				name = strconv.Quote(cl.info.Label)
-			}
-			// Observed with status 409, not the code's usual 503.
-			return nil, &proto.Error{Code: "client_unavailable", Message: name + " is waiting to reconnect", Status: 409}
-		}
-	}
-	return nil, proto.Errorf("not_found", "client %s not found", req.ClientID)
 }
 
 // ---- client.set_script -------------------------------------------------------

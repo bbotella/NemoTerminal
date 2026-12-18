@@ -1,0 +1,96 @@
+# covers: CFG-PERFORM-001 CFG-PERFORM-002 CFG-PERFORM-003 CFG-PERFORM-004
+# One client asks another to perform its actions; the target answers with
+# client.reply.
+ctl open w {"kind":"app","name":"Probe","version":"1","label":"Lap"}
+ctl open x
+ctl open v
+ctl call v session.attach_all '{"event_scope":"all"}'
+
+# Declared actions are kept, reported, and enforced.
+ctl call w client.keymap '{"actions":[{"name":"pane.split","title":"Split"},{"name":"demo.echo","args":{"type":"object","properties":{"n":{"type":"integer"}}}}]}'
+ctl call x client.inspect '{"client_id":"'$w_ID'"}'
+stdout '"name": "demo.echo"'
+! ctl call x client.perform '{"client_id":"'$w_ID'","action":"nope"}'
+stdout '"code": "not_supported"'
+stdout '"message": "\\"Lap\\" does not offer \\"nope\\""'
+stdout '"status": 400'
+! ctl call x client.perform '{"client_id":"'$w_ID'","action":"demo.echo","args":{"n":"x"}}'
+stdout '"message": "arguments for \\"demo.echo\\": \\"n\\" must be integer, not string"'
+! ctl call x client.perform '{"client_id":"'$w_ID'"}'
+stdout '"message": "action is required"'
+! ctl call x client.perform '{"client_id":"'$w_ID'","action":"pane.split","timeout_ms":-5}'
+stdout '"message": "timeout_ms must not be negative"'
+
+# A call is sent as client_perform_requested and answered with a result.
+ctl send x client.perform '{"client_id":"'$w_ID'","action":"demo.echo","args":{"n":5},"origin":"key","session_id":"session:01a2891a-33b1-7177-a6ec-4658a5b6eb66"}'
+ctl wait w client_perform_requested
+stdout '"call_id":"1","action":"demo.echo","args":\{"n":5\},"origin":"key","session_id":"session:01a2891a-33b1-7177-a6ec-4658a5b6eb66","requester":\{"client_id":"'$x_ID'"'
+# The requester goes on with other requests while it waits.
+ctl call x session.list '{}'
+ctl call w client.reply '{"call_id":"1","result":{"echo":5}}'
+cmp stdout empty.json
+ctl recv x
+stdout '"echo": 5'
+stdout '"performed_by": "'$w_ID'"'
+! ctl call w client.reply '{"call_id":"1","result":1}'
+stdout '"code": "not_found"'
+stdout 'no call \\"1\\" is waiting for a reply: it was never made, was already answered, or timed out'
+
+# Replies must set exactly one of result and error.
+ctl send x client.perform '{"client_id":"'$w_ID'","action":"pane.split"}'
+ctl wait w client_perform_requested call_id
+stdout '^2$'
+! ctl call w client.reply '{"call_id":"2"}'
+stdout 'the reply to call \\"2\\" must set exactly one of result and error'
+! ctl call x client.reply '{"call_id":"2","result":1}'
+stdout '"code": "not_found"'
+ctl call w client.reply '{"call_id":"2","error":{"code":"refused","message":"no thanks"}}'
+! ctl recv x
+stdout '"code": "refused"'
+stdout '"status": 403'
+
+# An empty error code is internal; a null result is left out.
+ctl send x client.perform '{"client_id":"'$w_ID'","action":"pane.split"}'
+ctl wait w client_perform_requested call_id
+stdout '^3$'
+ctl call w client.reply '{"call_id":"3","error":{"code":"","message":"boom"}}'
+! ctl recv x
+stdout '"code": "internal"'
+ctl send x client.perform '{"client_id":"'$w_ID'","action":"pane.split"}'
+ctl wait w client_perform_requested call_id
+stdout '^4$'
+ctl call w client.reply '{"call_id":"4","result":null}'
+ctl recv x
+! stdout result
+
+# A call that is not answered in time.
+! ctl call x client.perform '{"client_id":"'$w_ID'","action":"pane.split","timeout_ms":200}'
+stdout '"code": "timeout"'
+stdout '"message": "\\"Lap\\" did not answer within 200ms"'
+ctl wait w client_perform_requested call_id
+stdout '^5$'
+! ctl call w client.reply '{"call_id":"5","result":null}'
+stdout '"code": "not_found"'
+
+# A target that goes away fails the call it was sent.
+ctl send x client.perform '{"client_id":"'$w_ID'","action":"pane.split"}'
+ctl wait w client_perform_requested call_id
+stdout '^6$'
+ctl close w
+! ctl recv x
+stdout '"code": "client_unavailable"'
+stdout '"message": "\\"Lap\\" lost its connection before it answered"'
+
+# Followers of every client hear how each call ended, refusals included.
+ctl call v session.list '{}'
+ctl events v client_performed
+stdout '"action":"nope",.*"outcome":"refused","error":\{"code":"not_supported"'
+stdout '"outcome":"refused","error":\{"code":"bad_request","message":"arguments for'
+stdout '"action":"demo.echo",.*"outcome":"performed"'
+stdout '"outcome":"refused","error":\{"code":"refused","message":"no thanks"\}'
+stdout '"outcome":"failed","error":\{"code":"internal","message":"boom"\}'
+stdout '"outcome":"timeout","error":\{"code":"timeout"'
+stdout '"outcome":"failed","error":\{"code":"client_unavailable"'
+
+-- empty.json --
+{}

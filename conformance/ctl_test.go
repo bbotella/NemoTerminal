@@ -124,6 +124,88 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 		cs.put(ts, name, c)
 		ts.Setenv(name+"_ID", w.Client.ID)
 		writeStdout(ts, indent(welcome))
+	case "send":
+		// send writes a request without waiting; recv reads its answer.
+		if len(args) < 3 {
+			ts.Fatalf("usage: ctl send NAME METHOD [PAYLOAD]")
+		}
+		c := cs.get(ts, name)
+		payload := "{}"
+		if len(args) > 3 {
+			payload = args[3]
+		}
+		c.n++
+		msg := `{"type":"request","id":"ctl-` + strconv.Itoa(c.n) + `","method":` + quote(args[2]) + `,"payload":` + payload + `}`
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ts.Check(c.ws.Write(ctx, websocket.MessageText, []byte(msg)))
+	case "recv":
+		c := cs.get(ts, name)
+		select {
+		case resp := <-c.resps:
+			var m struct {
+				Payload json.RawMessage `json:"payload"`
+				Error   json.RawMessage `json:"error"`
+			}
+			ts.Check(json.Unmarshal(resp, &m))
+			if m.Error != nil {
+				writeStdout(ts, indent(m.Error))
+				if !neg {
+					ts.Fatalf("ctl recv: the request failed: %s", m.Error)
+				}
+				return
+			}
+			if neg {
+				ts.Fatalf("ctl recv: unexpected success")
+			}
+			writeStdout(ts, indent(m.Payload))
+		case <-time.After(40 * time.Second):
+			ts.Fatalf("ctl recv: no response")
+		}
+	case "wait":
+		// wait NAME TYPE [FIELD] waits for an event of TYPE, takes it out
+		// of the queue and prints it, or only FIELD of its payload.
+		if len(args) < 3 {
+			ts.Fatalf("usage: ctl wait NAME TYPE [FIELD]")
+		}
+		c := cs.get(ts, name)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			c.mu.Lock()
+			var found []byte
+			for i, e := range c.events {
+				if eventType(e) == args[2] {
+					found = e
+					c.events = append(c.events[:i:i], c.events[i+1:]...)
+					break
+				}
+			}
+			c.mu.Unlock()
+			if found != nil {
+				if len(args) > 3 {
+					var ev struct {
+						Payload map[string]json.RawMessage `json:"payload"`
+					}
+					ts.Check(json.Unmarshal(found, &ev))
+					var str string
+					if json.Unmarshal(ev.Payload[args[3]], &str) == nil {
+						writeStdout(ts, str+"\n")
+					} else {
+						writeStdout(ts, string(ev.Payload[args[3]])+"\n")
+					}
+					return
+				}
+				writeStdout(ts, string(rePrincipal.ReplaceAll(found, nil))+"\n")
+				return
+			}
+			if time.Now().After(deadline) {
+				if neg {
+					return
+				}
+				ts.Fatalf("ctl wait: no %s event", args[2])
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	case "call", "try":
 		// try is call that accepts either outcome, for probes.
 		if len(args) < 3 {

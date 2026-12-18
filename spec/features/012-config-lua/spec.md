@@ -353,10 +353,52 @@ nothing is bound in it`); and, only when the request lists the client's `actions
 neither the client nor the server offers (`unknown action "A"`) or whose arguments do not fit the action's
 schema (`arguments for "A": PROBLEM`).
 
-### CFG-CLIENT-001: Client methods without an app
-Verification: unit
-Every well-formed client ID makes `client.perform` fail with `not_found` (`client CLIENT_ID not found`), since
-nemo has no app clients that perform actions; a malformed ID is `bad_request`.
+### CFG-PERFORM-001: Asking a client to perform an action
+Verification: conformance
+`client.perform {client_id, action, args?, origin?, session_id?, block_id?, timeout_ms?}` asks another client
+(or the caller itself) to run one of its own actions. `client_id` and `action` are required (`client_id is
+required`, `action is required`); a malformed client ID, session ID or block ID is `bad_request` with the
+`netapi:` wording; a negative `timeout_ms` is `bad_request` (`timeout_ms must not be negative`). An unknown
+client is `not_found` (`client CLIENT_ID not found`); a lost one is `client_unavailable` with status 409
+(`NAME is waiting to reconnect`). A client names itself in messages by its label in quotes, else by its name
+and version. The `actions` a client sends in `client.keymap` are kept: `client.inspect` reports them, and
+once a client has sent a non-empty list an action outside it is `not_supported` with status 400 (`NAME does not
+offer "ACTION"`) and arguments that do not fit the action's schema are `bad_request` (`arguments for
+"ACTION": PROBLEM`). Without a list, any action is passed on. `origin`, `session_id` and `block_id` are passed
+through unchecked beyond their form.
+
+### CFG-PERFORM-002: The target's line
+Verification: conformance
+A target is sent its calls singly, oldest first; at most 16 may wait behind the one it
+was sent, and another is `client_unavailable` with status 409 (`NAME is busy: 16 requests are already
+waiting`). The one at the front is sent to the target as `client_perform_requested` with `call_id`,
+`action`, and `args`, `origin`, `session_id`, `block_id` when given, and the `requester` (`client_id`,
+`info`). Call IDs are decimal counters of the target, starting at 1. The timeout (default 10 s, at most
+30 s; 0 means the default) runs from when the call is sent; when it ends the requester gets `timeout`
+(`NAME did not answer within DURATION`) and the next call is sent. The requester's connection goes on with
+its other requests while it waits for the answer.
+
+### CFG-PERFORM-003: Answering with client.reply
+Verification: conformance
+`client.reply {call_id, result?, error?}` answers the call at the front of the caller's own line.
+`call_id` is required (`client reply request: call_id is required`). A call ID that is not waiting for this
+client's answer, including one already answered or timed out, is `not_found` (`no call "ID" is waiting for
+a reply: it was never made, was already answered, or timed out`). Exactly one of `result` (null counts) and
+`error` must be set, else `bad_request` (`the reply to call "ID" must set exactly one of result and
+error`). A result answers the requester `{result?, performed_by}`, with `result` left out when null. An
+error answers it with the error's code (`internal` when empty) and message (cut to 4096 bytes, marked with
+`…`); `refused` has status 403, `not_supported` 400, others their usual status. When the target goes away,
+every call in its line fails with `client_unavailable` status 409 (`NAME lost its connection before it
+answered`); the reference words this differently, from its transport's error, for a call that was already
+sent while others waited behind it.
+
+### CFG-PERFORM-004: client_performed
+Verification: conformance
+Each finished call is reported to the connections that follow the server with `session.attach_all` scope
+`all` as `client_performed {client_id, action, requester, outcome, error?}`: outcome `performed`; `refused`
+for the errors `refused`, `not_supported` and `bad_request`; `timeout`; or `failed` for any other error;
+with the error's code and message. A call refused for the target's declared actions is reported too; a
+request that fails before a target is found, or for its own form, is not.
 
 ### CFG-SCRIPT-001: client.set_script
 Verification: unit

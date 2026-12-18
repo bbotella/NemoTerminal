@@ -17,6 +17,7 @@ var methodDescriptions = map[string]string{
 	"client.keymap":                 "Report what each key does in a client.",
 	"client.list":                   "List the clients connected now.",
 	"client.perform":                "Have a client do an action, by name, with arguments.",
+	"client.reply":                  "Answer a call the server passed to this client.",
 	"client.set_label":              "Rename this connection's client.",
 	"client.set_script":             "Install or remove this connection's Lua script on a client.",
 	"data.connect":                  "Open a byte stream on the data socket for a ticket.",

@@ -8,7 +8,7 @@
 - [x] T6 rex.set (CFG-SET-001; resume rule validation is 010)
 - [x] T7 server config state, reload, keymap_changed, status (CFG-FILE-001, CFG-RELOAD-001, CFG-RELOAD-002, CFG-STATUS-001)
 - [x] T8 client.keymap with merge and warnings (CFG-KEYMAP-001..003, KEY-SEQ-002)
-- [x] T9 client.perform, client.set_script (CFG-CLIENT-001, CFG-SCRIPT-001)
+- [x] T9 client.perform, client.set_script (CFG-PERFORM-001, CFG-SCRIPT-001)
 - [x] T10 CLI: config check/reload, keymap, actions (CFG-CLI-001..004)
 - [x] T11 conformance scenario `config-keymap`
 - [x] T12 resume rule report in `config check` (with 010; closes DEV-011); conformance scenario `config-resume-rules`
@@ -19,3 +19,6 @@
 - [x] T15 the `rex.bind`/`rex.unbind` mistakes that stop the file, and `rex.unbind`/`rex.mode` argument
   errors (KEY-BIND-003, KEY-UNBIND-002, KEY-MODE-002); closes DEV-016; conformance scenario
   `config-bind-raises`
+- [x] T16 client.perform to a client and client.reply: declared actions, the per-client line, timeouts,
+  client_performed (CFG-PERFORM-001 .. 004); closes client.reply in DEV-059; conformance scenario
+  `client-perform`

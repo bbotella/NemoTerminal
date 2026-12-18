@@ -116,7 +116,11 @@ func (s *Server) mClientInspect(c *conn, payload json.RawMessage) (any, *proto.E
 	defer s.mu.Unlock()
 	for cl := range s.conns {
 		if cl.id == *req.ClientID {
-			return o("client", s.clientObj(cl)), nil
+			out := o("client", s.clientObj(cl))
+			if cl.declared != nil {
+				out = append(out, kv{"actions", cl.declared})
+			}
+			return out, nil
 		}
 	}
 	return nil, proto.Errorf("not_found", "client %s not found", *req.ClientID)

@@ -52,8 +52,8 @@ The validation infrastructure is built first, so every later feature starts by w
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
-- The open deviations are DEV-052 and DEV-059: block flavors and missing methods (floating layers,
-  `client.reply`). DEV-061 (the order of two mistakes in one request) is accepted. The
+- The open deviations are DEV-052 and DEV-059: block flavors and the floating-layer methods.
+  DEV-061 (the order of two mistakes in one request) is accepted. The
   ones left for later are DEV-025, DEV-026, DEV-057 and DEV-060. See `deviations.md`.
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
   the docs.

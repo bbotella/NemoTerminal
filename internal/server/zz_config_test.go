@@ -198,7 +198,7 @@ func TestClientAction(t *testing.T) {
 	}
 }
 
-// covers: CFG-CLIENT-001, CFG-SCRIPT-001
+// covers: CFG-PERFORM-001, CFG-SCRIPT-001
 func TestClientPerformAndSetScript(t *testing.T) {
 	ts, _ := startConfigServer(t, testInitLua)
 	c := dial(t, ts)

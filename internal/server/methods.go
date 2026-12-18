@@ -173,6 +173,7 @@ func (s *Server) detach(c *conn) {
 func (s *Server) detachLocked(c *conn) {
 	delete(s.conns, c)
 	s.freeAllUndo(c, nil)            // TREE-UNDO-003
+	s.failCalls(c)                   // CFG-PERFORM-003
 	defer s.announceClient(c, false) // after its sessions report it gone, as observed
 	s.dropClientStreams(c)
 	for _, sess := range s.sessions {
@@ -230,6 +231,7 @@ func (s *Server) loseClient(c *conn) bool {
 	}
 	c.lostAt = time.Now()
 	c.lostGen++
+	s.failCalls(c) // CFG-PERFORM-003
 	gen := c.lostGen
 	s.dropClientStreams(c)
 	for _, sess := range s.sessions {

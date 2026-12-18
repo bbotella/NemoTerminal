@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/coder/websocket"
 )
@@ -30,11 +31,19 @@ type conn struct {
 	principal Principal
 	info      proto.ClientInfo // under srv.mu once registered
 	connected time.Time
-	watch     string    // session.attach_all scope: "", "session" or "all" (under srv.mu)
-	scripts   bool      // it installed client scripts (under srv.mu)
-	lostAt    time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
-	lostGen   int       // counts losses, so that a stale expiry timer does nothing (under srv.mu)
-	token     string    // the reconnect token of the last welcome; "" once used (under srv.mu)
+	watch     string // session.attach_all scope: "", "session" or "all" (under srv.mu)
+	scripts   bool   // it installed client scripts (under srv.mu)
+	// declared is the action list of the client's last client.keymap that
+	// sent one, nil when none did, and declaredArgs each action's argument
+	// schema (CFG-PERFORM-001). performQ holds the client.perform calls
+	// for it, the one it was asked first (under srv.mu).
+	declared     []nlua.KeymapAction
+	declaredArgs map[string]any
+	performQ     []*performCall
+	callSeq      int       // the last call ID given to this client: each client counts its own
+	lostAt       time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
+	lostGen      int       // counts losses, so that a stale expiry timer does nothing (under srv.mu)
+	token        string    // the reconnect token of the last welcome; "" once used (under srv.mu)
 	// handoff is set by a connection taking this client over while its
 	// current transport still runs; that transport's serve closes it once
 	// it no longer touches the transport (under srv.mu).
@@ -290,26 +299,48 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 		watermark := c.seq
 		c.mu.Unlock()
 		payload, perr := c.srv.dispatch(c, m.Method, m.Payload)
-		resp := proto.Message{Type: "response", ID: m.ID, Seq: proto.Int64(watermark)}
-		if perr != nil {
-			resp.Error = perr
-		} else {
-			b, err := json.Marshal(payload)
-			if err != nil {
-				resp.Error = proto.Errorf("internal", "encoding response: %v", err)
-			} else {
-				resp.Payload = b
-			}
+		if f, ok := payload.(deferred); ok && perr == nil {
+			// The request answers later, without holding up the next
+			// ones (CFG-PERFORM-002).
+			go func(id string) {
+				out, perr := f()
+				c.mu.Lock()
+				watermark := c.seq
+				c.mu.Unlock()
+				c.respond(id, watermark, out, perr)
+			}(m.ID)
+			continue
 		}
-		b, _ := json.Marshal(resp)
-		if len(b) > proto.MaxMessageBytes {
-			// A reply that does not fit in a message fails instead
-			// (TERM-FORMAT-002, observed).
-			resp.Payload, resp.Error = nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
-			b, _ = json.Marshal(resp)
-		}
-		c.enqueue(b)
+		c.respond(m.ID, watermark, payload, perr)
 	}
+}
+
+// deferred is a handler result whose answer is not ready yet: the request
+// loop answers with what the function returns, once it returns, and goes on
+// with the next request meanwhile.
+type deferred func() (any, *proto.Error)
+
+// respond queues a request's response.
+func (c *conn) respond(id string, watermark int64, payload any, perr *proto.Error) {
+	resp := proto.Message{Type: "response", ID: id, Seq: proto.Int64(watermark)}
+	if perr != nil {
+		resp.Error = perr
+	} else {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			resp.Error = proto.Errorf("internal", "encoding response: %v", err)
+		} else {
+			resp.Payload = b
+		}
+	}
+	b, _ := json.Marshal(resp)
+	if len(b) > proto.MaxMessageBytes {
+		// A reply that does not fit in a message fails instead
+		// (TERM-FORMAT-002, observed).
+		resp.Payload, resp.Error = nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
+		b, _ = json.Marshal(resp)
+	}
+	c.enqueue(b)
 }
 
 func (c *conn) writeLoop(ws *websocket.Conn, done chan struct{}) {
