@@ -59,12 +59,16 @@ once more; that also starts the far server again if it stopped and autostart all
 ## The forward
 
 ### SSH-FWD-001: A local socket leads to the far one
-Verification: conformance
-The client runs `ssh -N` forwarding a new socket in `ssh/` under the runtime directory (mode 0600) to the
-far socket, with no control master and keep-alives every 15 s, waits until the local socket accepts, and
-then speaks the protocol through it. The control connection and every data connection of that client go
-through the same forward, which ends when the control connection does. ssh asks nothing on the terminal:
-it runs in batch mode, in a session of its own.
+Verification: unit, conformance
+The client runs ssh forwarding a new socket (mode 0600) to the far socket, with no control master and
+keep-alives every 15 s, waits until the local socket accepts, and then speaks the protocol through it. The
+socket is made in `ssh/` under the runtime directory, which must be a directory of the user's own that no
+one else can enter (mode 0700, not a link); otherwise the client refuses to use it. The control connection
+and every data connection of that client go through the same forward, which ends when the control
+connection does, and also when the client ends in any other way, killed included: ssh runs
+`cat >/dev/null` on the far side with its input piped from the client, so the far command, and ssh with
+it, end once the pipe closes. Source: nemo-choice for that (the reference runs `ssh -N`, which outlives a
+killed client). ssh asks nothing on the terminal: it runs in batch mode, in a session of its own.
 
 ## Errors
 

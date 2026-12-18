@@ -89,6 +89,8 @@ stdout '^\{\}$'
 ! ctl call d session.detach '{}'
 stdout '"code": "bad_request"'
 stdout 'session_id is required'
+# A round trip, so that the events of the detaches have arrived.
+ctl call w session.list '{}'
 ctl events w client_disconnected
 stdout -count=1 '"client_id":"'$d_ID'"'
 

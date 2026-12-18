@@ -106,3 +106,32 @@ func writeExe(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+// A forward socket goes only in a directory of this user that no one else
+// can enter.
+//
+// covers: SSH-FWD-001
+func TestPrivateDir(t *testing.T) {
+	base := t.TempDir()
+	ok := filepath.Join(base, "new", "ssh")
+	if err := privateDir(ok); err != nil {
+		t.Fatalf("new dir: %v", err)
+	}
+	open := filepath.Join(base, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := privateDir(open); err == nil {
+		t.Fatal("accepted a directory others can enter")
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(ok, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := privateDir(link); err == nil {
+		t.Fatal("accepted a symlink")
+	}
+}

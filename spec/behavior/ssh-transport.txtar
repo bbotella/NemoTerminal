@@ -4,32 +4,42 @@
 [!sshd] skip 'no sshd can run here'
 sshd
 
-cli -S ssh://$SSHUSER@far new remote
-cli -S ssh://$SSHUSER@far ls
+cli --timeout 30s -S ssh://$SSHUSER@far new remote
+cli --timeout 30s -S ssh://$SSHUSER@far ls
 stdout '^remote '
 cli ls
 ! stdout remote
 
 # Naming the far socket goes straight to it.
-cli -S ssh://$SSHUSER@far$FARRUN/server.sock ls
+cli --timeout 30s -S ssh://$SSHUSER@far$FARRUN/server.sock ls
 stdout '^remote '
 
 # When the server there went away, the next command starts it again, and
 # it brings back its saved session.
 exec $FARBIN/nemo server stop
-cli -S ssh://$SSHUSER@far ls
+cli --timeout 30s -S ssh://$SSHUSER@far ls
 stdout '^remote '
 
+# A nemo client killed while it listens leaves no forward behind. (The
+# reference's leaves its ssh running.)
+[impl:nemo] ! exec $NEMO_TEST_CLI --timeout 30s -S ssh://$SSHUSER@far events &ev&
+[impl:nemo] sleep 2s
+[impl:nemo] exec pgrep -f $FARRUN/server.sock
+[impl:nemo] kill -KILL ev
+[impl:nemo] wait ev
+[impl:nemo] sleep 2s
+[impl:nemo] ! exec pgrep -f $FARRUN/server.sock
+
 # Nothing listens at a named far socket.
-! cli -S ssh://$SSHUSER@far/tmp/no-such.sock ls
+! cli --timeout 30s -S ssh://$SSHUSER@far/tmp/no-such.sock ls
 [impl:nemo] stderr 'no server answered at /tmp/no-such.sock on '
 
 # Nothing answers at that port.
-! cli -S ssh://$SSHUSER@127.0.0.1:1 ls
+! cli --timeout 30s -S ssh://$SSHUSER@127.0.0.1:1 ls
 stderr 'ssh could not connect to'
 
 # With autostart off there, no server is started. (Another name, as this
 # second machine is the same one underneath.)
 sshd autostart=0
-! cli -S ssh://$SSHUSER@other ls
+! cli --timeout 30s -S ssh://$SSHUSER@other ls
 stderr 'server is running on'

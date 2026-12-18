@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -112,6 +113,7 @@ func (e Endpoint) sshDir() string {
 type tunnel struct {
 	local  string
 	remote string // the far socket
+	stdin  io.Closer
 	proc   *os.Process
 	exited chan struct{} // closed once ssh has been reaped
 	once   sync.Once
@@ -119,6 +121,7 @@ type tunnel struct {
 
 func (t *tunnel) stop() {
 	t.once.Do(func() {
+		_ = t.stdin.Close()
 		_ = t.proc.Kill()
 		<-t.exited
 		_ = os.Remove(t.local)
@@ -188,30 +191,36 @@ func findRemote(ctx context.Context, ep Endpoint) (string, error) {
 	return far.Address, nil
 }
 
-// forward starts ssh -N -L LOCAL:REMOTE and waits for LOCAL to accept
-// (SSH-FWD-001).
+// forward starts ssh -L LOCAL:REMOTE and waits for LOCAL to accept
+// (SSH-FWD-001). Instead of -N, ssh runs a far command that reads its
+// input until the end: that input is a pipe from this process, so when the
+// process ends, however it ends, the far command and the forward end too.
 func forward(ctx context.Context, ep Endpoint, remote string) (*tunnel, error) {
 	dir := ep.sshDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+	if err := privateDir(dir); err != nil {
+		return nil, &SSHError{Msg: err.Error()}
 	}
 	sum := sha256.Sum256([]byte(ep.Address + "\x00" + remote))
 	local := filepath.Join(dir, fmt.Sprintf("%s-%d-%d.sock", hex.EncodeToString(sum[:4]), os.Getpid(), forwardSeq.Add(1)))
 	if err := CheckSocketPath(local); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(sshCommand, "-N", "-T",
+	cmd := exec.Command(sshCommand, "-T",
 		"-o", "ExitOnForwardFailure=yes", "-o", "StreamLocalBindUnlink=yes", "-o", "StreamLocalBindMask=0177",
 		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=5",
 		"-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "BatchMode=yes",
-		"-L", local+":"+remote, "--", ep.Address)
+		"-L", local+":"+remote, "--", ep.Address, "cat >/dev/null")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
 	var stderr lockedBuffer
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, &SSHError{Msg: fmt.Sprintf("running ssh: %v", err)}
 	}
-	t := &tunnel{local: local, remote: remote, proc: cmd.Process, exited: make(chan struct{})}
+	t := &tunnel{local: local, remote: remote, stdin: stdin, proc: cmd.Process, exited: make(chan struct{})}
 	var waitErr error
 	go func() {
 		waitErr = cmd.Wait()
@@ -234,6 +243,24 @@ func forward(ctx context.Context, ep Endpoint, remote string) (*tunnel, error) {
 		case <-tick.C:
 		}
 	}
+}
+
+// privateDir makes dir, or accepts it, only as a directory of this user
+// that no one else can enter: a forward socket elsewhere could be swapped
+// for another listener.
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() || fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s must be a directory of yours that only you can use (mode 0700); it is %v", dir, fi.Mode())
+	}
+	return nil
 }
 
 type lockedBuffer struct {

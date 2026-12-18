@@ -120,6 +120,9 @@ func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error
 			if !cached {
 				return nil, &SSHError{Msg: fmt.Sprintf("no server answered at %s on %s", remote, far.sshName())}
 			}
+			// Forget it before looking again, so that a failed look does not
+			// leave it to be tried next time (SSH-FIND-003).
+			cachePut(far.SSHCache, far.Address, "")
 		}
 	} else if ws, err = dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol); err != nil {
 		return nil, err

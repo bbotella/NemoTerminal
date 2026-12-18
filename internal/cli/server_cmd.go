@@ -43,7 +43,9 @@ func newServerStartCmd(g *globals) *cobra.Command {
 			conn, err := g.dial(ctx, false)
 			started := false
 			if err != nil {
-				if _, isDefault, _ := g.endpoint(); !isDefault {
+				// The default socket, also when NEMO_SERVER names it, as
+				// it does in every pane.
+				if ep, isDefault, _ := g.endpoint(); !isDefault && ep != defaultEndpoint() {
 					return err
 				}
 				var args []string
