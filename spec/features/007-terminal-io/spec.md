@@ -378,7 +378,10 @@ The PTY size follows the size set by the block's owning client (`block.event` re
 resizes the emulator first and then the PTY (TIOCSWINSZ), so the program's SIGWINCH sees a consistent
 state. `block.method resize {columns, rows}` takes 1–65535 for each (else `bad_request`, "columns must be
 between 1 and 65535", as observed); `block.method size` reports `{columns, rows, cell_width_px,
-cell_height_px, owner, desired}`.
+cell_height_px, owner, desired}`. `resize` also takes the cell size in pixels, `cell_width_px` and
+`cell_height_px`: both or neither, each at least 1 (else `bad_request`; nemo words the message its own way).
+The last pair given is kept, reported by `size` and sent in the resize events of `rex.data.terminal.v1`
+(DATA-TERM-004); until one is given it is 8×16.
 
 ### TERM-RESIZE-002: Bounded emulator grid
 Verification: unit
