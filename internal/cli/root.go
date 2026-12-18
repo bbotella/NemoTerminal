@@ -63,6 +63,10 @@ type globals struct {
 	verbose   int
 	stdout    io.Writer
 	stderr    io.Writer
+
+	// resolved is the address that answered for a host label given to -S
+	// (HOSTS-CLI-006).
+	resolved *clientcore.Endpoint
 }
 
 // env returns NEMO_name, falling back to REX_name (constitution §4.3).
@@ -137,7 +141,7 @@ func newRoot(g *globals) *cobra.Command {
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newMoveCmd(g), newSwapCmd(g), newResizeCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
-		newGhosttyCmd(g), newSkillCmd(g), newTerminfoCmd(g), newInternalCmd(g),
+		newGhosttyCmd(g), newSkillCmd(g), newTerminfoCmd(g), newInternalCmd(g), newHostsCmd(g),
 		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g),
 	)
 	addMoreCommands(g, root)
@@ -193,29 +197,43 @@ func defaultConfigPath() string {
 // endpoint picks the server: -S, then NEMO_SERVER/REX_SERVER, then the
 // default socket.
 func (g *globals) endpoint() (clientcore.Endpoint, bool, error) {
-	s := g.server
-	if s == "" {
-		s = env("SERVER")
+	if g.resolved != nil {
+		return *g.resolved, false, nil
 	}
+	s := g.serverValue()
 	if s == "" {
 		return defaultEndpoint(), true, nil
 	}
-	ep, err := clientcore.ParseEndpoint(s)
-	if ep.Network == "ssh" {
-		// Forwards and the far sockets they lead to live beside the
-		// local socket (SSH-FWD-001, SSH-FIND-003).
-		ep.SSHDir = filepath.Join(defaultRuntimeDir(), "ssh")
-		ep.SSHCache = filepath.Join(ep.SSHDir, "sockets.json")
-	}
+	// Forwards, and the far sockets they lead to, live beside the local
+	// socket (SSH-FWD-001, SSH-FIND-003).
+	ep, err := parseAddress(s)
 	return ep, false, err
+}
+
+// serverValue is -S, else NEMO_SERVER or REX_SERVER.
+func (g *globals) serverValue() string {
+	if g.server != "" {
+		return g.server
+	}
+	return env("SERVER")
 }
 
 // dial connects, starting the local server when allowed.
 func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error) {
+	if s := g.serverValue(); isLabel(s) && g.resolved == nil {
+		ctx, cancel := context.WithTimeout(ctx, g.timeout)
+		defer cancel()
+		return g.dialLabel(ctx, s)
+	}
 	ep, isDefault, err := g.endpoint()
 	if err != nil {
 		return nil, exitErr(exitUsage, err)
 	}
+	return g.dialEndpoint(ctx, ep, isDefault, start)
+}
+
+// dialEndpoint connects to ep, starting the default server when allowed.
+func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDefault, start bool) (*clientcore.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
 	info := clientcore.DefaultClientInfo(Version)

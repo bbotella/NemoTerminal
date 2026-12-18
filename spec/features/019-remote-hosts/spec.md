@@ -8,9 +8,9 @@ A client reaches a server on another machine with an `ssh://` address. Nothing n
 the system's own `ssh` logs in with the user's keys, agent and configuration, finds or starts the far
 server, and forwards a local Unix socket to the far one. Everything after that is the ordinary protocol.
 
-Every server also keeps a host list: other servers, by label, that clients can reach. Left for later in
-this feature: `nemo hosts` and `-S LABEL` (DEV-057), running a block on another host (`-H`), `terminfo host`
-(DEV-025) and `server install ssh://`.
+Every server also keeps a host list: other servers, by label, that clients can reach; `nemo hosts` manages
+your home server's list and `-S LABEL` reaches a host by its label. Left for later in this feature: running
+a block on another host (`-H`), `terminfo host` (DEV-025) and `server install ssh://`.
 
 ## Starting a server
 
@@ -158,3 +158,54 @@ Verification: unit
 Whenever the list's hash changes, by a put, a remove or a config reload, every connected client receives
 `hosts_changed {hash}`. Source: nemo-choice. The reference's documentation describes this event; the
 reference 1.0.1 was not seen to send it.
+
+## `nemo hosts` and `-S LABEL`
+
+### HOSTS-CLI-001: Your home server
+Verification: conformance
+`nemo hosts` and its subcommands work on the host list of your home server: the one `NEMO_HOME`, else
+`REX_HOME`, names (an address), else this machine's own server, started when missing. `-S`, `NEMO_SERVER`
+and `REX_SERVER` do not change which server that is. Source: nemo-choice where the reference also merges in
+this machine's own list when the home is elsewhere, and holds changes for an unreachable home: nemo uses
+the home's list alone, and a change fails when the home cannot be reached.
+
+### HOSTS-CLI-002: Listing
+Verification: conformance
+`nemo hosts` (or `hosts list`) prints `No hosts. Add one with: nemo hosts add LABEL ENDPOINT` for an empty
+list, else a table `LABEL ENDPOINTS SOURCE`, endpoints joined by `, ` and SOURCE being the declaring line or
+`stored`; when the home is not this machine, a FROM column, after ENDPOINTS, names it (the socket's file
+name, or USER@HOST). Declaration warnings go to standard error. `--json` prints `{home: {label, endpoint,
+this_machine, reached}, hosts: [{host, from: "home", held: false}], warnings}`.
+
+### HOSTS-CLI-003: Adding
+Verification: conformance
+`nemo hosts add LABEL ENDPOINT... [--icon NAME]` stores `{id, label, endpoints, icon?, added_from}`: a new
+`host:` UUIDv7 and this machine's host name. A label already listed, ignoring case, fails with exit 1,
+naming that host's endpoints and the `hosts edit` command that would change them. It prints `Added LABEL.`,
+or `Added LABEL to HOME.` when the home is elsewhere.
+
+### HOSTS-CLI-004: Changing and removing
+Verification: conformance
+`nemo hosts edit LABEL` takes `--label NEW`, `--endpoint E` (repeatable, replacing every endpoint) and
+`--icon NAME` (empty removes it); with none of them it fails with exit 2. It stores the listed host with
+those changes, every other member kept, and prints `Changed LABEL.` with the new label. `nemo hosts remove
+LABEL` removes the host and prints `Removed LABEL.`. Labels are matched ignoring case; an unknown one fails
+with exit 1: `no host has that label: "L"`.
+
+### HOSTS-CLI-005: Checking
+Verification: conformance
+`nemo hosts check [LABEL...] [--json]` tries every host, or those named, all at once: each host's
+endpoints in turn, each with up to `--timeout`. A host is `reachable` at the first endpoint whose server
+answers, `down` when a machine answered but no server did, else `not reachable from here`. The table is
+`LABEL STATUS ENDPOINT DETAIL`, sorted by label, DETAIL saying why the first endpoint failed (`no socket at
+this path` for a missing socket). `--json` prints `{hosts: [{label, id, status, endpoint, detail?,
+attempts: [{endpoint, error?}]}]}`. It exits 0 even when no host answers.
+
+### HOSTS-CLI-006: `-S LABEL`
+Verification: conformance
+A value of `-S`, `NEMO_SERVER` or `REX_SERVER` that is neither a path (starting with `/` or `.`) nor has a
+scheme is a host's label, matched ignoring case in the home's list (HOSTS-CLI-001). The client tries its
+endpoints in turn and uses the first that answers. When none does, it fails with exit 4: `host "L" could
+not be reached:` and a line for each endpoint. An unknown label fails with exit 4 too. Source: nemo-choice
+for that one (the reference takes an unknown name for a machine to reach over HTTPS, a transport nemo
+lacks).

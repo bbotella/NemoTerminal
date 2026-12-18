@@ -101,6 +101,8 @@ it; the far machine needs `nemo` (or Rex) on the PATH that ssh gives commands, o
 ```sh
 nemo -S ssh://alice@build.example.com new work
 export NEMO_SERVER=ssh://alice@build.example.com   # or make it the default
+nemo hosts add build ssh://alice@build.example.com  # or give it a label
+nemo -S build ls
 ```
 
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`
@@ -133,7 +135,7 @@ rex.set("terminal.program", "nemo")
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
 - Where nemo behaves differently, the difference is deliberate and recorded in
   [`spec/deviations.md`](spec/deviations.md). The main one today: nemo reaches other machines
-  only by an `ssh://` address, with no host list or Tailscale yet.
+  over SSH only, with no Tailscale or pairing yet.
 - The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine, as the release
   binaries are (see [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
   Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,

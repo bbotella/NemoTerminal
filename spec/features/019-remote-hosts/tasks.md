@@ -6,6 +6,6 @@
 - [x] T3 the `ssh://` address, the find script, the forward, the cache, the errors (SSH-ADDR-001,
   SSH-FIND-001..003, SSH-FWD-001, SSH-ERR-001); conformance fixture `sshd` and scenario `ssh-transport`
 - [x] T4 the host list: `hosts.list`, `hosts.put`, `hosts.remove`, `rex.host`, `hosts_changed` (DEV-057)
-- [ ] T5 `nemo hosts list|add|edit|remove|check` and `-S LABEL`
+- [x] T5 `nemo hosts list|add|edit|remove|check` and `-S LABEL`
 - [ ] T6 `-H/--host`: blocks that run on another host's server
 - [ ] T7 `terminfo host` (DEV-025); `server install ssh://`

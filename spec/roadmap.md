@@ -54,13 +54,13 @@ Every feature above is implemented: its requirements have tests, and conformance
 and nemo. Known open items, none blocking:
 - The open deviation is DEV-052: block flavors.
   DEV-061 (the order of two mistakes in one request) is accepted. The
-  ones left for later are DEV-025, DEV-026, DEV-057 and DEV-060. See `deviations.md`.
+  ones left for later are DEV-025, DEV-026 and DEV-060. See `deviations.md`.
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
   the docs.
 
 ## In progress: remote hosts (019)
-The `ssh://` transport, `server start` and the server's host list are done; next are `nemo hosts` and
-`-S LABEL` (DEV-057), `-H`, and `terminfo
+The `ssh://` transport, `server start`, the host list, `nemo hosts` and `-S LABEL` are done; next are
+`-H`, and `terminfo
 host` (DEV-025). See `features/019-remote-hosts/tasks.md`.
 
 ## Later (not phase 0)

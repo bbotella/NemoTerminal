@@ -11,6 +11,9 @@ Each release's section is also its notes on GitHub.
 - The host list: `hosts.list`, `hosts.put` and `hosts.remove`, and `rex.host{…}` in init.lua, with Rex's
   checks, messages, order and hash; hosts are kept in `hosts.json` in the state directory, and every client
   hears `hosts_changed` when the list changes (HOSTS-*). Before, the list was always empty.
+- `nemo hosts` lists your hosts, and `hosts add`, `edit`, `remove` and `check` change and try them, on your
+  home server (this machine's, or `NEMO_HOME`/`REX_HOME`); `-S LABEL` reaches a host by its label, trying
+  its endpoints in turn (HOSTS-CLI-001 to 006).
 - `nemo server start [--json]` starts a background server unless one is running (CLI-START-001).
   `nemo server status` no longer starts a server when none is running; it fails, as Rex's does.
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex

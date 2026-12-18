@@ -1,0 +1,54 @@
+# covers: HOSTS-CLI-001 HOSTS-CLI-002 HOSTS-CLI-003 HOSTS-CLI-004 HOSTS-CLI-005 HOSTS-CLI-006
+# nemo hosts keeps the host list of your home server, here the scenario's
+# server named by REX_HOME; -S takes a host's label.
+env REX_HOME=$NEMO_TEST_SOCK
+env REX_RUNTIME_DIR=$SHORT/own
+env NEMO_RUNTIME_DIR=$SHORT/own
+
+cli hosts
+stdout '^No hosts. Add one with: (rex|nemo) hosts add LABEL ENDPOINT$'
+cli hosts add self unix://$NEMO_TEST_SOCK --icon laptop
+stdout '^Added self to s.sock.$'
+! cli hosts add SELF unix:///x.sock
+stderr 'a host named "self" already exists \(unix://'
+cli hosts add gone unix://$SHORT/nothing.sock
+cli hosts
+stdout '^LABEL +ENDPOINTS +FROM +SOURCE$'
+stdout '^self +unix://\S+ +s.sock +stored$'
+cli hosts list --json
+stdout '"this_machine": false'
+stdout '"from": "home"'
+stdout '"icon": "laptop"'
+
+# -S takes a label, ignoring case; its endpoints are tried in turn.
+cli new work
+cli -S SELF ls
+stdout '^work '
+! cli -S gone ls
+stderr 'host "gone" could not be reached:'
+
+cli hosts edit self --label me --icon ''
+stdout '^Changed me.$'
+! cli hosts edit nope --label x
+stderr 'no host has that label: "nope"'
+! cli hosts edit me
+stderr 'give --label, --endpoint or --icon to say what to change'
+cli hosts list --json
+! stdout '"icon"'
+
+cli hosts check
+stdout '^gone +not reachable from here +unix://\S+nothing.sock +no socket at this path$'
+stdout '^me +reachable +unix://'
+cli hosts check --json me
+stdout '"status": "reachable"'
+! cli hosts check nope
+stderr 'no host has that label: "nope"'
+
+cli hosts remove ME
+stdout '^Removed me.$'
+! cli hosts remove me
+cli hosts
+! stdout '^me '
+
+# A server this machine's CLI started on the way stops.
+exec sh -c 'env -u REX_HOME "$NEMO_TEST_CLI" server stop || true'
