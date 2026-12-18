@@ -7,6 +7,11 @@ nemo is an independent project. It is not affiliated with or endorsed by
 Superlogical. "Rex" is a product of Superlogical, and its name appears here
 only to describe compatibility.
 
+Release archives also carry THIRD_PARTY_LICENSES, generated at build time by
+tools/licenses, with the full licence text of every component compiled into
+the binary: the Go standard library, the Go modules nemo uses and, in builds
+with the libghostty-vt engine, libghostty-vt and the code built into it.
+
 ----------------------------------------------------------------------
 This product includes charm.land/cvt (https://github.com/charmbracelet/cvt),
 licensed under the Apache License, Version 2.0. A modified copy of v1.0.1 is

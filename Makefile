@@ -2,9 +2,9 @@
 GO ?= go
 CLEAN_ENV = env -u REX_BLOCK -u REX_SERVER -u REX_SESSION -u OSC7577_TOKEN
 
-.PHONY: check fmt tidy vet test fuzz conformance spectrace ghostty ghostty-test
+.PHONY: check fmt tidy vet test fuzz conformance spectrace licenses ghostty ghostty-test
 
-check: fmt tidy vet spectrace test fuzz conformance
+check: fmt tidy vet spectrace licenses test fuzz conformance
 
 # go.mod and go.sum must be what `go mod tidy` makes of them.
 tidy:
@@ -19,6 +19,11 @@ vet:
 
 spectrace:
 	$(GO) run ./tools/spectrace -check >/dev/null
+
+# Every component compiled in has a licence that constitution §5.3 allows
+# (tools/licenses; release builds also write the licences file with it).
+licenses:
+	$(GO) run ./tools/licenses >/dev/null
 
 test:
 	$(CLEAN_ENV) $(GO) test -race -count=1 ./...
@@ -46,4 +51,5 @@ ghostty:
 ghostty-test:
 	pc=$$(tools/ghostty/build-libghostty-vt.sh | sed -n 's/^PKG_CONFIG_PATH=//p') && \
 	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) $(GO) test -tags ghostty -count=1 ./internal/vt/ ./internal/server/ && \
-	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) NEMO_IMPL=nemo $(GO) test -tags ghostty -count=1 ./conformance/
+	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) NEMO_IMPL=nemo $(GO) test -tags ghostty -count=1 ./conformance/ && \
+	$(GO) run ./tools/licenses -tags ghostty >/dev/null
