@@ -196,19 +196,25 @@ rex.set("terminal.program", "nemo")
 
 ### Performance
 
-Measured on an Apple Silicon Mac against Rex 1.0.1 (median of three runs, server process only):
+Measured on an Apple M1 Ultra against Rex 1.0.1 (median of three runs; the plain `go build`, whose
+engine is cvt; server process only unless it says CLI):
 
 | | Rex | nemo |
 |---|---|---|
-| Startup | 33 ms | 29 ms |
-| Control call, one at a time (p50) | 160 µs | 71 µs |
-| Create a session (p50) | 18 ms | 3.6 ms |
+| Startup | 49 ms | 29 ms |
+| Control call, one at a time (p50) | 132 µs | 50 µs |
+| Create a session (p50) | 17 ms | 3.8 ms |
 | Idle memory | 41 MiB | 18 MiB |
-| 32 panes printing at once: CPU, peak memory | 131 s, 2.2 GiB | 96 s, 259 MiB |
-| 20 panes with full scrollback: peak memory | 1.4 GiB | 395 MiB |
+| `ls` from the CLI (p50) | 26 ms | 9.5 ms |
+| Key echo, typed (p50) | 1.4 ms | 0.6 ms |
+| 32 panes printing at once: CPU, peak memory | 119 s, 2.1 GiB | 83 s, 269 MiB |
+| 20 panes with full scrollback: peak memory | 1.3 GiB | 408 MiB |
+| `cp` of a 256 MiB file, down | 1,035 MiB/s | 457 MiB/s |
+| `forward`, bulk, down | 2,037 MiB/s | 457 MiB/s |
 
-Rex is still faster on some output-heavy workloads, such as base64 streams. The harness is
-[`tools/bench`](tools/bench); it starts each server isolated from your own.
+Rex is still faster at moving bulk bytes (`cp` and `forward`, and dense output such as base64 streams)
+and at echoing keys sent back to back, and keeps more throughput with many clients calling at once. The
+harness is [`tools/bench`](tools/bench); it starts each server isolated from your own.
 
 ## Terminal engines
 

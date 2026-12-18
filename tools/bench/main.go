@@ -55,6 +55,7 @@ type server struct {
 	ep        clientcore.Endpoint
 	started   time.Time
 	ready     time.Duration
+	env       []string // the servers' environment, also used for CLI runs
 }
 
 func start(name, bin string) (*server, error) {
@@ -75,7 +76,9 @@ func start(name, bin string) (*server, error) {
 		}
 		env = append(env, kv)
 	}
-	env = append(env, "HOME="+home, "SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8")
+	env = append(env, "HOME="+home, "SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8",
+		"NEMO_RUNTIME_DIR="+filepath.Join(dir, "r"), "REX_RUNTIME_DIR="+filepath.Join(dir, "r"))
+	s.env = env
 	s.cmd = exec.Command(bin, "server", "run", "--listen", "unix://"+s.sock,
 		"--state-dir", filepath.Join(dir, "state"), "--config", filepath.Join(dir, "init.lua"), "--restore=false")
 	s.cmd.Env, s.cmd.Dir = env, home
