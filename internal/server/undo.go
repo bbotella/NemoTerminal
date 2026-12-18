@@ -144,7 +144,7 @@ func (s *Server) freeUndo(e *undoEntry) {
 		if live {
 			s.emit(e.sess, "block_closed", o("block_id", b.ID))
 		}
-		b.term.kill()
+		b.end()
 	}
 }
 
@@ -295,7 +295,7 @@ func (s *Server) pruneHeld(e *undoEntry) bool {
 		if e.kind != "session" {
 			s.emit(e.sess, "block_closed", o("block_id", b.ID))
 		}
-		b.term.kill()
+		b.end()
 	}
 	return e.kind == "session" || len(e.blocks) > 0
 }

@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -46,6 +47,17 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 		}
 		// Not saved: a copy does not outlive its server (FS-BLOCK-002).
 		b = &Block{ID: proto.NewID("block"), Label: label, Creator: FSCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: true, fs: f}
+	case TunnelDial, TunnelListen: // FWD-BLOCK-001
+		t, perr := s.newTunnel(req.Flavor, req.Options, sess.ID)
+		if perr != nil {
+			return nil, perr
+		}
+		label := req.Label
+		if label == "" {
+			label = strings.TrimPrefix(req.Flavor, TunnelCreator+".")
+		}
+		b = &Block{ID: proto.NewID("block"), Label: label, Creator: TunnelCreator, Flavor: req.Flavor, created: time.Now(), tun: t}
+		t.start(b)
 	case TerminalShellFlavor:
 		var opts TerminalOptions
 		if len(req.Options) > 0 && string(req.Options) != "null" {

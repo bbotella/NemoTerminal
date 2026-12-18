@@ -26,10 +26,14 @@ import (
 // A data connection is a block's data stream (spec/protocols/data-stream.md)
 // opened with a ticket that a ctl connection asks for:
 //
-//	data open NAME CTL SESSION BLOCK SUBPROTOCOL  stdout = accept, or reject 0xNN and the close
+//	data open NAME CTL SESSION BLOCK SUBPROTOCOL [REF]  stdout = accept, or reject 0xNN and the close
 //	data read NAME DURATION                       stdout = what arrived within DURATION, one item per line
 //	data send NAME TEXT                           send TEXT as a binary message
+//	data eof NAME                                 send an empty binary message
 //	data close NAME                               close with code 1000
+//
+// REF is the data_ref_id (default terminal). For rex.data.bytes.v1, data
+// read prints the bytes as `output "…"` and an empty message as `eof`.
 //
 // For rex.data.terminal.v1, data read prints `snapshot GHOSTSNP vN` for the
 // first message, `output "…"` for the bytes that follow (consecutive
@@ -40,6 +44,7 @@ type dataConn struct {
 	ws    *websocket.Conn
 	nonce uint64
 	first bool
+	bytes bool // rex.data.bytes.v1: an empty message ends the stream
 
 	mu   sync.Mutex
 	msgs [][]byte
@@ -69,10 +74,14 @@ func dataCmd(cs *ctlSet) func(ts *testscript.TestScript, neg bool, args []string
 		}
 		switch args[0] {
 		case "open":
-			if len(args) != 6 {
-				ts.Fatalf("usage: data open NAME CTL SESSION BLOCK SUBPROTOCOL")
+			if len(args) != 6 && len(args) != 7 {
+				ts.Fatalf("usage: data open NAME CTL SESSION BLOCK SUBPROTOCOL [REF]")
 			}
-			writeStdout(ts, dataOpen(ts, cs, key, args[2], args[3], args[4], args[5]))
+			ref := "terminal"
+			if len(args) == 7 {
+				ref = args[6]
+			}
+			writeStdout(ts, dataOpen(ts, cs, key, args[2], args[3], args[4], args[5], ref))
 		case "read":
 			if len(args) != 3 {
 				ts.Fatalf("usage: data read NAME DURATION")
@@ -92,6 +101,10 @@ func dataCmd(cs *ctlSet) func(ts *testscript.TestScript, neg bool, args []string
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			ts.Check(get().ws.Write(ctx, websocket.MessageBinary, []byte(args[2])))
+		case "eof":
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			ts.Check(get().ws.Write(ctx, websocket.MessageBinary, nil))
 		case "close":
 			_ = get().ws.Close(websocket.StatusNormalClosure, "")
 		default:
@@ -100,11 +113,11 @@ func dataCmd(cs *ctlSet) func(ts *testscript.TestScript, neg bool, args []string
 	}
 }
 
-func dataOpen(ts *testscript.TestScript, cs *ctlSet, key, ctl, sid, bid, sub string) string {
+func dataOpen(ts *testscript.TestScript, cs *ctlSet, key, ctl, sid, bid, sub, ref string) string {
 	c := cs.get(ts, ctl)
 	c.n++
 	id := "ctl-" + strconv.Itoa(c.n)
-	payload, _ := json.Marshal(map[string]string{"session_id": sid, "block_id": bid, "data_ref_id": "terminal", "subprotocol": sub})
+	payload, _ := json.Marshal(map[string]string{"session_id": sid, "block_id": bid, "data_ref_id": ref, "subprotocol": sub})
 	msg := `{"type":"request","id":"` + id + `","method":"data.connect","payload":` + string(payload) + `}`
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -147,7 +160,7 @@ func dataOpen(ts *testscript.TestScript, cs *ctlSet, key, ctl, sid, bid, sub str
 	if len(first) != 32 || first[0] != 0x81 {
 		ts.Fatalf("data: answer to HELLO is %q", first)
 	}
-	d := &dataConn{ws: ws, nonce: binary.LittleEndian.Uint64(first[24:32]), first: sub == "rex.data.terminal.v1", done: make(chan struct{})}
+	d := &dataConn{ws: ws, nonce: binary.LittleEndian.Uint64(first[24:32]), first: sub == "rex.data.terminal.v1", bytes: sub == "rex.data.bytes.v1", done: make(chan struct{})}
 	dataConns.Lock()
 	dataConns.m[key] = d
 	dataConns.Unlock()
@@ -204,6 +217,11 @@ func (d *dataConn) drain() string {
 			} else {
 				fmt.Fprintf(&out, "first message is not a snapshot: %q\n", m[:min(len(m), 16)])
 			}
+			continue
+		}
+		if d.bytes && len(m) == 0 {
+			flush()
+			out.WriteString("eof\n")
 			continue
 		}
 		if ev := reRexEvent.FindSubmatch(m); ev != nil {

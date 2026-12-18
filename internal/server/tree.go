@@ -552,7 +552,7 @@ func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
 		// A detached block leaves no view to change (TREE-DETACHED-002).
 		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
 		s.emit(sess, "block_closed", o("block_id", b.ID))
-		b.term.kill()
+		b.end()
 		return sess.Revision
 	}
 	empty := removeBlock(w, b)
@@ -561,7 +561,7 @@ func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
 	}
 	rev := s.bump(sess)
 	s.emit(sess, "block_closed", o("block_id", b.ID))
-	b.term.kill()
+	b.end()
 	return rev
 }
 
@@ -639,7 +639,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	rev := s.bump(sess)
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
-		b.term.kill()
+		b.end()
 	}
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
@@ -664,7 +664,7 @@ func (s *Server) destroy(sess *Session, by *conn) {
 	sess.Detached = nil
 	for i := len(blocks) - 1; i >= 0; i-- {
 		s.emit(sess, "block_closed", o("block_id", blocks[i].ID))
-		blocks[i].term.kill()
+		blocks[i].end()
 	}
 	gone := o("type", "session_destroyed", "payload", o("session_id", sess.ID))
 	for c := range sess.clients {

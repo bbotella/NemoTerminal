@@ -40,6 +40,9 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 	if b.fs != nil {
 		return s.fsMethod(c, sess.ID, b, req.Method, req.Args)
 	}
+	if b.tun != nil {
+		return b.tun.method(req.Method)
+	}
 	t := b.term
 	if t == nil {
 		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)

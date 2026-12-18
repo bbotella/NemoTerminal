@@ -164,7 +164,8 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 		}
 	case "wait":
 		// wait NAME TYPE [FIELD] waits for an event of TYPE, takes it out
-		// of the queue and prints it, or only FIELD of its payload.
+		// of the queue and prints it, or only FIELD of its payload. TYPE
+		// block_event:NAME is a block event called NAME.
 		if len(args) < 3 {
 			ts.Fatalf("usage: ctl wait NAME TYPE [FIELD]")
 		}
@@ -174,7 +175,7 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 			c.mu.Lock()
 			var found []byte
 			for i, e := range c.events {
-				if eventType(e) == args[2] {
+				if eventMatches(e, args[2]) {
 					found = e
 					c.events = append(c.events[:i:i], c.events[i+1:]...)
 					break
@@ -284,6 +285,29 @@ func (cs *ctlSet) cmd(ts *testscript.TestScript, neg bool, args []string) {
 var rePrincipal = regexp.MustCompile(`,"principal":\{[^}]*\}`)
 
 // eventType is an event's inner type for session events, else its type.
+// eventMatches reports whether e is of type typ, or, for
+// block_event:NAME, a block event called NAME.
+func eventMatches(e []byte, typ string) bool {
+	t, name, ok := strings.Cut(typ, ":")
+	if eventType(e) != t {
+		return false
+	}
+	if !ok {
+		return true
+	}
+	var ev struct {
+		Payload struct {
+			Event struct {
+				Payload struct {
+					Name string `json:"name"`
+				} `json:"payload"`
+			} `json:"event"`
+		} `json:"payload"`
+	}
+	_ = json.Unmarshal(e, &ev)
+	return ev.Payload.Event.Payload.Name == name
+}
+
 func eventType(e []byte) string {
 	var ev struct {
 		Type    string `json:"type"`

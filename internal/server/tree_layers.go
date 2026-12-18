@@ -195,7 +195,7 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
-		b.term.kill()
+		b.end()
 	}
 	if w.empty() {
 		s.removeWindow(sess, w)

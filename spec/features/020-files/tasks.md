@@ -3,4 +3,9 @@
 - [x] T1 observe `rex cp` both ways through `sockproxy`; fs blocks through `session.new_block`; the errors
 - [x] T2 fs blocks, `upload_begin`, `download_begin`, `rex.data.bytes.v1` (FS-*)
 - [x] T3 `nemo cp` (CP-*); scenarios `cp` and the `LABEL:` case in `hosts-cli`
-- [ ] T4 forwards: `forward new/open/share/ssh-agent/ls/close` and the tunnel blocks (DEV-052)
+- [x] T4 observe `rex forward new -L/-R`, sockets, takeover, restarts and `forward ssh-agent` through `sockproxy`
+- [x] T5 tunnel blocks: dial, listen, info, connection_requested, streams, restore (FWD-BLOCK-*, FWD-INFO-001,
+  FWD-LISTEN-001, FWD-DATA-001); scenario `tunnel-blocks`
+- [ ] T6 `nemo forward new`, `ls`, `close`
+- [ ] T7 `nemo forward open`, `share`
+- [ ] T8 agent tunnels and every terminal's own `SSH_AUTH_SOCK`; `nemo forward ssh-agent`

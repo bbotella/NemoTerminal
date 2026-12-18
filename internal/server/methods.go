@@ -434,7 +434,6 @@ func layoutInputErr(r *layoutReq) *proto.Error {
 // create yet (DEV-052).
 var unimplementedFlavors = map[string]bool{
 	"com.superlogical.onboarding.onboarding": true,
-	"com.superlogical.tunnel.dial":           true, "com.superlogical.tunnel.listen": true,
 }
 
 // flavorErr is the error for a flavor nemo cannot create: one of the
@@ -458,8 +457,8 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 			return nil, proto.Errorf("bad_request", "layout node is empty")
 		case r.Block != nil:
 			flavor := r.Block.Flavor
-			if flavor == FSFlavor {
-				// Only session.new_block makes fs blocks (DEV-052).
+			if flavor == FSFlavor || flavor == TunnelDial || flavor == TunnelListen {
+				// Only session.new_block makes these (DEV-052).
 				return nil, proto.Errorf("not_supported", "nemo cannot place blocks of flavor %q in a window yet", flavor)
 			}
 			if flavor != TerminalShellFlavor {
@@ -499,7 +498,7 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 	root, err := build(req)
 	if err != nil {
 		for _, b := range blocks {
-			b.term.kill()
+			b.end()
 		}
 		return nil, nil, nil, err
 	}
@@ -511,10 +510,12 @@ func (s *Server) announceBlocks(sess *Session, c *conn, blocks []*Block) {
 	for _, b := range blocks {
 		s.emit(sess, "block_created", o("block_id", b.ID))
 		if c != nil && sess.clients[c] {
-			b.owner, b.lostFrom = c, nil
+			b.owner, b.lostFrom, b.lastOwner = c, nil, c.id
 			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
-		s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))
+		if b.term != nil {
+			s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))
+		}
 	}
 }
 
@@ -585,7 +586,7 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 		if err != nil {
 			for _, w := range sess.Windows {
 				for _, b := range w.blocks() {
-					b.term.kill()
+					b.end()
 				}
 			}
 			return nil, err

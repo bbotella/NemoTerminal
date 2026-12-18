@@ -115,10 +115,10 @@ of `session.create` are checked in full before any block is created.
   nesting adds `layout split before: ` or `layout split after: ` in front of the message. The whole
   message is prefixed with `input: validating: `, or with `initial_windows[N]: ` in `session.create`.
 - **Unknown flavor.** A flavor that is not one of the reference's is `not_found` (404) `block flavor not
-  found: "F"`. The reference's flavors that nemo cannot create yet
-  (`com.superlogical.onboarding.onboarding`, `com.superlogical.tunnel.dial`, `com.superlogical.tunnel.listen`)
-  are `not_supported`, and so is `com.superlogical.fs.fs` in a layout (`session.new_block` makes one,
-  020 FS-BLOCK-001). In `session.create` either error names its window (`initial_windows[N]: `), as
+  found: "F"`. The reference's flavor that nemo cannot create yet
+  (`com.superlogical.onboarding.onboarding`) is `not_supported`, and so are `com.superlogical.fs.fs`,
+  `com.superlogical.tunnel.dial` and `com.superlogical.tunnel.listen` in a layout (`session.new_block` makes
+  them, 020 FS-BLOCK-001, FWD-BLOCK-001). In `session.create` either error names its window (`initial_windows[N]: `), as
   any failure to build a window does.
 
 ### TREE-M-LIST-001: session.list

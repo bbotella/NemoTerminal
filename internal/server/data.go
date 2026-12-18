@@ -83,7 +83,13 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if req.BlockID == "" {
 		return nil, proto.Errorf("not_found", "block not found: block:00000000-0000-0000-0000-000000000000")
 	}
-	if b, _ := findAnyBlock(sess, req.BlockID); b == nil || b.term == nil {
+	b, _ := findAnyBlock(sess, req.BlockID)
+	if b != nil && b.tun != nil {
+		// What the ref and the caller may do is judged when the stream
+		// opens (FWD-DATA-001).
+		return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
+	}
+	if b == nil || b.term == nil {
 		return nil, proto.Errorf("not_found", "block %s not found in session %s", req.BlockID, sess.ID)
 	}
 	// The reference's format is checked once the block is known.
@@ -186,6 +192,11 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.serveBytes(ctx, ws, tk.xfer)
+		return
+	case b != nil && b.tun != nil:
+		if s.writeAccept(ctx, ws) {
+			s.serveTunnel(ctx, ws, b.tun, tk, sp)
+		}
 		return
 	case tk.subprotocol != "" && tk.subprotocol != sp,
 		sp != proto.DataTerminalNemo && sp != proto.DataTerminalRex,

@@ -284,7 +284,7 @@ func (s *Server) Stop() {
 		for _, b := range blocks {
 			// The server is going, not the block (DATA-TERM-007).
 			b.term.endRexStreams(websocket.StatusGoingAway, reasonCanceled)
-			b.term.kill()
+			b.end()
 		}
 		waitReaped(termsOf(blocks))
 		for _, c := range conns {

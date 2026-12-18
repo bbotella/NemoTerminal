@@ -143,6 +143,18 @@ func (s *Server) restoreBlock(pb *persist.Block, w *Window, sess *Session) *Bloc
 	if b.created.IsZero() {
 		b.created = time.Now()
 	}
+	if b.Creator == TunnelCreator {
+		// Listening again, on a new port if it had asked for port 0
+		// (FWD-BLOCK-004).
+		t, perr := s.newTunnel(b.Flavor, pb.Options, sess.ID)
+		if perr != nil {
+			s.log.Error("restoring a tunnel", "block", b.ID, "err", perr.Message)
+			return nil
+		}
+		b.tun = t
+		t.start(b)
+		return b
+	}
 	opts := TerminalOptions{}
 	if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
 		opts.Cwd = pb.Cwd
@@ -233,6 +245,9 @@ func (s *Server) saveSnapshot() {
 	var cwds []pending
 	block := func(b *Block) *persist.Block {
 		pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
+		if b.tun != nil {
+			pb.Options = b.tun.options
+		}
 		if b.term != nil {
 			pb.Cols, pb.Rows = b.term.vt.Size()
 			cwds = append(cwds, pending{pb, b.term})

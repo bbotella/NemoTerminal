@@ -1,0 +1,148 @@
+# covers: FWD-BLOCK-001 FWD-BLOCK-002 FWD-BLOCK-003 FWD-INFO-001 FWD-LISTEN-001 FWD-DATA-001
+# Tunnel blocks: a dial tunnel connects for each stream its owner opens; a
+# listen tunnel asks its owner to take each connection it accepts.
+
+cli new work
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+tcp echo E
+
+# A dial tunnel, owned by its creator, labelled with its flavor's name.
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"127.0.0.1","port":'$E_PORT',"client_address":"127.0.0.1:1"}}'
+stdoutvar DIAL '"block_id": "([^"]+)"'
+cli block ls -s work
+stdout 'com.superlogical.tunnel.dial +dial +detached'
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$DIAL'","method":"info","args":{"ignored":1}}'
+stdout '"flavor": "dial"'
+stdout '"target": "127.0.0.1:'$E_PORT'"'
+stdout '"client_address": "127.0.0.1:1"'
+stdout '"last_owner": "client:'
+stdout '"connections": 0'
+! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$DIAL'","method":"write"}'
+stdout '"message": "method not found: \\"write\\""'
+
+# Each stream is one connection; an empty message ends a direction.
+data open d w $SID $DIAL rex.data.bytes.v1 conn:ONE
+stdout '^accept$'
+data send d hello
+data read d 1s
+stdout '^output "echo:hello"$'
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$DIAL'","method":"info"}'
+stdout '"connections": 1'
+data eof d
+data read d 3s
+stdout '^eof$'
+stdout '^close 1000 ""$'
+
+# The ref must start with conn:; only the owner may open a stream.
+data open b w $SID $DIAL rex.data.bytes.v1 foo
+stdout '^accept$'
+data read b 2s
+stdout '^close 1008 "data provider unavailable"$'
+ctl open x
+ctl call x session.attach '{"session_id":"'$SID'"}'
+data open n x $SID $DIAL rex.data.bytes.v1 conn:TWO
+stdout '^accept$'
+data read n 2s
+stdout '^close 4006 "data stream broke a rule"$'
+
+# A target that refuses the connection cancels the stream.
+tcp free F
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"127.0.0.1","port":'$F_PORT'}}'
+stdoutvar REFUSE '"block_id": "([^"]+)"'
+data open r w $SID $REFUSE rex.data.bytes.v1 conn:THREE
+stdout '^accept$'
+data read r 5s
+stdout '^close 1001 "data provider canceled"$'
+
+# A listen tunnel on port 0 reports the port it picked.
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"client_target":"web:80"}}'
+stdoutvar LISTEN '"block_id": "([^"]+)"'
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$LISTEN'","method":"info"}'
+stdout '"flavor": "listen"'
+stdout '"client_target": "web:80"'
+stdoutvar LPORT '"address": "127\.0\.0\.1:(\d+)"'
+tcp dial c 127.0.0.1:$LPORT
+ctl wait w block_event:connection_requested
+stdout '"name":"connection_requested"'
+stdout '"creator_name":"com.superlogical.tunnel"'
+stdout '"peer":"127\.0\.0\.1:\d+"'
+stdout '"client":"client:'
+stdoutvar REF '"ref":"(conn:[A-Z2-7]+)"'
+# Another client's stream is refused; an unknown ref names nothing.
+data open lx x $SID $LISTEN rex.data.bytes.v1 $REF
+data read lx 2s
+stdout '^close 4006 "data stream broke a rule"$'
+data open lu w $SID $LISTEN rex.data.bytes.v1 conn:UNKNOWN
+data read lu 2s
+stdout '^close 1008 "data provider unavailable"$'
+data open l w $SID $LISTEN rex.data.bytes.v1 $REF
+stdout '^accept$'
+tcp send c ping
+data read l 1s
+stdout '^output "ping"$'
+data send l pong
+tcp read c 1s
+stdout '^data "pong"$'
+tcp shut c
+data read l 2s
+stdout '^eof$'
+data eof l
+tcp read c 2s
+stdout '^eof$'
+data read l 2s
+stdout '^close 1000 ""$'
+
+# A Unix socket: its directories are made, it is the owner's alone, the
+# peer is empty, and closing the block removes it.
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"path":"'$SHORT'/fw/l.sock"}}'
+stdoutvar USOCK '"block_id": "([^"]+)"'
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$USOCK'","method":"info"}'
+stdout '"address": "'$SHORT'/fw/l.sock"'
+stdout '"requested_path": "'$SHORT'/fw/l.sock"'
+tcp dial u $SHORT/fw/l.sock
+ctl wait w block_event:connection_requested
+stdout '"peer":""'
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$USOCK'"}'
+! exists $SHORT/fw/l.sock
+
+# A listen tunnel without an owner ends each connection at once.
+ctl open o
+ctl call o session.attach '{"session_id":"'$SID'"}'
+ctl call o session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{}}'
+stdoutvar ORPHAN '"block_id": "([^"]+)"'
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$ORPHAN'","method":"info"}'
+stdoutvar OPORT '"address": "127\.0\.0\.1:(\d+)"'
+ctl close o
+cli block ls -s work
+stdout 'tunnel.listen +listen +detached +-'
+tcp ends 127.0.0.1:$OPORT 2s
+stdout '^ended$'
+
+# Options are checked as the reference checks them.
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"127.0.0.1"}}'
+stdout '"message": "creating \\"com.superlogical.tunnel.dial\\": streamrelay: dialer needs a port"'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"port":80}}'
+stdout 'streamrelay: dialer needs a host or a path'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"path":"rel.sock"}}'
+stdout 'path: \\"rel.sock\\" is not an absolute path and does not start with ~/'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"path":"/x.sock","host":"h","port":1}}'
+stdout 'give either path or host and port, not both'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"h","port":70000}}'
+stdout '"code": "bad_request"'
+stdout 'decoding flavor options: json: cannot unmarshal number 70000 into Go struct field DialOptions.port of type uint16'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"h","port":1,"bogus":1}}'
+stdout '"code": "internal"'
+stdout 'decoding flavor options: json: unknown field \\"bogus\\"'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"address":"127.0.0.1:0"}}'
+stdout 'listen address: ParseAddr\(\\"127.0.0.1:0\\"\): unexpected character \(at \\":0\\"\)'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"ssh_agent":true,"port":5}}'
+stdout 'ssh_agent chooses where the tunnel listens, so give no path, address or port'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"path":"'$WORK'"}}'
+stdout 'streamrelay: the path exists and is not a socket: '
+tcp echo BUSY $SHORT/busy.sock
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.listen","options":{"path":"'$SHORT'/busy.sock"}}'
+stdout '"code": "conflict"'
+stdout 'conflict: streamrelay: listen unix '$SHORT'/busy.sock: bind: address already in use'

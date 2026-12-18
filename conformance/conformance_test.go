@@ -242,6 +242,7 @@ func TestScenarios(t *testing.T) {
 			// sshd starts a far machine reached over ssh (sshd_test.go).
 			"sshd": sshdCmd(serverBin),
 			// data opens and reads data connections (data_test.go).
+			"tcp":  tcpCmd,
 			"data": dataCmd(ctls),
 			// until DURATION REGEX cli ARGS... runs the CLI command until
 			// its stdout matches REGEX, for at most DURATION; the last
@@ -286,11 +287,21 @@ func TestScenarios(t *testing.T) {
 			// stdoutvar NAME sets NAME to the first line of the last stdout,
 			// so that later commands can use an ID printed earlier.
 			"stdoutvar": func(ts *testscript.TestScript, neg bool, args []string) {
-				if len(args) != 1 {
-					ts.Fatalf("usage: stdoutvar NAME")
+				// stdoutvar NAME REGEXP sets NAME to the first submatch of
+				// REGEXP in the whole of stdout instead.
+				switch len(args) {
+				case 1:
+					line, _, _ := strings.Cut(ts.ReadFile("stdout"), "\n")
+					ts.Setenv(args[0], strings.TrimSpace(line))
+				case 2:
+					m := regexp.MustCompile(args[1]).FindStringSubmatch(ts.ReadFile("stdout"))
+					if len(m) < 2 {
+						ts.Fatalf("stdoutvar: %s does not match stdout", args[1])
+					}
+					ts.Setenv(args[0], m[1])
+				default:
+					ts.Fatalf("usage: stdoutvar NAME [REGEXP]")
 				}
-				line, _, _ := strings.Cut(ts.ReadFile("stdout"), "\n")
-				ts.Setenv(args[0], strings.TrimSpace(line))
 			},
 			// golden compares the last stdout, normalised, with the golden
 			// file; with -lines N only its first N lines.

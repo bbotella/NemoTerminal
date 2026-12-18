@@ -5,7 +5,10 @@ Status: in progress. Source: rex-observed (Rex 1.0.1 behind `sockproxy`, with `r
 
 A session can hold fs blocks: handles on the server's files with no terminal. `nemo cp` makes one, asks it to
 send or receive a tree of files, moves the bytes over a data connection as a tar stream, and closes it.
-Forwarding ports and sockets comes later in this feature.
+
+A session can also hold tunnel blocks, which carry TCP connections and Unix socket connections between the
+server's machine and a client: a dial tunnel opens a connection on the server's side for every stream its
+owner starts, and a listen tunnel accepts connections on the server's side and has its owner carry each one.
 
 ## fs blocks
 
@@ -106,3 +109,78 @@ The client calls `download_begin` with the server paths as typed and `recursive`
 tar and places it as FS-UP-002 does: into DEST when it is a directory, else, for a single root, as DEST
 (several roots are refused: `D: is not a directory, and N sources cannot share one name`). `--progress`
 prints `N of M bytes (P%)` on standard error as it goes.
+
+## Tunnel blocks
+
+### FWD-BLOCK-001: Making one
+Verification: conformance
+`session.new_block` with flavor `com.superlogical.tunnel.dial` or `com.superlogical.tunnel.listen` makes a
+detached block of creator `com.superlogical.tunnel`, labelled `dial` or `listen` unless the request gives a
+label, owned by the client that made it. Tunnel blocks are made only this way: in a layout they are
+`not_supported` (DEV-052).
+
+### FWD-BLOCK-002: Options
+Verification: conformance
+Options are decoded strictly. A field nobody knows fails with `internal` and the message `creating "F":
+decoding flavor options: json: unknown field "X"`; a value whose type does not fit, such as a port outside 0..65535,
+with `bad_request` and Go's decoding message, naming the field as `DialOptions.port` or `ListenOptions.port`.
+Every other refusal below is `bad_request` with the message `creating "F": ` and then the text given.
+
+A dial tunnel takes `host` and `port`, or `path`, and an optional `client_address`, which it only reports.
+Both kinds of target at once is `give either path or host and port, not both`; neither, or an empty host, is
+`streamrelay: dialer needs a host or a path`; a host with port 0 or none is `streamrelay: dialer needs a port`.
+
+A listen tunnel takes `address` (an IP address, 127.0.0.1 by default) and `port` (0 picks one), or `path`, or
+`ssh_agent`, and an optional `client_target`, which it only reports. `path` with an address or a port is
+`give either path or address and port, not both`; `ssh_agent` with any of them is `ssh_agent chooses where
+the tunnel listens, so give no path, address or port`. An address that is not an IP address alone is
+`listen address: ` and the error of Go's `netip.ParseAddr`, and an address it cannot listen on is
+`streamrelay: ` and the error of listening, such as `listen tcp A:0: bind: can't assign requested address`.
+
+`client_address` and `client_target` may hold up to 255 bytes (`client_address is N bytes, longer than 255`).
+
+### FWD-BLOCK-003: Unix sockets
+Verification: conformance
+A `path` is absolute, or is `~` or starts with `~/` for the server's home directory (else `path: "P" is not
+an absolute path and does not start with ~/`). A listen tunnel makes the directories its socket needs (mode
+0700) and gives the socket mode 0600. If the path already names something: a socket nothing answers on is
+replaced; one that answers fails with `conflict` and `conflict: streamrelay: listen unix P: bind: address
+already in use`; anything else with `streamrelay: the path exists and is not a socket: P`. The socket goes
+away with its block. A dial tunnel's socket need not exist until a stream opens.
+
+### FWD-BLOCK-004: Kept across restarts
+Verification: unit
+Tunnel blocks are saved with their options as given. A restarted server makes them again, without an owner,
+and its listen tunnels listen again on the same address and port or socket; one that asked for port 0 gets
+a new port. A tunnel that cannot be made again, for example because its port is taken, is left out, and the
+server logs why.
+
+### FWD-INFO-001: info
+Verification: conformance
+`block.method info` (arguments ignored) answers `flavor` (`dial` or `listen`); for a dial tunnel `target`,
+`host:port` or the socket's absolute path; for a listen tunnel `address`, the address and port it listens on
+(the chosen port for port 0, IPv6 in brackets) or the socket's absolute path; `requested_path`, the `path`
+option as given, when there is one; `ssh_agent: true` for an agent tunnel; `client_address` or
+`client_target` when given; `last_owner`, the ID of the client that owned the block most recently, which
+stays after that client loses it and is absent when no client has owned it since the block was made or
+restored; and `connections`, the number of streams it carries now. Other methods are `method_not_found`.
+
+### FWD-LISTEN-001: Accepting
+Verification: conformance
+For each connection a listen tunnel accepts, the server emits block event `connection_requested` with `ref`
+(`conn:` and 26 characters of base 32), `peer` (the remote address and port, empty for a Unix socket) and
+`client`, the owner's ID. A connection nobody takes within 60 seconds is closed. A listen tunnel with no
+owner keeps listening and closes each connection as soon as it is accepted.
+
+### FWD-DATA-001: Streams
+Verification: conformance
+`data.connect` grants a ticket for a tunnel block whatever the ref; the stream is judged when it opens,
+after ACCEPT. Unless its subprotocol is `rex.data.bytes.v1` and its ref is `conn:` and something more, it
+closes with 1008 `data provider unavailable`. A client other than the block's owner gets 4006 `data stream
+broke a rule`. A dial tunnel then connects to its target; if that fails the stream closes with 1001 `data
+provider canceled` and the server logs why. A listen tunnel hands over the connection its ref names; an
+unknown ref closes with 1008 `data provider unavailable`. After that, bytes flow both ways as binary
+messages; an empty message from the client ends the connection's writing side, and the connection's end of
+file is sent as an empty message. Once both directions have ended, the stream closes with 1000. A client
+that goes away resets the connection; a connection that fails closes the stream with 1001, and closing
+the block closes its streams with 4000 `block closed`.

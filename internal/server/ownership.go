@@ -24,6 +24,7 @@ import (
 func (s *Server) ownerEvent(sess *Session, b *Block, prev *conn, reason string) {
 	ev := o("block_id", b.ID)
 	if b.owner != nil {
+		b.lastOwner = b.owner.id
 		ev = append(ev, kv{"owner", b.owner.id})
 	}
 	if prev != nil {

@@ -249,14 +249,7 @@ func (s *Server) bytesTicket(c *conn, sessID, blockID, ref string, x *fsXfer) st
 
 // serveBytes runs rex.data.bytes.v1 for a transfer (FS-DATA-001).
 func (s *Server) serveBytes(ctx context.Context, ws *websocket.Conn, x *fsXfer) {
-	var acc proto.Accept
-	_, _ = rand.Read(acc.ChannelID[:])
-	acc.Lifetime = uint32(ticketLifetime.Milliseconds())
-	var nonce [8]byte
-	_, _ = rand.Read(nonce[:])
-	acc.Nonce = binary.LittleEndian.Uint64(nonce[:]) | 1
-	if err := ws.Write(ctx, websocket.MessageBinary, acc.Marshal()); err != nil {
-		ws.CloseNow()
+	if !s.writeAccept(ctx, ws) {
 		return
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes * 16)
@@ -302,4 +295,20 @@ func (s *Server) serveBytes(ctx context.Context, ws *websocket.Conn, x *fsXfer) 
 		return
 	}
 	ws.Close(websocket.StatusNormalClosure, "")
+}
+
+// writeAccept answers a data connection's HELLO with ACCEPT
+// (DATA-HS-001/002), reporting whether it went out.
+func (s *Server) writeAccept(ctx context.Context, ws *websocket.Conn) bool {
+	var acc proto.Accept
+	_, _ = rand.Read(acc.ChannelID[:])
+	acc.Lifetime = uint32(ticketLifetime.Milliseconds())
+	var nonce [8]byte
+	_, _ = rand.Read(nonce[:])
+	acc.Nonce = binary.LittleEndian.Uint64(nonce[:]) | 1
+	if err := ws.Write(ctx, websocket.MessageBinary, acc.Marshal()); err != nil {
+		ws.CloseNow()
+		return false
+	}
+	return true
 }

@@ -830,7 +830,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	for _, b := range blocks {
 		s.emit(dst, "block_created", o("block_id", b.ID))
 		if c != nil && dst.clients[c] {
-			b.owner, b.lostFrom = c, nil
+			b.owner, b.lostFrom, b.lastOwner = c, nil, c.id
 			s.emit(dst, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
 	}

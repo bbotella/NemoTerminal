@@ -86,6 +86,8 @@ type Block struct {
 	// Resume holds the block's program resume records (feature 010). They
 	// may hold secrets, hence the file mode (OSC7577-SEC-004).
 	Resume []ResumeRecord `json:"resume,omitempty"`
+	// Options are a tunnel block's options, as they were given (FWD-BLOCK-004).
+	Options json.RawMessage `json:"options,omitempty"`
 }
 
 // ResumeRecord is a saved resume record with what the rules need to judge

@@ -194,9 +194,13 @@ type Block struct {
 	Flavor  string
 	win     *Window
 	term    *termBlock
-	fs      *fsBlock // an fs block has no terminal (fs.go)
-	created time.Time
-	owner   *conn // the client that owns it (TREE-OWNER-001, TREE-OWNER-005)
+	fs      *fsBlock     // an fs block has no terminal (fs.go)
+	tun     *tunnelBlock // nor has a tunnel block (tunnel.go)
+	// lastOwner is the ID of the client that owned it most recently
+	// (FWD-INFO-001).
+	lastOwner string
+	created   time.Time
+	owner     *conn // the client that owns it (TREE-OWNER-001, TREE-OWNER-005)
 	// queue are the clients waiting to own it, the next one last
 	// (TREE-OWNER-005).
 	queue []*conn
@@ -427,4 +431,13 @@ func (s *Server) viewJSON(sess *Session) View {
 		v.Windows = append(v.Windows, wv)
 	}
 	return v
+}
+
+// end ends what runs in a block that is going away: its program, or its
+// tunnel.
+func (b *Block) end() {
+	b.term.kill()
+	if b.tun != nil {
+		b.tun.close()
+	}
 }
