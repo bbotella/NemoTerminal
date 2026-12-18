@@ -62,6 +62,7 @@ var methodDescriptions = map[string]string{
 	"session.transfer_window":       "Hand a window over to another session.",
 	"session.view":                  "Reply with a session's current windows and layout.",
 	"session.zoom_block":            "Let one pane fill its window, or stop doing so.",
+	"session.help":                  "Describe the methods that act within one session, with their schemas.",
 	"target.complete":               "Suggest sessions, windows, panes or clients whose name, position or short ID starts with some text.",
 	"target.resolve":                "Turn names, IDs and positions into sessions, windows, panes or clients.",
 }

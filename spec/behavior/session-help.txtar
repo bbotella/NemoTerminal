@@ -1,0 +1,20 @@
+# covers: SRV-API-004
+# session.help needs an attached session and lists the session methods in
+# the reference's order, with this view's schemas.
+cli new work
+cli ls -q
+stdoutvar SID
+ctl open w
+! ctl call w session.help '{}'
+stdout '"message": "netapi: decoding args for \\"session.help\\": session_id is required"'
+! ctl call w session.help '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w session.help '{"session_id":"'$SID'"}'
+stdout '(?s)^\{\s+"http": \{\s+"help_path": "/api/help",\s+"control_path": "/api/control",\s+"llms_txt_path": "",\s+"llms_html_path": ""\s+\},\s+"methods"'
+stdout '(?s)"name": "block_creator.list".*"name": "session.view".*"name": "session.list_blocks".*"name": "session.new_window".*"name": "session.resize_pane",.*"name": "block.method",'
+stdout '"block_types"'
+! stdout '"name": "help.all"'
+! stdout '"name": "session.create"'
+# session_id may be null in this view.
+stdout '"type": \[\s+"string",\s+"null"\s+\]'

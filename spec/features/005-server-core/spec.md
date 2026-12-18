@@ -207,6 +207,17 @@ Verification: unit
 Every method and terminal block method in `help.all` carries a one-line `description` (after `name`), in
 nemo's own words; the reference's descriptions are not copied, so only their presence is compared.
 
+### SRV-API-004: A session's view of the API
+Verification: conformance
+Source: rex-observed. `session.help` needs a `session_id` (`netapi: decoding args for "session.help":
+session_id is required`) of a session the caller is attached to (TREE-ID-002). It answers what `help.all`
+answers, narrowed to the methods that act within one session: `http` (`help_path`, `control_path`,
+`llms_txt_path` and `llms_html_path`, the last two empty), then `methods`, then `block_types` (as in
+`help.all`). The methods come in the reference's order, not sorted, and their schemas are this view's own:
+`session_id` may be null, and a few fields differ from `help.all` (fewer enums, another required field).
+`tools/rexschema` records the order and schemas in `spec/api/session_help.json`; nemo lists those it
+implements, each with its own description (SRV-API-003).
+
 ### CLI-API-002: api call arguments
 Verification: conformance
 `api call METHOD [ARGS]` takes ARGS as a JSON object given inline, as `@PATH` (read from a file) or as `-`

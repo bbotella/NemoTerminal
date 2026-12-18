@@ -30,6 +30,7 @@ func init() {
 		"server.whoami":            (*Server).mWhoami,
 		"server.stop":              (*Server).mStop,
 		"help.all":                 (*Server).mHelp,
+		"session.help":             (*Server).mSessionHelp,
 		"session.create":           (*Server).mSessionCreate,
 		"session.list":             (*Server).mSessionList,
 		"session.attach":           (*Server).mSessionAttach,
@@ -322,6 +323,12 @@ func (s *Server) mStop(c *conn, _ json.RawMessage) (any, *proto.Error) {
 
 func (s *Server) mHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	return json.RawMessage(helpJSON()), nil
+}
+
+// mSessionHelp is a session's view of the API (SRV-API-004). Its session
+// was checked, and the caller's attachment, before the method ran.
+func (s *Server) mSessionHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
+	return json.RawMessage(sessionHelpJSON()), nil
 }
 
 // ---- sessions -----------------------------------------------------------

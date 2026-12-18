@@ -6,6 +6,7 @@ Each release's section is also its notes on GitHub.
 
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
   does (TREE-M-COMPLETE-001).
+- `session.help` gives a session's view of the API, in Rex's order and with its schemas (SRV-API-004).
 - `target.resolve` refuses unknown and repeated kinds, reports a bad `context` ID with Rex's message, and
   ignores space around a query, as Rex does.
 

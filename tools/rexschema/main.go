@@ -83,7 +83,7 @@ func main() {
 
 	// Only the generated parts are replaced; hand-written files in specDir
 	// (embed.go, scope annotations) are kept.
-	for _, sub := range []string{"methods", "blocks", "index.json"} {
+	for _, sub := range []string{"methods", "blocks", "index.json", "session_help.json"} {
 		must(os.RemoveAll(filepath.Join(*specDir, sub)))
 	}
 	index := map[string]any{"http": list.HTTP}
@@ -115,9 +115,57 @@ func main() {
 	} else {
 		write(filepath.Join(*specDir, "blocks", "com.superlogical.terminal", "_events.json"), strip(ev))
 	}
+	// session.help is a session's own view of the API: fewer methods, in
+	// its own order, with some schemas that differ from api list's.
+	if sh, err := sessionHelp(*server); err != nil {
+		log.Printf("session.help not recorded: %v", err)
+	} else {
+		write(filepath.Join(*specDir, "session_help.json"), sh)
+	}
 	index["block_types"] = blocks
 	write(filepath.Join(*specDir, "index.json"), index)
 	fmt.Printf("wrote %d methods and %d block types to %s\n", len(names), len(blocks), *specDir)
+}
+
+// sessionHelp creates a scratch session on the isolated server and records
+// the interface facts of its session.help reply: the http paths and, in
+// order, each method's stripped schemas. Block types are left out: they
+// are the ones api list gives.
+func sessionHelp(server string) (map[string]any, error) {
+	rex := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("rex", append([]string{"-S", server, "--autostart=false"}, args...)...)
+		cmd.Env = difftest.CleanEnv(os.Environ())
+		cmd.Stderr = os.Stderr
+		return cmd.Output()
+	}
+	out, err := rex("new", "rexschema-help", "--json")
+	if err != nil {
+		return nil, err
+	}
+	defer rex("kill", "rexschema-help")
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(out, &created); err != nil || created.SessionID == "" {
+		return nil, fmt.Errorf("unexpected reply to new: %s", out)
+	}
+	args, _ := json.Marshal(map[string]string{"session_id": created.SessionID})
+	out, err = rex("api", "call", "session.help", string(args))
+	if err != nil {
+		return nil, err
+	}
+	var help struct {
+		HTTP    map[string]string `json:"http"`
+		Methods []map[string]any  `json:"methods"`
+	}
+	if err := json.Unmarshal(out, &help); err != nil || len(help.Methods) == 0 {
+		return nil, fmt.Errorf("unexpected reply to session.help")
+	}
+	var methods []any
+	for _, m := range help.Methods {
+		methods = append(methods, method(m))
+	}
+	return map[string]any{"http": help.HTTP, "methods": methods}, nil
 }
 
 // terminalEvents creates a scratch session on the isolated server, reads its

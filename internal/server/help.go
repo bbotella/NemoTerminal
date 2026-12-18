@@ -55,6 +55,41 @@ func helpJSON() []byte {
 	return helpBytes
 }
 
+var (
+	sessionHelpOnce  sync.Once
+	sessionHelpBytes []byte
+)
+
+// sessionHelpJSON lists, in the reference's order and with its schemas for
+// this view, the session methods nemo implements (SRV-API-004).
+func sessionHelpJSON() []byte {
+	sessionHelpOnce.Do(func() {
+		var spec struct {
+			HTTP    map[string]string `json:"http"`
+			Methods []json.RawMessage `json:"methods"`
+		}
+		b, _ := fs.ReadFile(apispec.FS, "session_help.json")
+		_ = json.Unmarshal(b, &spec)
+		out := []json.RawMessage{}
+		for _, m := range spec.Methods {
+			var n struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(m, &n) != nil || methods[n.Name] == nil {
+				continue
+			}
+			out = append(out, withDescription(m, methodDescriptions[n.Name]))
+		}
+		// The paths in the reference's order; the spec file sorts keys.
+		var paths obj
+		for _, k := range []string{"help_path", "control_path", "llms_txt_path", "llms_html_path"} {
+			paths = append(paths, kv{k, spec.HTTP[k]})
+		}
+		sessionHelpBytes, _ = json.Marshal(o("http", paths, "methods", out, "block_types", blockTypesHelp()))
+	})
+	return sessionHelpBytes
+}
+
 // blockMethodSpec is the structure spec/api keeps of one block method.
 type blockMethodSpec struct {
 	Name    string          `json:"name"`
