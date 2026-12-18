@@ -3,7 +3,11 @@
 
 package clientcore
 
-import "runtime"
+import (
+	"errors"
+	"fmt"
+	"runtime"
+)
 
 // platform names the OS the way the hello's client.platform does.
 func platform() string {
@@ -13,4 +17,29 @@ func platform() string {
 	default:
 		return runtime.GOOS
 	}
+}
+
+// ErrSocketPathTooLong is the error for a Unix socket path longer than the
+// system allows (CLI-CONN-003).
+var ErrSocketPathTooLong = errors.New("socket path too long")
+
+// MaxSocketPath is the longest Unix socket path the system accepts, in
+// bytes: the size of sockaddr_un's sun_path less its terminating NUL.
+func MaxSocketPath() int {
+	switch runtime.GOOS {
+	case "darwin", "freebsd", "netbsd", "openbsd":
+		return 103
+	default:
+		return 107
+	}
+}
+
+// CheckSocketPath refuses a socket path the system cannot bind or connect
+// to because it is too long, naming both lengths (CLI-CONN-003).
+func CheckSocketPath(path string) error {
+	if max := MaxSocketPath(); len(path) > max {
+		return fmt.Errorf("%w: %s is %d bytes, and this system allows at most %d; use a shorter path (for example under /tmp)",
+			ErrSocketPathTooLong, path, len(path), max)
+	}
+	return nil
 }

@@ -10,6 +10,9 @@ Each release's section is also its notes on GitHub.
   accepted (DEV-051).
 - A layout block must have a `flavor`. Layouts are checked in full before anything is created, with
   Rex's messages, and an unknown flavor is `not_found` (TREE-M-LAYOUT-001).
+- A socket path longer than the system allows is refused at once, naming its length and the limit,
+  instead of after a 10-second retry (CLI-CONN-003).
+- CI and the release also build and test on Linux arm64 (native runners).
 - `target.resolve` needs at least one kind. `client.set_script` refuses a `session_id` and needs its
   `scripts`. `client.list` lists no clients for a session that doesn't exist.
 

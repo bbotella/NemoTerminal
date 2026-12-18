@@ -186,6 +186,9 @@ func (s *Server) Listen() error {
 	// window before the chmod below.
 	// The umask is process-wide: a child forked during the bind would
 	// inherit it. Listen runs once at startup, before any block exists.
+	if err := clientcore.CheckSocketPath(path); err != nil {
+		return err // CLI-CONN-003
+	}
 	old := syscall.Umask(0o177)
 	ln, err := net.Listen("unix", path)
 	syscall.Umask(old)

@@ -45,7 +45,7 @@ jobs:
       matrix:
         include:
           - { target: linux-amd64, os: ubuntu-latest }
-          - { target: linux-arm64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
           - { target: darwin-arm64, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -65,7 +65,6 @@ jobs:
       - name: build the archive
         run: tools/release/build.sh "$GITHUB_REF_NAME" ${{ matrix.target }} dist
       - name: smoke test
-        if: matrix.target != 'linux-arm64'
         run: |
           dir=dist/nemo-${GITHUB_REF_NAME#v}-${{ matrix.target }}
           tar -C dist -xzf "$dir.tar.gz"

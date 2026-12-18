@@ -244,6 +244,18 @@ off. Every command that talks to a server starts the default one when it is miss
 fails with exit 4 otherwise. Only `server status` and `server stop` never start one: `server stop` with no
 server running fails with exit 1.
 
+### CLI-CONN-003: Socket paths that are too long
+Verification: unit, conformance
+Source: nemo-specific. A Unix socket path longer than the system allows (103 bytes on macOS and the BSDs,
+107 on Linux: the size of `sun_path` less its NUL) can neither be listened on nor connected to. The
+reference, given one for its default socket, retries until its timeout and then reports `connect:
+invalid argument`; for another path it gives its no-server message (CLI-CONN-001). nemo never waits, and
+names the path, its length and the limit:
+- for a path that is not the default socket, or with `--autostart=false`, the CLI-CONN-001 message comes
+  first and this explanation follows it, with exit 4;
+- for the default socket, nemo starts no server and exits 4 with the explanation alone;
+- `nemo server run` fails before it binds.
+
 ### CLI-STUB-001: Commands the reference has not implemented
 Verification: conformance
 `block new FLAVOR` and `block stream BLOCK [DATA_REF]` are listed but not implemented in the reference:

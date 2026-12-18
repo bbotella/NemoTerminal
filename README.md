@@ -182,8 +182,8 @@ make check          # gofmt, go mod tidy, vet, spec tracing, race tests, fuzzing
 make ghostty-test   # the same tests with the libghostty-vt engine (needs make ghostty)
 ```
 
-CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux and
-macOS for every push to `main` and every pull request.
+CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux
+(x86-64 and arm64) and macOS for every push to `main` and every pull request.
 
 Releases are made by pushing a tag `vX.Y.Z` (`vX.Y.Z-rc.N` for a pre-release): the release workflow
 (`.github/workflows/release.yml`) builds each archive with `tools/release/build.sh`, smoke-tests it and

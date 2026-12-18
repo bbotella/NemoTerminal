@@ -218,6 +218,15 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 		rememberPane(conn, g.paneContext())
 		return conn, nil
 	}
+	if errors.Is(err, clientcore.ErrSocketPathTooLong) {
+		// CLI-CONN-003: no server could listen there either, so none is
+		// started; the no-server message says what the reference says,
+		// and the reason follows it.
+		if !start || !g.autostart || !isDefault {
+			return nil, &unreachable{fmt.Errorf("%w\n%w", noServerError(ep, isDefault, !g.autostart, syscall.EINVAL), err)}
+		}
+		return nil, &unreachable{err}
+	}
 	if !start || !g.autostart || !isDefault {
 		return nil, &unreachable{noServerError(ep, isDefault, !g.autostart, err)}
 	}

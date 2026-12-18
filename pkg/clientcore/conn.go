@@ -102,6 +102,11 @@ func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error
 
 // dialWS opens a WebSocket on path over the endpoint's socket.
 func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websocket.Conn, error) {
+	if ep.Network == "unix" {
+		if err := CheckSocketPath(ep.Address); err != nil {
+			return nil, err
+		}
+	}
 	hc := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer

@@ -268,7 +268,9 @@ func ghosttyComponents(cache string) ([]component, error) {
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // libcComponents are what a static Linux build links in besides nemo's
-// own dependencies: musl and Zig's runtime, from the pinned Zig.
+// own dependencies: musl and Zig's runtime, from the pinned Zig. Whichever
+// host's Zig 0.17.1 the cache has is read; the licence texts are the same
+// in every host's archive, so the output does not depend on the host.
 func libcComponents(cache, libc string) ([]component, error) {
 	switch libc {
 	case "":
