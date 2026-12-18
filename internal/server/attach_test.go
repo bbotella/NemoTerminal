@@ -536,3 +536,17 @@ func TestEngineListsAgree(t *testing.T) {
 		t.Errorf("lua knows %v, vt %v", nlua.KnownEngines, vt.KnownEngines)
 	}
 }
+
+// covers: TERM-WRITE-001
+func TestWriteReportsBytes(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	cr := c.createSession("w", cmdBlock("sleep", "60"))
+	c.attach(cr.SessionID)
+	var res map[string]any
+	c.call("block.method", map[string]any{"session_id": cr.SessionID, "block_id": cr.InitialWindows[0].BlockIDs[0],
+		"method": "write", "args": map[string]any{"data": "echo hi"}}, &res)
+	if len(res) != 1 || res["bytes_written"] != float64(7) {
+		t.Errorf("write returned %v, want {\"bytes_written\":7}", res)
+	}
+}

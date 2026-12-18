@@ -46,10 +46,11 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		if err := decode(req.Args, &a); err != nil {
 			return nil, err
 		}
-		if _, err := t.write([]byte(a.Data)); err != nil {
+		n, err := t.write([]byte(a.Data))
+		if err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
-		return o(), nil
+		return o("bytes_written", n), nil
 	case "program_resume_records": // RESUME-SRV-003
 		return o("records", t.resumeRecords(true)), nil
 	case "program_status": // STATUS-METHOD-001

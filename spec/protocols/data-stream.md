@@ -53,7 +53,7 @@ On failure the server sends REJECT, `0x82` plus one reason byte, then closes the
 | Reason | Meaning | Close code |
 |---|---|---|
 | `0x01` | Unknown, expired, used or foreign ticket | 1008 |
-| `0x02` | `rex.data.terminal.v1` only: the client that asked for the ticket already has an open connection to the block | 1008 |
+| `0x02` | `rex.data.terminal.v1` only: the ticket's client is already connected to this block | 1008 |
 | `0x05` | Malformed HELLO | 1002 |
 | `0x07` | Subprotocol does not match the ticket's, or the server does not serve it for this block (DATA-TERM-001) | 1008 |
 
@@ -130,7 +130,7 @@ Source: rex-observed, except where marked. The server closes a `rex.data.termina
 | When | Close code | Reason |
 |---|---|---|
 | The block closes (`block.close`, `session.destroy`) | 4000 | `block closed` |
-| The client that asked for the ticket goes away (its control connection closes, or it detaches from the session) | 1001 | `data provider canceled` |
+| The ticket's client goes away (its control connection closes, or it detaches from the session) | 1001 | `data provider canceled` |
 | The server stops | 1001 | `data provider canceled` |
 | An event could not be placed in time (DATA-TERM-005) | 1013 | `data reconnect required` |
 | No snapshot can be taken, after ACCEPT (Rex: an unfinished sequence between 60,000 and 70,000 bytes long; nemo keeps 64 KiB of one) | 1011 | `data provider failed` |

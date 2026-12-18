@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -58,8 +59,8 @@ func TestBlockWriteUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(bytes.TrimSpace(raw)) != "{}" {
-		t.Errorf("write returned %s, want {}", raw)
+	if want := fmt.Sprintf(`{"bytes_written":%d}`, len(data)); string(bytes.TrimSpace(raw)) != want {
+		t.Errorf("write returned %s, want %s", raw, want)
 	}
 	waitFile(t, out, data, 5*time.Second)
 }

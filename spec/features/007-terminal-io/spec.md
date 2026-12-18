@@ -91,7 +91,8 @@ cells that share them.
 
 ### TERM-WRITE-001: block.method write
 Verification: diff
-`write {"data":TEXT}` sends TEXT to the program unchanged, as if typed, and returns `{}`.
+`write {"data":TEXT}` sends TEXT to the program unchanged, as if typed, and returns
+`{"bytes_written":N}`, N being the number of bytes of TEXT written (observed: `"echo hi"` gives 7).
 
 ### TERM-WRITE-002: A program that does not read
 Verification: unit
