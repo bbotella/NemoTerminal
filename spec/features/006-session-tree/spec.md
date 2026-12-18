@@ -108,7 +108,9 @@ of `session.create` are checked in full before any block is created.
   `bad_request` before anything else is checked: `decoding input: unknown split direction "D"`. In
   `session.create` the message is prefixed with `netapi: decoding args for "session.create": `.
 - **Shape and flavor.** Each node, depth first and the before side first, must hold exactly one of
-  `block` or `split` (`layout must contain exactly one of block or split`). Each block must have a
+  `block` or `split` (`layout must contain exactly one of block or split`). A split's `ratio` is checked
+  before its sides, as `session.new_split` checks its own (`split ratio must be greater than 0 and less
+  than 1`; `0` means the default). Each block must have a
   `flavor` (`invalid block flavor: flavor is required`); nemo no longer fills one in. Each level of
   nesting adds `layout split before: ` or `layout split after: ` in front of the message. The whole
   message is prefixed with `input: validating: `, or with `initial_windows[N]: ` in `session.create`.
@@ -141,7 +143,9 @@ Creates a window after the last one. Events: `block_created`, `block_owner_chang
 
 ### TREE-M-SPLIT-001: session.new_split
 Verification: diff
-Splits `anchor_id` (a block or a split) with `direction`, `side` and `ratio` (default 0.5). The new
+Splits `anchor_id` (a block or a split) with `direction`, `side` and `ratio` (default 0.5; `0` also
+means the default, and any other value outside (0, 1) is `input: validating: split ratio must be
+greater than 0 and less than 1`). The new
 blocks go on `side`, and the anchor keeps the other part, so `ratio` always applies to the before part.
 Response: `{"anchor_id","block_ids","split_ids","revision"}`.
 

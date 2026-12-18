@@ -25,6 +25,13 @@ stdout '"message": "decoding input: unknown split direction \\"up\\""'
 ! ctl call w session.create '{"label":"z","initial_windows":[{"layout":{"split":{"direction":"diagonal","before":{"block":{}},"after":{"block":{}}}}}]}'
 stdout '"message": "netapi: decoding args for \\"session.create\\": unknown split direction \\"diagonal\\""'
 
+# A split's ratio is checked before its sides; 0 means the default.
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"split":{"direction":"horizontal","ratio":0.5,"before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"split":{"direction":"vertical","ratio":1,"before":{"block":{}},"after":{"block":{}}}}}}}'
+stdout '"message": "input: validating: layout split after: split ratio must be greater than 0 and less than 1"'
+! ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$BLOCK'","direction":"horizontal","side":"after","ratio":2,"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}}'
+stdout '"message": "input: validating: split ratio must be greater than 0 and less than 1"'
+ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$BLOCK'","direction":"horizontal","side":"after","ratio":0,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"]}}}}'
+
 # An unknown flavor.
 ! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"flavor":"x.y"}}}'
 stdout '"code": "not_found"'
@@ -32,6 +39,6 @@ stdout '"message": "block flavor not found: \\"x.y\\""'
 ! ctl call w session.create '{"label":"z","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}},{"layout":{"block":{"flavor":"x.y"}}}]}'
 stdout '"message": "initial_windows\[1\]: block flavor not found: \\"x.y\\""'
 
-# Nothing was created by the refused requests.
+# No session was created by the refused requests.
 cli ls -q
 stdout -count=1 'session:'

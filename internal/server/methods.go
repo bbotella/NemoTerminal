@@ -376,6 +376,9 @@ func layoutProblem(r *layoutReq) (msg string, decoding bool) {
 			}
 			return ""
 		}
+		if !ratioOK(r.Split.Ratio) {
+			return "split ratio must be greater than 0 and less than 1"
+		}
 		if m := check(r.Split.Before); m != "" {
 			return "layout split before: " + m
 		}
@@ -385,6 +388,20 @@ func layoutProblem(r *layoutReq) (msg string, decoding bool) {
 		return ""
 	}
 	return check(r), false
+}
+
+// ratioOK says whether a split ratio is acceptable: absent or 0 (both mean
+// the default, 0.5), or strictly between 0 and 1 (TREE-M-LAYOUT-001).
+func ratioOK(r *float64) bool {
+	return r == nil || *r == 0 || (*r > 0 && *r < 1)
+}
+
+// splitRatio is a valid split ratio with the default applied.
+func splitRatio(r *float64) float64 {
+	if r == nil || *r == 0 {
+		return 0.5
+	}
+	return *r
 }
 
 // layoutInputErr is layoutProblem as new_window and new_split report it.
@@ -441,13 +458,7 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 			blocks = append(blocks, b)
 			return &Node{Block: b}, nil
 		case r.Split != nil:
-			ratio := 0.5
-			if r.Split.Ratio != nil {
-				ratio = *r.Split.Ratio
-			}
-			if ratio <= 0 || ratio >= 1 {
-				return nil, proto.Errorf("bad_request", "ratio must be between 0 and 1")
-			}
+			ratio := splitRatio(r.Split.Ratio) // checked by layoutProblem
 			if r.Split.Direction != "horizontal" && r.Split.Direction != "vertical" {
 				return nil, proto.Errorf("bad_request", "direction must be horizontal or vertical")
 			}
@@ -513,7 +524,9 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	// TREE-CAP-001, TREE-CAP-002, TREE-CAP-003: refused before anything
 	// starts.
 	// TREE-M-LAYOUT-001: an unknown direction anywhere is a decoding error
-	// of the whole request; then each window's layout is validated.
+	// of the whole request; then each window's layout is validated. That
+	// these come before the session, window and pane caps below is nemo's
+	// choice: no probe has shown the reference's order.
 	for _, iw := range req.InitialWindows {
 		if msg, decoding := layoutProblem(iw.Layout); decoding {
 			return nil, proto.Errorf("bad_request", "netapi: decoding args for %q: %s", "session.create", msg)

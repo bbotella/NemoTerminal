@@ -22,6 +22,8 @@ func TestLayoutProblem(t *testing.T) {
 		{`{"split":{"direction":"vertical","before":{"block":{}},"after":{"block":{}}}}`, "layout split before: invalid block flavor: flavor is required", false},
 		{`{"split":{"direction":"vertical","before":` + sh + `,"after":{"split":{"direction":"horizontal","before":{},"after":` + sh + `}}}}`, "layout split after: layout split before: layout must contain exactly one of block or split", false},
 		{`{"split":{"direction":"vertical","before":{"block":{}},"after":{"split":{"direction":"up","before":{},"after":{}}}}}`, `unknown split direction "up"`, true},
+		{`{"split":{"direction":"vertical","ratio":1,"before":{"block":{}},"after":` + sh + `}}`, "split ratio must be greater than 0 and less than 1", false},
+		{`{"split":{"direction":"vertical","ratio":0,"before":` + sh + `,"after":` + sh + `}}`, "", false},
 	} {
 		var r layoutReq
 		if err := json.Unmarshal([]byte(tc.layout), &r); err != nil {
@@ -30,6 +32,11 @@ func TestLayoutProblem(t *testing.T) {
 		msg, decoding := layoutProblem(&r)
 		if msg != tc.msg || decoding != tc.decoding {
 			t.Errorf("%s: %q, %v; want %q, %v", tc.layout, msg, decoding, tc.msg, tc.decoding)
+		}
+	}
+	for r, want := range map[float64]float64{0: 0.5, 0.3: 0.3} {
+		if got := splitRatio(&r); got != want {
+			t.Errorf("splitRatio(%v) = %v", r, got)
 		}
 	}
 	if msg, _ := layoutProblem(nil); msg != "" {

@@ -126,13 +126,10 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if req.Side != "before" && req.Side != "after" {
 		return nil, proto.Errorf("bad_request", "side must be before or after")
 	}
-	ratio := 0.5
-	if req.Ratio != nil {
-		ratio = *req.Ratio
+	if !ratioOK(req.Ratio) {
+		return nil, proto.Errorf("bad_request", "input: validating: split ratio must be greater than 0 and less than 1")
 	}
-	if ratio <= 0 || ratio >= 1 {
-		return nil, proto.Errorf("bad_request", "ratio must be greater than 0 and less than 1")
-	}
+	ratio := splitRatio(req.Ratio)
 	if perr := layoutInputErr(req.Layout); perr != nil {
 		return nil, perr
 	}
