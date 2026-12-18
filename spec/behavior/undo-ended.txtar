@@ -26,6 +26,7 @@ ctl events w block_closed child_exited
 ! stdout .
 ctl call w client.undo_close '{}'
 stdout '"block_id": "'$LIVE'"'
+ctl call w session.list '{}'
 ctl events w block_closed
 stdout -count=1 block_closed
 stdout '"block_id":"'$DIES'"'

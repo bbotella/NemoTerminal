@@ -26,6 +26,8 @@ stdout '"message": "client undo close request: decoding client.undo_close input:
 
 # A held pane leaves every list, quietly; only its closer can undo it.
 ctl call w block.close '{"session_id":"'$SID'","block_id":"'$B2'","undoable":true}'
+# A round trip, so that the events of the close have arrived.
+ctl call w session.list '{}'
 ctl events w block_closed session_view_changed
 ! stdout block_closed
 stdout -count=1 session_view_changed
@@ -35,6 +37,7 @@ stdout '"message": "block not found: '$B2'"'
 stdout 'nothing to undo'
 ctl call w client.undo_close '{}'
 stdout '"block_id": "'$B2'"'
+ctl call w session.list '{}'
 ctl events w block_owner_changed active_window_changed
 stdout '"block_owner_changed","payload":\{"block_id":"'$B2'","owner":"'$w_ID'","reason":"take"\}'
 ctl call w session.view '{"session_id":"'$SID'"}'
