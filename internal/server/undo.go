@@ -265,9 +265,12 @@ func ended(b *Block) bool {
 	if t == nil {
 		return false
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.exited && t.closeOnExit
+	select {
+	case <-t.procDone: // reaped: no need to wait for its last output
+		return t.closeOnExit
+	default:
+		return false
+	}
 }
 
 // pruneHeld drops the blocks of e whose programs ended while held, as

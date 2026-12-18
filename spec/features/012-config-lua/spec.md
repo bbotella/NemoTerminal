@@ -376,7 +376,8 @@ waiting`). The one at the front is sent to the target as `client_perform_request
 `info`). Call IDs are decimal counters of the target, starting at 1. The timeout (default 10 s, at most
 30 s; 0 means the default) runs from when the call is sent; when it ends the requester gets `timeout`
 (`NAME did not answer within DURATION`) and the next call is sent. The requester's connection goes on with
-its other requests while it waits for the answer.
+its other requests while it waits for the answer, and so does a connection whose `client.key` or
+`client.action` runs Lua that performs on that same client (SRV-DISPATCH-002).
 
 ### CFG-PERFORM-003: Answering with client.reply
 Verification: conformance

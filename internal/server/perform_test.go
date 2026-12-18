@@ -95,3 +95,39 @@ func TestPerformLimitAndTruncation(t *testing.T) {
 		}
 	}
 }
+
+// A Lua action that asks its own client to perform waits on a line of its
+// own, so the client can still answer with client.reply, and its other
+// requests go on meanwhile.
+//
+// covers: CFG-PERFORM-002
+func TestSelfPerformFromLua(t *testing.T) {
+	ts, _ := startConfigServer(t, `rex.action{ name = "selfperform", title = "Self", run = function(ctx)
+  local r, err = rex.client.perform{ action = "pane.split", timeout_ms = 5000 }
+  return { got = r, err = err }
+end }`)
+	c := dial(t, ts)
+	cr := c.createSession("work", nil)
+	ch := make(chan json.RawMessage, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		raw, err := c.CallRaw(ctx, "client.action", map[string]any{"action": "selfperform", "session_id": cr.SessionID})
+		if err != nil {
+			t.Errorf("client.action: %v", err)
+		}
+		ch <- raw
+	}()
+	id := nextCall(t, c)
+	var v json.RawMessage
+	c.call("server.version", map[string]any{}, &v) // not held up by the action
+	c.call("client.reply", map[string]any{"call_id": id, "result": map[string]any{"ok": true}}, nil)
+	select {
+	case raw := <-ch:
+		if !strings.Contains(string(raw), `"ok":true`) {
+			t.Errorf("action result = %s", raw)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the action did not finish")
+	}
+}

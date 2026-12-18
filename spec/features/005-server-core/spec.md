@@ -49,7 +49,10 @@ An unknown method MUST produce the error `{"code":"method_not_found","status":40
 Verification: unit
 Requests on one connection MUST be handled one at a time, in arrival order. Events MUST be written to the
 connection in the order they were emitted, and every event emitted while a request runs MUST be written
-before that request's response.
+before that request's response. Two kinds of request answer later without holding up the ones after
+them: `client.perform` (CFG-PERFORM-002), and `client.key` and `client.action`, which run Lua that may wait
+on a client; those two keep their arrival order among themselves, each starting once the previous has answered. A late response's `seq`
+is the last event sent before it.
 
 ### SRV-DISPATCH-003: Slow clients
 Verification: unit

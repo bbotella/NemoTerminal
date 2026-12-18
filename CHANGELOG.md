@@ -12,7 +12,8 @@ Each release's section is also its notes on GitHub.
 - `client.perform` passes the request to the client it names, which answers with `client.reply`: the
   actions a client lists in `client.keymap` are kept, shown by `client.inspect` and enforced; each client
   takes its calls in order, with Rex's timeouts, limits and `client_performed` reports (CFG-PERFORM-001
-  to 004). Before, every `client.perform` failed with `not_found`.
+  to 004). Before, every `client.perform` failed with `not_found`. `client.key` and `client.action` no
+  longer hold up a connection's other requests while their Lua runs.
 - Floating layers: `session.new_layer`, `close_layer`, `raise_layer`, `lower_layer`, `resize_layer`,
   `set_layer_state` and `float_block`, shown in the view and kept across restarts, as in Rex
   (TREE-LAYER-001 to 007). `session.detach_block` takes a pane out of its window and keeps it running

@@ -40,10 +40,11 @@ type conn struct {
 	declared     []nlua.KeymapAction
 	declaredArgs map[string]any
 	performQ     []*performCall
-	callSeq      int       // the last call ID given to this client: each client counts its own
-	lostAt       time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
-	lostGen      int       // counts losses, so that a stale expiry timer does nothing (under srv.mu)
-	token        string    // the reconnect token of the last welcome; "" once used (under srv.mu)
+	luaLine      chan func() // client.key and client.action, in order (read loop only)
+	callSeq      int         // the last call ID given to this client: each client counts its own
+	lostAt       time.Time   // when its connection dropped without closing; zero while connected (under srv.mu)
+	lostGen      int         // counts losses, so that a stale expiry timer does nothing (under srv.mu)
+	token        string      // the reconnect token of the last welcome; "" once used (under srv.mu)
 	// handoff is set by a connection taking this client over while its
 	// current transport still runs; that transport's serve closes it once
 	// it no longer touches the transport (under srv.mu).
@@ -298,6 +299,30 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 		c.mu.Lock()
 		watermark := c.seq
 		c.mu.Unlock()
+		if m.Method == "client.key" || m.Method == "client.action" {
+			// Lua may run for these, and a client.perform it makes waits
+			// for an answer that can come from this very connection: they
+			// run in order on a line of their own, and the next requests
+			// go on meanwhile (CFG-PERFORM-002).
+			if c.luaLine == nil {
+				c.luaLine = make(chan func(), 64)
+				go func(line chan func()) {
+					for job := range line {
+						job()
+					}
+				}(c.luaLine)
+				defer close(c.luaLine)
+			}
+			m := m
+			c.luaLine <- func() {
+				payload, perr := c.srv.dispatch(c, m.Method, m.Payload)
+				c.mu.Lock()
+				watermark := c.seq
+				c.mu.Unlock()
+				c.respond(m.ID, watermark, payload, perr)
+			}
+			continue
+		}
 		payload, perr := c.srv.dispatch(c, m.Method, m.Payload)
 		if f, ok := payload.(deferred); ok && perr == nil {
 			// The request answers later, without holding up the next
