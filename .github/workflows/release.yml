@@ -46,7 +46,9 @@ jobs:
           dir=dist/nemo-${GITHUB_REF_NAME#v}-${{ matrix.target }}
           tar -C dist -xzf "$dir.tar.gz"
           test "$("$dir/nemo" version | head -n 1)" = "nemo ${GITHUB_REF_NAME#v}"
-          HOME=$(mktemp -d)
+          # A short HOME: macOS caps a socket path at 104 bytes, and the
+          # runner's temporary directory is long.
+          HOME=$(mktemp -d /tmp/nemo.XXXXXX)
           export HOME
           "$dir/nemo" new smoke -- sh -c 'echo smoke-ok; sleep 30' >/dev/null
           out=
