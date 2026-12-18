@@ -49,13 +49,10 @@ func TestTerminfoCommandTree(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "xterm-rex") {
 		t.Fatalf("terminfo: %d %q", code, out)
 	}
-	for _, sub := range []string{"status", "setup", "remove", "show"} {
+	for _, sub := range []string{"status", "setup", "remove", "show", "host"} {
 		if !strings.Contains(out, "\n  "+sub+" ") {
 			t.Errorf("help does not list %s:\n%s", sub, out)
 		}
-	}
-	if strings.Contains(out, "\n  host") {
-		t.Error("host is listed, but it is not in phase 0")
 	}
 	_, root, _ := nemo(t, "--help")
 	other := root[strings.Index(root, "Other:"):]

@@ -25,7 +25,7 @@ which keeps the name away from hosts that would not understand it; otherwise the
 xterm-256color. NEMO_TERM (or REX_TERM) in the server's environment overrides the choice. Prepare an
 account with "nemo terminfo setup"; "nemo terminfo status" explains what a new server would pick.`,
 	}
-	cmd.AddCommand(newTerminfoStatusCmd(g), newTerminfoSetupCmd(g), newTerminfoRemoveCmd(g), newTerminfoShowCmd(g))
+	cmd.AddCommand(newTerminfoStatusCmd(g), newTerminfoSetupCmd(g), newTerminfoRemoveCmd(g), newTerminfoShowCmd(g), newTerminfoHostCmd(g))
 	return cmd
 }
 

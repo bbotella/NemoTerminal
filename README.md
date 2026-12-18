@@ -77,7 +77,11 @@ Optionally, install nemo's terminal type so programs in its panes get the right 
 
 ```sh
 nemo terminfo setup
+nemo terminfo host install build.example.com   # and on a machine you ssh to
 ```
+
+Inside a pane, ssh announces `xterm-256color` to other machines unless they have the entry; `terminfo host
+install` puts it there and lists the machine.
 
 ## Quick start
 

@@ -1,0 +1,55 @@
+# covers: TI-HOST-001 TI-HOST-002 TI-HOST-003
+# terminfo host install compiles the entry on another machine over ssh and
+# lists the machine; forget and ls look after the list.
+[!sshd] skip 'no sshd can run here'
+sshd
+env XDG_CONFIG_HOME=
+
+cli terminfo host ls
+stdout '^no hosts are recorded in \S+/terminfo-hosts$'
+cli terminfo host ls --json
+stdout '"hosts": null'
+cli terminfo host forget nemo-test
+stdout '^nemo-test was not recorded in '
+! cli terminfo host forget 'bad host'
+stderr 'invalid host: "bad host" contains " "'
+
+# The typed name is listed, and the HostName ssh resolves it to.
+cli terminfo host install $SSHUSER@nemo-test -- -o LogLevel=ERROR
+stdout '^installed xterm-rex on nemo-test$'
+stdout '^recorded nemo-test in \S+/terminfo-hosts$'
+stdout '^recorded 127.0.0.1 in '
+stdout '^verified: ssh sends TERM=xterm-rex to '
+exec sh -c 'ls $FARBIN/home/.terminfo/*/xterm-rex'
+cli terminfo host install ssh://$SSHUSER@NEMO-TEST
+stdout '^installed xterm-rex on NEMO-TEST$'
+stdout '^NEMO-TEST was already recorded in '
+stdout '^127.0.0.1 was already recorded in '
+cli terminfo host ls
+cmp stdout want-two
+
+# A SetEnv TERM read before the guard keeps the fallback.
+cli terminfo host install nemo-test -- -o SetEnv=TERM=xterm-256color
+stdout '^ssh still sends TERM=xterm-256color to nemo-test'
+
+! cli terminfo host install -- nemo-test
+stderr 'expected one destination, got 0'
+! cli terminfo host install nemo-test -- -o HostName=nonexistent.invalid
+stderr 'ssh nemo-test: exit status 255'
+
+# With a guard, its Match line follows the list. (setup fails here: the
+# scenario's ssh reads only its own configuration, not the Include.)
+! cli terminfo setup
+exec sh -c 'grep "^Match" $HOME/.config/*/ssh_config'
+stdout '^Match host !nemo-test,!127.0.0.1,\* exec'
+cli terminfo host forget NEMO-test
+stdout '^forgot NEMO-test$'
+exec sh -c 'grep "^Match" $HOME/.config/*/ssh_config'
+stdout '^Match host !127.0.0.1,\* exec'
+cli terminfo host ls --json
+stdout '"127.0.0.1"'
+! stdout 'nemo-test'
+
+-- want-two --
+nemo-test
+127.0.0.1

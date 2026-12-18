@@ -9,8 +9,10 @@ the system's own `ssh` logs in with the user's keys, agent and configuration, fi
 server, and forwards a local Unix socket to the far one. Everything after that is the ordinary protocol.
 
 Every server also keeps a host list: other servers, by label, that clients can reach; `nemo hosts` manages
-your home server's list and `-S LABEL` reaches a host by its label. Left for later in this feature: running
-a block on another host (`-H`), `terminfo host` (DEV-025) and `server install ssh://`.
+your home server's list and `-S LABEL` reaches a host by its label. `terminfo host` compiles xterm-rex wherever
+you ssh to and keeps the list the guard reads. Left for later in this feature: `server install ssh://`. Running a block on
+another host (`-H`) waits for a reference release that has it: 1.0.1, the one nemo is checked against,
+has neither the flag nor a `host` member in its methods.
 
 ## Starting a server
 
@@ -209,3 +211,35 @@ endpoints in turn and uses the first that answers. When none does, it fails with
 not be reached:` and a line for each endpoint. An unknown label fails with exit 4 too. Source: nemo-choice
 for that one (the reference takes an unknown name for a machine to reach over HTTPS, a transport nemo
 lacks).
+
+## `nemo terminfo host`
+
+### TI-HOST-001: Installing the entry on another machine
+Verification: conformance
+`nemo terminfo host install DESTINATION [-- SSH_OPTIONS...]` takes exactly one destination
+(`[ssh://][USER@]HOST[:PORT]`; otherwise exit 2) and runs `ssh -T -o ControlMaster=no -o ControlPath=none
+SSH_OPTIONS -- DESTINATION COMMAND` with `TERM=xterm-256color`, the entry's source on standard input.
+COMMAND makes `~/.terminfo` and compiles the source there with `tic -x`, printing a marker when that
+succeeds. ssh's own output goes to standard error. A failed ssh fails the command (exit 1) with
+`ssh DESTINATION: exit status N`, and so does a run without the marker. HOST must pass the check of
+TI-HOST-003. On success the command prints `installed xterm-rex on HOST`.
+
+### TI-HOST-002: Recording it
+Verification: conformance
+After installing, HOST is added to `terminfo-hosts` (TI-GUARD-002) unless listed already, ignoring case,
+and so is the `hostname` that `ssh -G SSH_OPTIONS -- DESTINATION` resolves, when it differs: each gets
+`recorded H in FILE` or `H was already recorded in FILE`. Further lines say that other names for the
+machine are not covered and, when there is no guard file, that the list needs one. Last, `ssh -G` run
+with `TERM=xterm-rex` decides between `verified: ssh sends TERM=xterm-rex to DESTINATION` and
+`ssh still sends TERM=xterm-256color to DESTINATION` (a `SetEnv TERM` read earlier wins); either
+way the command succeeds. The file is rewritten whole with mode 0600; when the guard file exists, it is
+rewritten too, so that its `Match` line lists the hosts.
+
+### TI-HOST-003: Listing and forgetting
+Verification: conformance
+`nemo terminfo host ls` prints each line of the file that is neither blank nor a comment, in order, or
+`no hosts are recorded in FILE`; `--json` prints `{file, hosts}` (`hosts` is `null` when none).
+`nemo terminfo host forget HOST` takes HOST's lines out, ignoring case, keeping every other line, and
+prints `forgot HOST`, or `HOST was not recorded in FILE` (still exit 0). A host name may use only
+letters, digits, `.`, `-`, `_` and `:`; another fails with exit 1, naming the first character that
+is not allowed. The guard follows the file as in TI-HOST-002.

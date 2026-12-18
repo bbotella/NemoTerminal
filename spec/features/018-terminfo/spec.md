@@ -126,8 +126,8 @@ Verification: unit
 The file `terminfo-hosts` next to the guard lists hosts known to have the entry, one per line; blank lines,
 lines starting with `#` and lines with spaces, commas, quotes or ssh pattern characters are ignored. When
 it lists hosts, the `Match` block starts with `host !H1,!H2,…,*` so that those hosts keep `xterm-rex`.
-nemo does not write this file in phase 0 (it is `terminfo host`'s, DEV-025); setup copies a hand-written
-one into the guard.
+`nemo terminfo host` writes it (019 TI-HOST-*); setup copies it, or a hand-written one, into the
+guard.
 
 ### TI-GUARD-003: Is the guard in effect?
 Verification: unit

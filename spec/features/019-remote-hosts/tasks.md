@@ -7,5 +7,7 @@
   SSH-FIND-001..003, SSH-FWD-001, SSH-ERR-001); conformance fixture `sshd` and scenario `ssh-transport`
 - [x] T4 the host list: `hosts.list`, `hosts.put`, `hosts.remove`, `rex.host`, `hosts_changed` (DEV-057)
 - [x] T5 `nemo hosts list|add|edit|remove|check` and `-S LABEL`
-- [ ] T6 `-H/--host`: blocks that run on another host's server
-- [ ] T7 `terminfo host` (DEV-025); `server install ssh://`
+- [ ] T6 `-H/--host`: blocks that run on another host's server. Waits for a reference release that has it
+  (1.0.1 has neither the flag nor a `host` member)
+- [x] T7a `terminfo host install/forget/ls` (TI-HOST-*)
+- [ ] T7b `server install ssh://`
