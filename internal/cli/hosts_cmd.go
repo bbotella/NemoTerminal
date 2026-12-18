@@ -151,7 +151,7 @@ func (g *globals) dialLabel(ctx context.Context, label string) (*clientcore.Conn
 		return nil, &unreachable{fmt.Errorf("no host has the label %q, and nemo reaches other servers only by a socket path or an ssh:// address", label)}
 	}
 	var msgs []string
-	info := clientcore.DefaultClientInfo(Version)
+	info := g.clientInfo()
 	for _, s := range h.Eps {
 		ep, err := parseAddress(s)
 		if err == nil {

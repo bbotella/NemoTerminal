@@ -1,0 +1,98 @@
+# covers: FWD-CLI-SPEC-001 FWD-CLI-NEW-001 FWD-CLI-NEW-002 FWD-CLI-LS-001 FWD-CLI-CLOSE-001
+# forward new carries -L and -R forwards through tunnel blocks; a killed run
+# leaves them for the next one to take over; forward ls and close manage them.
+
+cli new work
+cli ls -q
+stdoutvar SID
+tcp echo E
+tcp free P
+
+# Forwards are checked before anything connects.
+! cli forward new -s work
+stderr 'give at least one -L or -R'
+! cli forward new -s work -L 8080
+stderr 'forward "8080": want \[bind_address:\]port:host:hostport, \[bind_address:\]port:socket, socket:host:hostport or socket:socket'
+! cli forward new -s work -L abc:h:1
+stderr 'forward "abc:h:1": listen port: "abc" is not a number from 0 to 65535'
+! cli forward new -s work -L 0:h:0
+stderr 'host port: "0" is not a number from 1 to 65535'
+! cli forward new -s work -L 1.2.3.4.5:0:h:1
+stderr 'bind address "1.2.3.4.5" is not an IP address, localhost or \*'
+! cli forward new -s work -R 0:rel.sock
+stderr 'want \[bind_address:\]port:host:hostport'
+! cli forward new -s work -L 0:rel/x.sock
+stderr 'the socket "rel/x.sock" is on the server, so its path '
+
+# A local port to a port the server reaches, and a server socket to a local port.
+! exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L $P_PORT:127.0.0.1:$E_PORT -R $SHORT/r.sock:127.0.0.1:$E_PORT &fw&
+until 5s 'server -> client' cli forward ls -s work
+cli forward ls -s work
+stdout '^STATE +ID +DIRECTION +CLIENT +LISTEN +CONNECT +CONNS$'
+stdout '^active +[0-9a-f]{6} +client -> server +\S+ +127\.0\.0\.1:'$P_PORT' +127\.0\.0\.1:'$E_PORT' +0$'
+stdout '^active +[0-9a-f]{6} +server -> client +\S+ +'$SHORT'/r\.sock +127\.0\.0\.1:'$E_PORT' +0$'
+cli forward ls -s work --json
+stdout '"state": "active",'
+stdout '"direction": "local",'
+stdout '"direction": "remote",'
+stdout '"connect": "127.0.0.1:'$E_PORT'",'
+cli block ls -s work
+stdout 'com.superlogical.tunnel.dial +fwd -L 127.0.0.1:'$P_PORT':127.0.0.1:'$E_PORT' +detached'
+stdout 'com.superlogical.tunnel.listen +fwd -R '$SHORT'/r.sock:127.0.0.1:'$E_PORT' +detached'
+tcp dial a 127.0.0.1:$P_PORT
+tcp send a one
+tcp read a 2s
+stdout '^data "echo:one"$'
+tcp dial b $SHORT/r.sock
+tcp send b two
+tcp read b 2s
+stdout '^data "echo:two"$'
+tcp close a
+tcp close b
+cli forward ls -s work -q
+cp stdout ids
+
+# A killed run leaves its blocks; the same command takes them over.
+kill -KILL fw
+wait
+until 5s '(?m)^(away|orphaned) .*\n(away|orphaned) ' cli forward ls -s work
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L $P_PORT:127.0.0.1:$E_PORT -R $SHORT/r.sock:127.0.0.1:$E_PORT &fw2&
+until 5s '(?m)^active .*\nactive ' cli forward ls -s work
+cli forward ls -s work -q
+cmp stdout ids
+tcp dial c 127.0.0.1:$P_PORT
+tcp send c three
+tcp read c 2s
+stdout '^data "echo:three"$'
+tcp close c
+
+# Interrupted, it closes its blocks and the server's socket goes away.
+kill -INT fw2
+wait
+cli forward ls -s work -q
+! stdout .
+! exists $SHORT/r.sock
+
+# Closing the last forward ends the run.
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L 0:127.0.0.1:$E_PORT &fw3&
+until 5s 'active' cli forward ls -s work
+! cli forward close -s work
+stderr 'give forwards to close, or --orphaned or --all'
+! cli forward close -s work --all x
+stderr 'give forwards to close, or --orphaned or --all'
+! cli forward close -s work nosuch
+stderr 'block target "nosuch" not found'
+cli forward ls -s work -q
+stdoutvar ID
+cli forward close -s work $ID
+wait
+
+# A forward nothing carries is orphaned, and ls warns about it.
+cli api call session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.tunnel.dial","options":{"host":"127.0.0.1","port":9}}'
+cli forward ls -s work
+stdout '^orphaned +[0-9a-f]{6} +client -> server +- +- +127\.0\.0\.1:9 +0$'
+stderr '^warning: 1 forward has no client; close it with (rex|nemo) forward close --orphaned$'
+cli forward close -s work --orphaned
+cli forward ls -s work -q
+! stdout .
+! stderr .

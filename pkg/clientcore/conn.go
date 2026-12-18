@@ -70,6 +70,7 @@ type Event struct {
 type Conn struct {
 	ws       *websocket.Conn
 	endpoint Endpoint
+	origin   Endpoint // the endpoint dialled, before any SSH forward
 	Welcome  proto.Welcome
 
 	mu      sync.Mutex
@@ -91,6 +92,22 @@ func DefaultClientInfo(version string) proto.ClientInfo {
 
 // Dial connects to a server and completes the hello/welcome handshake.
 func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error) {
+	return dial(ctx, ep, info, "")
+}
+
+// DialResume connects as Dial does, offering token to take back the
+// client that an earlier connection was; the server gives a new client
+// when it no longer knows the token (Welcome says which it gave).
+func DialResume(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string) (*Conn, error) {
+	return dial(ctx, ep, info, token)
+}
+
+// Origin is the endpoint the connection was dialled at: for ssh://, the
+// remote endpoint rather than the local forward.
+func (c *Conn) Origin() Endpoint { return c.origin }
+
+func dial(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string) (*Conn, error) {
+	origin := ep
 	var t *tunnel
 	fail := func(ws interface{ CloseNow() error }, err error) (*Conn, error) {
 		if ws != nil {
@@ -128,8 +145,12 @@ func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error
 		return nil, err
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes + 1024)
-	c := &Conn{ws: ws, endpoint: ep, tunnel: t, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
-	if err := c.write(ctx, proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}); err != nil {
+	c := &Conn{ws: ws, endpoint: ep, origin: origin, tunnel: t, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
+	hello := proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}
+	if token != "" {
+		hello.ReconnectToken, _ = json.Marshal(token)
+	}
+	if err := c.write(ctx, hello); err != nil {
 		return fail(ws, err)
 	}
 	_, data, err := ws.Read(ctx)

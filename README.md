@@ -38,7 +38,7 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   them in step with the layout and focus.
 - **Attach anywhere.** `nemo attach` shows one pane in the current terminal.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
-  copy files to and from it with `nemo cp`.
+  copy files to and from it with `nemo cp`, and forward ports and sockets either way with `nemo forward`.
 
 ## Install
 
@@ -125,6 +125,15 @@ nemo -S build ls
 ```sh
 nemo cp report.pdf build:docs/       # into ~/docs on build
 nemo cp -r ':logs/*.d' ./logs/       # from the default server; quote patterns
+```
+
+`nemo forward new` forwards ports and Unix sockets through a server, as `ssh -L` and `-R` do, until you
+stop it. The forwards are blocks in a session, so they survive a dropped connection, and running the same
+command again takes over the ones a killed run left; `nemo forward ls` and `close` manage them:
+
+```sh
+nemo -S build forward new -L 5432:localhost:5432   # reach build's database from here
+nemo -S build forward new -R 8080:localhost:3000   # let build reach a dev server running here
 ```
 
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`

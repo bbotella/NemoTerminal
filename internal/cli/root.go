@@ -55,14 +55,18 @@ func (u *unreachable) Error() string { return u.err.Error() }
 func (u *unreachable) Unwrap() error { return u.err }
 
 type globals struct {
-	server    string
-	client    string
-	autostart bool
-	timeout   time.Duration
-	color     colorMode
-	verbose   int
-	stdout    io.Writer
-	stderr    io.Writer
+	// clientLabel, when set, labels the client in its hello; forward new
+	// sets the short host name, as the reference does, so that a later run
+	// can tell its own machine's blocks apart (FWD-CLI-NEW-002).
+	clientLabel string
+	server      string
+	client      string
+	autostart   bool
+	timeout     time.Duration
+	color       colorMode
+	verbose     int
+	stdout      io.Writer
+	stderr      io.Writer
 
 	// resolved is the address that answered for a host label given to -S
 	// (HOSTS-CLI-006).
@@ -141,7 +145,7 @@ func newRoot(g *globals) *cobra.Command {
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newMoveCmd(g), newSwapCmd(g), newResizeCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
-		newGhosttyCmd(g), newSkillCmd(g), newTerminfoCmd(g), newInternalCmd(g), newHostsCmd(g), newCpCmd(g),
+		newGhosttyCmd(g), newSkillCmd(g), newTerminfoCmd(g), newInternalCmd(g), newHostsCmd(g), newCpCmd(g), newForwardCmd(g),
 		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g),
 	)
 	addMoreCommands(g, root)
@@ -236,8 +240,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDefault, start bool) (*clientcore.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
-	info := clientcore.DefaultClientInfo(Version)
-	conn, err := clientcore.Dial(ctx, ep, info)
+	conn, err := clientcore.Dial(ctx, ep, g.clientInfo())
 	if err == nil {
 		rememberPane(conn, g.paneContext())
 		return conn, nil
@@ -264,7 +267,7 @@ func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDe
 		return nil, &unreachable{fmt.Errorf("starting server: %w", err)}
 	}
 	for ctx.Err() == nil {
-		if conn, err = clientcore.Dial(ctx, ep, info); err == nil {
+		if conn, err = clientcore.Dial(ctx, ep, g.clientInfo()); err == nil {
 			rememberPane(conn, g.paneContext())
 			return conn, nil
 		}
@@ -344,4 +347,11 @@ func printUsageHint(w io.Writer, cmd *cobra.Command) {
 		return
 	}
 	fmt.Fprintf(w, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", usageLine(cmd), cmd.CommandPath())
+}
+
+// clientInfo is how this run identifies itself to servers.
+func (g *globals) clientInfo() proto.ClientInfo {
+	info := clientcore.DefaultClientInfo(Version)
+	info.Label = g.clientLabel
+	return info
 }

@@ -15,6 +15,11 @@ Each release's section is also its notes on GitHub.
   for a host), through the fs blocks servers now offer (`session.new_block` with `com.superlogical.fs.fs`,
   `upload_begin`, `download_begin`, `rex.data.bytes.v1`). A copy lands whole or not at all; modes,
   times and links inside directories travel (020 FS-*, CP-*).
+- `nemo forward new -L/-R`, `forward ls` and `forward close` forward TCP ports and Unix sockets through a
+  server, in either direction, and work with Rex servers and Rex's CLI alike. Servers now make tunnel blocks
+  (`com.superlogical.tunnel.dial` and `.listen`, with `info` and `connection_requested`); they survive a
+  restart, and a forward reconnects, or a new run takes over what a killed one left; `forward new` labels its
+  client with the short host name, as Rex's does (020 FWD-*).
 - `nemo server install` makes systemd start the server at boot on Linux (`--user`: with your logins);
   `nemo server install ssh://HOST` copies this nemo (or `--binary`, the same version built for that
   machine) there, installs it the same way and adds the machine to your hosts. `server uninstall` undoes

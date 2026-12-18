@@ -11,16 +11,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/streamrelay"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/coder/websocket"
 )
@@ -34,7 +33,6 @@ const (
 
 	maxShownAddress = 255
 	tunnelDialWait  = 10 * time.Second
-	relayChunk      = 32 << 10
 
 	reasonProviderGone     = "data provider unavailable"
 	reasonProviderCanceled = "data provider canceled"
@@ -204,29 +202,14 @@ func (s *Server) newTunnel(flavor string, raw json.RawMessage, sessionID string)
 	return t, nil
 }
 
-// listenSocket listens on a Unix socket only its owner can use, making
-// missing directories, and replacing a socket nothing listens on
-// (FWD-BLOCK-003).
+// listenSocket listens on a tunnel's Unix socket (FWD-BLOCK-003).
 func listenSocket(flavor, p string) (net.Listener, *proto.Error) {
-	if fi, err := os.Lstat(p); err == nil {
-		if fi.Mode()&os.ModeSocket == 0 {
-			return nil, tunnelErr(flavor, "bad_request", "streamrelay: the path exists and is not a socket: %s", p)
-		}
-		if c, err := net.DialTimeout("unix", p, time.Second); err == nil {
-			c.Close()
-			return nil, tunnelErr(flavor, "conflict", "conflict: streamrelay: listen unix %s: bind: address already in use", p)
-		}
-		_ = os.Remove(p)
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return nil, tunnelErr(flavor, "bad_request", "streamrelay: %v", err)
-	}
-	ln, err := net.Listen("unix", p)
-	if err != nil {
-		return nil, tunnelErr(flavor, "bad_request", "streamrelay: %v", err)
-	}
-	if err := os.Chmod(p, 0o600); err != nil {
-		ln.Close()
+	ln, err := streamrelay.ListenUnix(p)
+	var inUse *streamrelay.InUseError
+	switch {
+	case errors.As(err, &inUse):
+		return nil, tunnelErr(flavor, "conflict", "conflict: streamrelay: %v", err)
+	case err != nil:
 		return nil, tunnelErr(flavor, "bad_request", "streamrelay: %v", err)
 	}
 	return ln, nil
@@ -438,94 +421,10 @@ func (s *Server) serveTunnel(ctx context.Context, ws *websocket.Conn, t *tunnelB
 		delete(t.relays, r)
 		t.mu.Unlock()
 	}()
-	code, reason := runRelay(ctx, ws, nc)
-	if code >= 0 {
-		ws.Close(code, reason)
+	switch streamrelay.Relay(ctx, ws, nc) {
+	case streamrelay.Done:
+		ws.Close(websocket.StatusNormalClosure, "")
+	case streamrelay.SocketFailed:
+		ws.Close(websocket.StatusGoingAway, reasonProviderCanceled)
 	}
-}
-
-type closeWriter interface{ CloseWrite() error }
-
-// runRelay copies between a data connection and a socket. An empty
-// message, or the socket's end of file, ends one direction; once both
-// have ended the stream closes with 1000. It returns the close code to
-// send, or -1 when the connection is already gone.
-func runRelay(ctx context.Context, ws *websocket.Conn, nc net.Conn) (websocket.StatusCode, string) {
-	defer nc.Close()
-	type end struct {
-		inbound bool
-		err     error
-	}
-	ends := make(chan end, 2)
-	go func() { // client -> socket
-		for {
-			typ, b, err := ws.Read(ctx)
-			if err != nil {
-				ends <- end{true, err}
-				return
-			}
-			if typ != websocket.MessageBinary {
-				continue
-			}
-			if len(b) == 0 {
-				if cw, ok := nc.(closeWriter); ok {
-					_ = cw.CloseWrite()
-				}
-				ends <- end{true, nil}
-				// Keep reading, for the close handshake.
-				for {
-					if _, _, err := ws.Read(ctx); err != nil {
-						return
-					}
-				}
-			}
-			if _, err := nc.Write(b); err != nil {
-				ends <- end{true, err}
-				return
-			}
-		}
-	}()
-	go func() { // socket -> client
-		buf := make([]byte, relayChunk)
-		for {
-			n, err := nc.Read(buf)
-			if n > 0 {
-				if werr := ws.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
-					ends <- end{false, werr}
-					return
-				}
-			}
-			if err == io.EOF {
-				ends <- end{false, ws.Write(ctx, websocket.MessageBinary, nil)}
-				return
-			}
-			if err != nil {
-				ends <- end{false, err}
-				return
-			}
-		}
-	}()
-	for done := 0; done < 2; done++ {
-		select {
-		case e := <-ends:
-			if e.err == nil {
-				continue
-			}
-			if e.inbound {
-				// The client went away: the socket is reset rather
-				// than ended.
-				if tc, ok := nc.(*net.TCPConn); ok {
-					_ = tc.SetLinger(0)
-				}
-				return -1, ""
-			}
-			if ctx.Err() != nil {
-				return -1, ""
-			}
-			return websocket.StatusGoingAway, reasonProviderCanceled
-		case <-ctx.Done():
-			return -1, ""
-		}
-	}
-	return websocket.StatusNormalClosure, ""
 }

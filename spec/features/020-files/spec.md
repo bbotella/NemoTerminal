@@ -184,3 +184,70 @@ messages; an empty message from the client ends the connection's writing side, a
 file is sent as an empty message. Once both directions have ended, the stream closes with 1000. A client
 that goes away resets the connection; a connection that fails closes the stream with 1001, and closing
 the block closes its streams with 4000 `block closed`.
+
+## `nemo forward`
+
+### FWD-CLI-SPEC-001: Writing a forward
+Verification: conformance
+`-L` and `-R` take `[bind_address:]port:host:hostport`, `[bind_address:]port:socket`, `socket:host:hostport` or
+`socket:socket`, split at colons outside brackets; any part containing a slash is a socket's path. Any other
+shape is `forward "S": want [bind_address:]port:host:hostport, [bind_address:]port:socket,
+socket:host:hostport or socket:socket`. The bind address is an IP address (IPv6 in brackets),
+`localhost` (127.0.0.1) or `*` (every interface), 127.0.0.1 when left out (else `bind address "B" is not an IP
+address, localhost or *`); the listening port is 0 to 65535 (`listen port: "P" is not a number from 0 to
+65535`) and the far port 1 to 65535 (`host port: "P" is not a number from 1 to 65535`). The socket on the
+server's side has to be absolute or begin with `~/` (`the socket "P" is on the server, so its path has to
+be absolute or begin with ~/`; the reference's message words the condition a little differently) and is
+cleaned but keeps its `~/`; the one on this side may be relative and is
+made absolute, `~/` being this machine's home. Each message starts with `forward "S": `. With no `-L` or
+`-R`, the command fails with `give at least one -L or -R`. All of these exit with 2 before connecting.
+
+### FWD-CLI-NEW-001: Running forwards
+Verification: conformance
+`nemo forward new [-s SESSION] (-L|-R) SPEC...` attaches to the session `-s` names, else the default one.
+For `-L` it listens here first (a socket as FWD-BLOCK-003 says; failing, exit 1 with `listening for -L ...:
+streamrelay: ` and why), then makes a dial tunnel with the far end and `client_address`, where it listens.
+For `-R` it makes a listen tunnel with the near end and `client_target`, where it connects. Each label is
+`fwd ` and the forward in normal form (`-L 127.0.0.1:0:host:5432`, bind addresses as `127.0.0.1`, `[::1]` or
+`*`, IPv6 hosts in brackets). Each connection accepted here becomes a stream with a fresh `conn:` ref; each
+`connection_requested` naming this client becomes a stream, then a connection made here. It prints
+nothing unless `-v`, which logs as `DATE TIME LEVEL message key=value...`; warnings always show, among them
+one per orphaned tunnel of the session. It runs until interrupted (SIGINT or SIGTERM), when it closes its
+blocks and exits 0, or until no forward of its is left, exiting 0 (a closed block stops its forward, with a
+warning), or until the session is destroyed, exiting 3 with `session …ID is gone, so its forwards stopped`.
+
+### FWD-CLI-NEW-002: Taking over
+Verification: conformance
+Before making a block, a forward whose listening end is not port 0 looks for a tunnel block of the same
+flavor and label that nothing carries: orphaned, or away with a last owner whose client has this machine's
+label (the short host name, which the CLI sends as its client label). It takes such a block with
+`session.own_block` mode `take`, and logs that it adopted it.
+
+### FWD-CLI-NEW-003: Reconnecting
+Verification: manual
+When its connection drops, `forward new` resets the connections it was carrying and connects again, first
+after half a second, then waiting twice as long each time, up to ten seconds, offering its reconnect
+token. If the server gives back the same client, the forwards go on. Otherwise it attaches again, stops
+the forwards whose blocks are gone, and takes back the rest; a session that is gone ends the run as in
+FWD-CLI-NEW-001. Checked by hand against Rex and nemo servers restarted under a running forward.
+
+### FWD-CLI-LS-001: Listing
+Verification: conformance
+`nemo forward ls [-s SESSION | -A] [--json | -q] [--short=false]` lists the tunnel blocks of the session,
+or of every session when `-A` is given or none is picked out and there are several (with a SESSION column
+first, as CLI-LS-003 says), with STATE, ID, DIRECTION, CLIENT, LISTEN, CONNECT and CONNS. STATE is `active`
+when the block's owner is connected, `away` when its last owner is a lost client, else `orphaned`.
+DIRECTION is `client -> server` for a dial tunnel and `server -> client` for a listen tunnel; LISTEN and
+CONNECT are `client_address` and `target` for the first, `address` and `client_target` for the second, `-`
+when empty; CLIENT is the client's label. `--json` prints `{"forwards":[...]}` with `session_id`,
+`block_id`, `state`, `direction` (`local` or `remote`), `client` and `client_label` when known, `listen`
+and `connect` when known, and `connections`; `-q` prints full IDs. After the list, standard error warns of
+orphans: `warning: N forwards have no client; close them with nemo forward close --orphaned` (`1 forward
+has ... close it`), or per session `... in session LABEL ... --orphaned -s LABEL` when the list has a
+SESSION column.
+
+### FWD-CLI-CLOSE-001: Closing
+Verification: conformance
+`nemo forward close [-s SESSION] FORWARD...` closes the forwards named by ID in the session; `--orphaned`
+closes its orphaned ones and `--all` every one. Neither IDs nor a flag, or both, is the usage error `give
+forwards to close, or --orphaned or --all`; an ID that names no block fails as a target (exit 3).
