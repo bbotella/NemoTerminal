@@ -22,6 +22,8 @@ sleep 500ms
 ctl events watch block_owner_changed
 stdout '"reason":"create"'
 
+ctl call a client.key '{"session_id":"'$SID'","key":{"action":"press","key":"key_x","utf8":"x"}}'
+stdout '"handled": false'
 ctl drop a
 sleep 500ms
 ctl events watch client_connection_changed block_owner_changed session_view_changed
@@ -43,6 +45,11 @@ stdout '"name": "two"'
 stdout '"session_ids": \['
 cli block ls -s back --json
 stdout '"owner": "'$a_ID'"'
+
+# Keys still go through on the resumed connection.
+ctl call b client.key '{"session_id":"'$SID'","key":{"action":"press","key":"key_y","utf8":"y"}}'
+stdout '"handled": false'
+ctl call b server.version '{}'
 
 # The resumed connection hears its session without attaching again.
 cli session rename back back2
