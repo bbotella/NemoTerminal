@@ -159,6 +159,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	ptmx, tty, err := startPTY(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	if err != nil {
 		t.vt.Close()
+		s.agent.terminalGone(b.ID)
 		return fmt.Errorf("starting %q: %w", argv[0], err)
 	}
 	t.cmd, t.ptmx, t.tty = cmd, ptmx, tty
@@ -299,10 +300,15 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 		// The terminal-type override is kept, so a server started inside
 		// a pane makes the same choice (TI-PICK-003).
 		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" ||
-			outerTerminalVar(k) || k == resume.EnvToken {
+			outerTerminalVar(k) || k == resume.EnvToken || k == "SSH_AUTH_SOCK" && s.agent != nil {
 			continue
 		}
 		env = append(env, kv)
+	}
+	// Every terminal reaches its session's agent through its own link; a
+	// client-supplied SSH_AUTH_SOCK, appended after, wins (FWD-AGENT-001).
+	if link := s.agent.terminal(b.ID, sess.ID); link != "" {
+		env = append(env, "SSH_AUTH_SOCK="+link)
 	}
 	// Client-supplied variables cannot replace the pane's identity or its
 	// resume secret (TERM-ENV-001, OSC7577-TOKEN-004).

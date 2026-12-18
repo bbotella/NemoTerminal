@@ -671,6 +671,7 @@ func (s *Server) destroy(sess *Session, by *conn) {
 		c.sendEvent(gone)
 	}
 	s.watchers(gone, false, sess.clients)
+	s.agent.sessionGone(sess.ID)
 	sess.clients = map[*conn]bool{}
 	for i, x := range s.sessions {
 		if x == sess {

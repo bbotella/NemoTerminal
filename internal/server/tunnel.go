@@ -65,6 +65,8 @@ type tunnelBlock struct {
 	target  string // dial: host:port, or the socket's absolute path
 	address string // listen: where it listens
 	ln      net.Listener
+	// agentSession is the session of an ssh_agent tunnel.
+	agentSession string
 
 	mu      sync.Mutex
 	closed  bool
@@ -169,7 +171,8 @@ func (s *Server) newTunnel(flavor string, raw json.RawMessage, sessionID string)
 			if perr != nil {
 				return nil, perr
 			}
-			t.ln, t.address = ln, p
+			t.ln, t.address, t.agentSession = ln, p, sessionID
+			s.agentTunnelOpened(t)
 		case o.Path != "" && (o.Address != "" || o.Port != 0):
 			return nil, tunnelErr(flavor, "bad_request", "give either path or address and port, not both")
 		case o.Path != "":

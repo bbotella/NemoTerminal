@@ -8,4 +8,5 @@
   FWD-LISTEN-001, FWD-DATA-001); scenario `tunnel-blocks`
 - [x] T6 `nemo forward new`, `ls`, `close` (FWD-CLI-*); scenario `forward-cli`
 - [x] T7 `nemo forward open`, `share` (FWD-CLI-OPEN-*, FWD-CLI-SHARE-001); scenario `forward-open`
-- [ ] T8 agent tunnels and every terminal's own `SSH_AUTH_SOCK`; `nemo forward ssh-agent`
+- [x] T8 agent tunnels and every terminal's own `SSH_AUTH_SOCK`; `nemo forward ssh-agent` (FWD-AGENT-*,
+  FWD-CLI-AGENT-*); scenario `forward-agent`

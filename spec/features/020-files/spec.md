@@ -185,6 +185,32 @@ file is sent as an empty message. Once both directions have ended, the stream cl
 that goes away resets the connection; a connection that fails closes the stream with 1001, and closing
 the block closes its streams with 4000 `block closed`.
 
+### FWD-AGENT-001: Every terminal's own agent socket
+Verification: conformance
+A server started by `nemo server run` keeps links under `RUNTIME/agent/H/`, where RUNTIME is its runtime
+directory and H the first 8 hex digits of the SHA-256 of its endpoint URL. It makes the directory with mode
+0700 when it starts, clearing links an earlier run left, and removes it when it stops. When the server
+was started with `SSH_AUTH_SOCK`, its own agent, the file `ambient` holds that path and each session has a
+link `s-ID12` (the last 12 characters of its ID) to it; without one there is no `ambient` and a session has
+an `s-` link only while an agent tunnel holds it. Each terminal has a link `t-ID12` to its session's
+`s-` link, and the program's `SSH_AUTH_SOCK` is that link, unless the client gave the terminal an
+`SSH_AUTH_SOCK` of its own. A terminal's link goes when its block closes, and a session's when it is
+destroyed.
+
+### FWD-AGENT-002: Agent tunnels
+Verification: conformance
+A listen tunnel with `ssh_agent` listens on the socket `f-ID12` of its session in that directory and points
+the session's `s-` link at it, so every terminal of the session, those already running included, reaches
+the tunnel's agent. When the tunnel closes the link points back to the server's agent, or goes when the
+server has none. A session holds one
+agent tunnel: a second fails as the socket's path is in use (FWD-BLOCK-003). A restarted server makes the
+agent tunnel and the links again.
+
+### FWD-AGENT-003: Moving terminals
+Verification: conformance
+A window moved to another session with `session.transfer_window` takes its terminals to that session's
+agent: their `t-` links point at its `s-` link.
+
 ## `nemo forward`
 
 ### FWD-CLI-SPEC-001: Writing a forward
@@ -274,6 +300,23 @@ Verification: conformance
 Once the server listens, share prints on standard output where: the target's URL with host and port
 replaced, or host:port for a target that is not a URL. The host is `localhost` for 127.0.0.1; for a wildcard
 address it is the host of the server's `ssh://` address, or `localhost` for a server reached by a socket.
+
+### FWD-CLI-AGENT-001: Lending an agent
+Verification: conformance
+`nemo forward ssh-agent [-s SESSION] [--agent PATH]` runs one `-R` forward from the session's agent tunnel
+to the agent socket here: PATH, or else `SSH_AUTH_SOCK`, made absolute against the working directory and
+not checked until a connection uses it. With neither it is the usage error `no SSH agent to forward:
+SSH_AUTH_SOCK is not set; start an agent or give --agent`. The forward is written `-R ssh-agent:PATH`, its
+block labelled `fwd -R ssh-agent:PATH` with options `ssh_agent` and `client_target` PATH; otherwise it runs
+as FWD-CLI-NEW-001..003 say.
+
+### FWD-CLI-AGENT-002: Replacing an agent forward
+Verification: conformance
+Before making its block, the command takes over any agent tunnel of the session that FWD-CLI-NEW-002 would
+let it take, whatever agent the tunnel carried and keeping its label. Failing that, it closes the session's
+agent tunnel, if any, and warns `replaced the SSH agent forward the session already had` with `block`,
+`client` (the label of the client carrying it) and `state` as FWD-CLI-LS-001 gives it. The run that carried
+the closed tunnel stops as for any forward whose block was closed.
 
 ### FWD-CLI-LS-001: Listing
 Verification: conformance

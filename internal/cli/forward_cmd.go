@@ -39,7 +39,7 @@ func newForwardCmd(g *globals) *cobra.Command {
 		Long: `Forward connections through the server, as ssh -L and -R do, with tunnel blocks
 in a session that outlive a dropped connection.`,
 	}
-	cmd.AddCommand(newForwardNewCmd(g), newForwardOpenCmd(g), newForwardShareCmd(g), newForwardLsCmd(g), newForwardCloseCmd(g))
+	cmd.AddCommand(newForwardNewCmd(g), newForwardOpenCmd(g), newForwardShareCmd(g), newForwardAgentCmd(g), newForwardLsCmd(g), newForwardCloseCmd(g))
 	return cmd
 }
 
@@ -237,7 +237,13 @@ func (fw *forwarder) setUp(ctx context.Context, fwd *forward, tunnels []tunnelSt
 	defer cancel()
 	if f.adoptable() {
 		for _, t := range tunnels {
-			if t.Label != f.label() || t.Flavor != f.flavor() || adopted[t.BlockID] || !t.mayAdopt(fw.info.Label) {
+			// An agent forward takes over any agent tunnel, whatever
+			// agent it carried (FWD-CLI-AGENT-002).
+			same := t.Label == f.label()
+			if f.agent {
+				same = t.Info.SSHAgent
+			}
+			if !same || t.Flavor != f.flavor() || adopted[t.BlockID] || !t.mayAdopt(fw.info.Label) {
 				continue
 			}
 			if err := fw.c.Call(rctx, "session.own_block", map[string]any{"session_id": fw.sid, "block_ids": []string{t.BlockID}, "mode": "take"}, nil); err != nil {
@@ -248,6 +254,9 @@ func (fw *forwarder) setUp(ctx context.Context, fwd *forward, tunnels []tunnelSt
 			fw.log.info("adopted a block that an earlier nemo forward left behind", "forward", f.String(), "block", t.BlockID)
 			break
 		}
+	}
+	if fwd.blockID == "" && f.agent {
+		fw.replaceAgent(rctx, tunnels)
 	}
 	if fwd.blockID == "" {
 		var made struct {
@@ -603,16 +612,22 @@ func (fw *forwarder) closeAll() {
 	c, _ := fw.conn()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Marked stopped first, so the block_closed events these closes bring
+	// are not reported as closes from elsewhere.
 	fw.mu.Lock()
-	fwds := append([]*forward(nil), fw.forwards...)
-	fw.mu.Unlock()
-	for _, f := range fwds {
+	var closing []string
+	for _, f := range fw.forwards {
 		if f.ln != nil {
 			f.ln.Close()
 		}
 		if f.blockID != "" && !f.stopped {
-			_ = c.Call(ctx, "block.close", map[string]any{"session_id": fw.sid, "block_id": f.blockID}, nil)
+			f.stopped = true
+			closing = append(closing, f.blockID)
 		}
+	}
+	fw.mu.Unlock()
+	for _, id := range closing {
+		_ = c.Call(ctx, "block.close", map[string]any{"session_id": fw.sid, "block_id": id}, nil)
 	}
 	fw.resetRelays()
 }
@@ -633,6 +648,7 @@ type tunnelState struct {
 		Address       string `json:"address"`
 		ClientAddress string `json:"client_address"`
 		ClientTarget  string `json:"client_target"`
+		SSHAgent      bool   `json:"ssh_agent"`
 		LastOwner     string `json:"last_owner"`
 		Connections   int    `json:"connections"`
 	}

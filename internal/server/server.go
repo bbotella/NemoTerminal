@@ -58,6 +58,12 @@ type Config struct {
 	// Term is the TERM new panes get (TERM-ENV-001, TI-PICK-002); empty
 	// means xterm-256color.
 	Term string
+	// RuntimeDir holds the per-terminal agent links (FWD-AGENT-001);
+	// empty leaves SSH_AUTH_SOCK as inherited and refuses ssh_agent
+	// tunnels.
+	RuntimeDir string
+	// AmbientAgent is the server's own SSH agent socket, "" for none.
+	AmbientAgent string
 }
 
 // Server is a running nemo server.
@@ -67,6 +73,7 @@ type Server struct {
 	cfg        Config
 	log        *slog.Logger
 	endpoint   clientcore.Endpoint
+	agent      *agentLinks // nil without a runtime directory; set by Listen
 	instanceID string
 	hostID     string
 	startedAt  time.Time
@@ -204,6 +211,14 @@ func (s *Server) Listen() error {
 		return err
 	}
 	s.ln = ln
+	if s.cfg.RuntimeDir != "" {
+		a, err := newAgentLinks(s.cfg.RuntimeDir, s.endpoint.String(), s.cfg.AmbientAgent)
+		if err != nil {
+			s.log.Warn("agent links: terminals keep the server's SSH_AUTH_SOCK", "err", err)
+		} else {
+			s.agent = a
+		}
+	}
 	return nil
 }
 
@@ -296,6 +311,7 @@ func (s *Server) Stop() {
 			cancel()
 		}
 		_ = os.Remove(s.endpoint.Address)
+		s.agent.remove()
 		close(s.stopped)
 	})
 }

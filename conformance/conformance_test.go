@@ -164,7 +164,10 @@ func TestScenarios(t *testing.T) {
 			env.Vars = vars
 			srv := exec.Command(serverBin, "server", "run", "--listen", "unix://"+st.sock,
 				"--state-dir", filepath.Join(env.WorkDir, "state"), "--config", filepath.Join(env.WorkDir, "init.lua"), "--restore=false")
-			srv.Env = vars
+			// The server's runtime directory holds its agent links
+			// (FWD-AGENT-001): short enough for sockets, and never the
+			// account's own.
+			srv.Env = append(append([]string(nil), vars...), "NEMO_RUNTIME_DIR="+filepath.Join(sockDir, "r"), "REX_RUNTIME_DIR="+filepath.Join(sockDir, "r"))
 			srv.Dir = home
 			logf, _ := os.Create(filepath.Join(sockDir, "server.log"))
 			srv.Stdout, srv.Stderr = logf, logf

@@ -147,6 +147,14 @@ nemo -S build forward open dev                      # whatever the "dev" pane is
 nemo -S build forward share 3000                    # prints the address on build that reaches port 3000 here
 ```
 
+Every nemo terminal has a private `SSH_AUTH_SOCK` link, which normally leads to the SSH agent of the
+server's machine. `nemo forward ssh-agent` lends your local agent to all the terminals of a session
+instead, open ones included, until you stop it, much like `ssh -A`:
+
+```sh
+nemo -S build forward ssh-agent -s work   # git push from build's panes signs with your keys here
+```
+
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`
 shows the server's state, and `nemo server stop` stops it; sessions are restored when it starts again.
 

@@ -60,7 +60,7 @@ and nemo. Known open items, none blocking:
 
 ## In progress: remote hosts (019)
 The `ssh://` transport, `server start`, the host list, `nemo hosts`, `-S LABEL` and `terminfo host` are
-done, and so is `server install` (here or `ssh://`); `cp` and `forward new`/`ls`/`close` are done (020); `forward open` and `share` too; next is `forward ssh-agent`. `-H` waits for a reference release that has it. See
+done, and so is `server install` (here or `ssh://`); `cp` and `forward new`/`ls`/`close` are done (020); `forward open`, `share` and `ssh-agent` too. `-H` waits for a reference release that has it. See
 `features/019-remote-hosts/tasks.md`.
 
 ## Later (not phase 0)

@@ -6,6 +6,11 @@
 cli new work
 tcp echo E
 chmod 755 br.sh
+chmod 755 bin/open
+chmod 755 bin/xdg-open
+# Stand-ins for the system's URL handlers, so nothing here can reach a real
+# browser; the end checks that neither ran.
+env PATH=$WORK/bin:$PATH
 
 # Targets are checked before anything connects.
 ! cli forward open -s work ''
@@ -38,7 +43,7 @@ tcp send a one
 tcp read a 2s
 stdout '^data "echo:one"$'
 tcp close a
-exec sh -c 'i=0; while [ ! -s opened ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done'
+exec sh -c 'i=0; while [ ! -s opened ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done'
 grep '^opened http://localhost:'$P'/app\?q=1$' opened
 kill -INT op
 wait
@@ -104,7 +109,14 @@ until 5s 'fwd -R 0\.0\.0\.0:0:localhost:'$E_PORT cli block ls -s work
 kill -INT sh2
 wait
 stdout '^localhost:[0-9]+$'
+! exists system
 
 -- br.sh --
 #!/bin/sh
 echo "opened $*" >> "$(dirname "$0")/opened"
+-- bin/open --
+#!/bin/sh
+echo "system $*" >> "$(dirname "$0")/../system"
+-- bin/xdg-open --
+#!/bin/sh
+echo "system $*" >> "$(dirname "$0")/../system"

@@ -828,6 +828,9 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 		dst.Windows = append(dst.Windows, w)
 	}
 	for _, b := range blocks {
+		if b.term != nil {
+			s.agent.terminalMoved(b.ID, dst.ID) // FWD-AGENT-003
+		}
 		s.emit(dst, "block_created", o("block_id", b.ID))
 		if c != nil && dst.clients[c] {
 			b.owner, b.lostFrom, b.lastOwner = c, nil, c.id

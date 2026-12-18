@@ -128,7 +128,8 @@ func newServerRunCmd(g *globals) *cobra.Command {
 				logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
 			}
 			srv, err := server.New(server.Config{
-				Term:   term.Term,
+				Term:       term.Term,
+				RuntimeDir: defaultRuntimeDir(), AmbientAgent: os.Getenv("SSH_AUTH_SOCK"),
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
 				ResumePolicy: newRulesPolicy(),
 				Version:      Version, Commit: Commit, BuiltAt: built,

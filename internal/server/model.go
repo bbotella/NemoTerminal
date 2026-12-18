@@ -436,6 +436,9 @@ func (s *Server) viewJSON(sess *Session) View {
 // end ends what runs in a block that is going away: its program, or its
 // tunnel.
 func (b *Block) end() {
+	if b.term != nil {
+		b.term.srv.agent.terminalGone(b.ID)
+	}
 	b.term.kill()
 	if b.tun != nil {
 		b.tun.close()

@@ -51,7 +51,8 @@ chose when it started (TI-PICK-001, TI-PICK-002 in 018-terminfo): `xterm-256colo
 set up for `xterm-rex` or `NEMO_TERM`/`REX_TERM` names another type; a client's `env` option cannot replace
 it. It MUST also include `OSC7577_TOKEN` (see OSC7577 TOKEN requirements). Variables that pointed at
 another multiplexer's pane are removed: `REX_*` and `NEMO_*` from the server's own environment, except
-`REX_TERM` and `NEMO_TERM` (TI-PICK-003), `TMUX` and `TMUX_PANE`.
+`REX_TERM` and `NEMO_TERM` (TI-PICK-003), `TMUX` and `TMUX_PANE`. `SSH_AUTH_SOCK` is the terminal's own
+agent link (FWD-AGENT-001 in 020-files).
 
 ### TERM-ENV-002: The outer terminal's variables
 Verification: unit

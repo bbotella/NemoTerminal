@@ -1,0 +1,104 @@
+# covers: FWD-AGENT-001 FWD-AGENT-002 FWD-AGENT-003 FWD-CLI-AGENT-001 FWD-CLI-AGENT-002
+# Every terminal reaches an SSH agent through a link of its own. forward
+# ssh-agent lends an agent from here to all the terminals of a session until
+# it stops; a session holds one such forward at a time.
+
+cli new work
+stdoutvar WID
+stdoutvar WTAIL '([0-9a-f]{12})\s*$'
+cli session new other
+stdoutvar OID
+stdoutvar OTAIL '([0-9a-f]{12})\s*$'
+tcp echo AG $SHORT/ag.sock
+tcp echo AG2 $SHORT/ag2.sock
+
+# Nothing to lend.
+env SSH_AUTH_SOCK=
+! cli forward ssh-agent -s work
+stderr 'no SSH agent to forward: SSH_AUTH_SOCK is not set; start an agent or give --agent'
+! cli forward ssh-agent -s work extra
+stderr 'unknown command "extra" for "(rex|nemo) forward ssh-agent"'
+
+# A terminal's SSH_AUTH_SOCK is its own link, to its session's link. This
+# server was started without an agent of its own, so there is no file naming
+# one, and the session's link waits for a forward.
+cli run -s work --label one --keep-open --wait -- sh -c 'echo "sock=$SSH_AUTH_SOCK"'
+cli capture -s work -b one --trim
+stdoutvar SOCK '(?m)^sock=(\S+/t-[0-9a-f]{12})$'
+exec readlink $SOCK
+stdoutvar SLINK '(\S+/s-'$WTAIL')'
+exec sh -c 'test ! -e "$(dirname "$1")/ambient" && test ! -L "$2"' x $SOCK $SLINK
+
+# One the client gives the terminal is kept.
+cli run -s work --label mine --keep-open --wait --env SSH_AUTH_SOCK=/x/y -- sh -c 'echo "sock=$SSH_AUTH_SOCK"'
+cli capture -s work -b mine --trim
+stdout '^sock=/x/y$'
+
+# Lent, the agent here answers in every terminal of the session.
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK -v forward ssh-agent -s work --agent $SHORT/ag.sock &a1&
+until 5s '^active ' cli forward ls -s work
+cli forward ls -s work
+stdout 'server -> client .*/f-'$WTAIL' +'$SHORT'/ag\.sock '
+cli block ls -s work
+stdout 'fwd -R ssh-agent:'$SHORT'/ag\.sock'
+exec readlink $SLINK
+stdout '/f-'$WTAIL'$'
+tcp dial a $SOCK
+tcp send a one
+tcp read a 2s
+stdout '^data "echo:one"$'
+tcp close a
+
+# A window moved to another session follows that session's agent.
+cli run -s work --label mv --keep-open --wait -- sh -c 'echo "sock=$SSH_AUTH_SOCK"'
+cli capture -s work -b mv --trim
+stdoutvar MSOCK '(?m)^sock=(\S+/t-[0-9a-f]{12})$'
+cli window ls -s work -q
+stdoutvar MWIN '(?s).*(window:\S+)'
+cli api call session.transfer_window '{"session_id":"'$WID'","window_id":"'$MWIN'","to_session_id":"'$OID'"}'
+exec readlink $MSOCK
+stdout '/s-'$OTAIL'$'
+
+# A second forward replaces the first, which stops; a relative path is made
+# absolute.
+cd $SHORT
+! exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward ssh-agent -s work --agent ag2.sock &a2&
+until 5s 'ag2\.sock ' cli forward ls -s work
+cli forward ls -s work
+stdout '^active .*/f-'$WTAIL' +(/private)?'$SHORT'/ag2\.sock '
+! stdout ' '$SHORT'/ag\.sock '
+tcp dial b $SOCK
+tcp send b three
+tcp read b 2s
+stdout '^data "echo:three"$'
+tcp close b
+
+# A killed run leaves its tunnel; the next run takes it over, keeping its
+# label, whatever agent it lends.
+kill -KILL a2
+until 5s '^away ' cli forward ls -s work
+exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK -v forward ssh-agent -s work --agent $SHORT/ag.sock &a3&
+until 5s '^active ' cli forward ls -s work
+cli block ls -s work
+stdout 'fwd -R ssh-agent:(/private)?'$SHORT'/ag2\.sock'
+tcp dial c $SOCK
+tcp send c four
+tcp read c 2s
+stdout '^data "echo:four"$'
+tcp close c
+
+# After the forward ends, the session's link returns to the server's agent,
+# and this server has none.
+kill -INT a3
+wait
+stderr 'replaced the SSH agent forward the session already had block=block:\S+ client=\S+ state=active'
+stderr 'the forward.s block was closed on the server, so the forward stopped'
+stderr 'adopted a block that an earlier (rex|nemo) forward left behind'
+cli forward ls -s work
+! stdout 'ssh-agent|f-'
+exec sh -c 'test ! -L "$1"' x $SLINK
+exec sh -c 'test ! -e "$(dirname "$1")/f-$2"' x $SOCK $WTAIL
+
+# Closing a terminal takes its link away.
+cli block close -s work one
+! exists $SOCK

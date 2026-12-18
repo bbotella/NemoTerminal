@@ -25,6 +25,11 @@ Each release's section is also its notes on GitHub.
   listens, and (open) open the URL with `$BROWSER` or the system's handler; open can also find the port a
   terminal's program listens on (020 FWD-CLI-OPEN-*, FWD-CLI-SHARE-001). A `*` bind address is now
   labelled `0.0.0.0`, as Rex labels it.
+- Every terminal's `SSH_AUTH_SOCK` is now a link of its own, under the runtime directory, that leads to the
+  server's agent or to the session's agent tunnel (`ssh_agent` listen tunnels now work), and follows its
+  window to another session. `nemo forward ssh-agent` lends this machine's agent to a session's terminals,
+  replacing any agent forward the session had (020 FWD-AGENT-*, FWD-CLI-AGENT-*). An interrupted forward
+  no longer warns that its own blocks were closed on the server.
 - `nemo server install` makes systemd start the server at boot on Linux (`--user`: with your logins);
   `nemo server install ssh://HOST` copies this nemo (or `--binary`, the same version built for that
   machine) there, installs it the same way and adds the machine to your hosts. `server uninstall` undoes
