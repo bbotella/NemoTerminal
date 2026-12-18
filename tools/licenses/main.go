@@ -37,6 +37,9 @@ type component struct {
 	// Extra holds licence files the component's package leaves out
 	// (tools/licenses/extra).
 	Extra string
+	// Only, when set, names the files of Dir that carry the licence,
+	// instead of the usual LICENSE, COPYING, NOTICE and PATENTS files.
+	Only  []string
 	Files []licenseFile
 }
 
@@ -44,6 +47,22 @@ type licenseFile struct {
 	Name, Text string
 	Kinds      []string // the licences recognised in it
 }
+
+// notAllowed are copyleft licences classify recognises so that check can
+// refuse them (constitution §5.3).
+var notAllowed = []struct{ kind, phrase string }{
+	{"AGPL", "gnu affero general public license"},
+	{"LGPL", "gnu lesser general public license"},
+	{"LGPL", "gnu library general public license"},
+	{"GPL", "gnu general public license"},
+	{"MPL", "mozilla public license"},
+	{"EPL", "eclipse public license"},
+	{"CDDL", "common development and distribution license"},
+}
+
+// pointerFile names files that carry no licence text of their own and
+// are kept for what they add: a NOTICE, or Go's patent grant.
+var pointerFile = regexp.MustCompile(`(?i)^(notice|patents)([-_.].*)?$`)
 
 // allowed are the licences constitution §5.3 allows.
 var allowed = map[string]bool{"MIT": true, "BSD-2-Clause": true, "BSD-3-Clause": true, "Apache-2.0": true, "ISC": true, "Unicode-3.0": true}
@@ -53,9 +72,10 @@ var licenseName = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|patents)([
 func main() {
 	tags := flag.String("tags", "", "build tags of the release build")
 	cache := flag.String("ghostty-cache", defaultCache(), "libghostty-vt build cache (with -tags ghostty)")
+	libc := flag.String("libc", "", `"musl" for static Linux builds: add musl and Zig's runtime, from the pinned Zig`)
 	out := flag.String("o", "", "write the licences file here (default: only check)")
 	flag.Parse()
-	comps, err := collect(*tags, *cache)
+	comps, err := collect(*tags, *cache, *libc)
 	if err == nil {
 		err = check(comps)
 	}
@@ -89,7 +109,7 @@ func defaultCache() string {
 	return filepath.Join(home, ".cache", "nemo", "ghostty")
 }
 
-func collect(tags, cache string) ([]component, error) {
+func collect(tags, cache, libc string) ([]component, error) {
 	comps := map[string]component{}
 	for _, goos := range []string{"darwin", "linux"} {
 		mods, err := goModules(tags, goos)
@@ -119,7 +139,8 @@ func collect(tags, cache string) ([]component, error) {
 	}
 	for _, dir := range vendored {
 		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			comps[dir] = component{Name: dir + " (vendored)", Dir: dir}
+			v, _ := os.ReadFile(filepath.Join(dir, "VERSION"))
+			comps[dir] = component{Name: dir + " (vendored)", Version: strings.TrimSpace(string(v)), Dir: dir}
 		}
 	}
 	if slices.Contains(strings.Split(tags, ","), "ghostty") {
@@ -131,15 +152,22 @@ func collect(tags, cache string) ([]component, error) {
 			comps[c.Name] = c
 		}
 	}
+	lc, err := libcComponents(cache, libc)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range lc {
+		comps[c.Name] = c
+	}
 	var list []component
 	for _, c := range comps {
-		files, err := licenseFiles(c.Dir)
+		files, err := licenseFiles(c.Dir, c.Only)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Name, err)
 		}
 		c.Files = files
 		if c.Extra != "" {
-			extra, err := licenseFiles(c.Extra)
+			extra, err := licenseFiles(c.Extra, nil)
 			if err != nil {
 				return nil, fmt.Errorf("%s: extra licences: %w", c.Name, err)
 			}
@@ -155,6 +183,11 @@ func collect(tags, cache string) ([]component, error) {
 func goModules(tags, goos string) ([]component, error) {
 	cmd := exec.Command("go", "list", "-deps", "-tags", tags, "-json=Module,Standard", "./cmd/nemo")
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOFLAGS=-mod=readonly")
+	if slices.Contains(strings.Split(tags, ","), "ghostty") {
+		// The ghostty build is a cgo build; go list leaves cgo off when
+		// it lists for another GOOS.
+		cmd.Env = append(cmd.Env, "CGO_ENABLED=1")
+	}
 	cmd.Stderr = os.Stderr
 	raw, err := cmd.Output()
 	if err != nil {
@@ -210,6 +243,10 @@ func ghosttyComponents(cache string) ([]component, error) {
 			found["highway"] = dir
 		case exists(filepath.Join(dir, "release")) && exists(filepath.Join(dir, "sync.txt")):
 			found["wuffs"] = dir
+		default:
+			// A new dependency must be identified here, so that its
+			// licence is not left out.
+			return nil, fmt.Errorf("libghostty-vt dependency %s is not known to tools/licenses", e.Name())
 		}
 	}
 	found["simdutf"] = filepath.Join(src, "pkg", "simdutf", "vendor")
@@ -230,10 +267,52 @@ func ghosttyComponents(cache string) ([]component, error) {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// libcComponents are what a static Linux build links in besides nemo's
+// own dependencies: musl and Zig's runtime, from the pinned Zig.
+func libcComponents(cache, libc string) ([]component, error) {
+	switch libc {
+	case "":
+		return nil, nil
+	case "musl":
+		zig, err := zigDir(cache)
+		if err != nil {
+			return nil, err
+		}
+		return []component{
+			{Name: "musl libc (linked statically on Linux)", Dir: filepath.Join(zig, "lib", "libc", "musl"), Only: []string{"COPYRIGHT"}},
+			{Name: "Zig runtime (compiler-rt, linked statically on Linux)", Dir: zig, Only: []string{"LICENSE"}},
+		}, nil
+	}
+	return nil, fmt.Errorf("unknown -libc %q (want musl)", libc)
+}
+
+// zigDir is the Zig the build script fetched into cache.
+func zigDir(cache string) (string, error) {
+	m, _ := filepath.Glob(filepath.Join(cache, "zig-*-0.17.1"))
+	for _, d := range m {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			return d, nil
+		}
+	}
+	return "", fmt.Errorf("no Zig 0.17.1 in %s (run make ghostty first)", cache)
+}
+
 // licenseFiles reads the licence and notice files at the top of dir and
-// in its licenses/ directory, where some projects keep additional terms.
-func licenseFiles(dir string) ([]licenseFile, error) {
+// in its licenses/ directory, where some projects keep additional terms;
+// or, when only is set, just those files of dir.
+func licenseFiles(dir string, only []string) ([]licenseFile, error) {
 	var out []licenseFile
+	for _, name := range only {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		text := strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
+		out = append(out, licenseFile{Name: name, Text: text, Kinds: classify(text)})
+	}
+	if len(only) > 0 {
+		return out, nil
+	}
 	for _, sub := range []string{"", "licenses", "LICENSES"} {
 		d := filepath.Join(dir, sub)
 		entries, err := os.ReadDir(d)
@@ -285,18 +364,33 @@ func classify(t string) []string {
 	if has("unicode license v3") || has("unicode, inc. license agreement") {
 		k = append(k, "Unicode-3.0")
 	}
+	for _, na := range notAllowed {
+		if has(na.phrase) && !slices.Contains(k, na.kind) {
+			// "GNU General Public License" is also part of the LGPL's
+			// and the AGPL's names.
+			if na.kind == "GPL" && (slices.Contains(k, "LGPL") || slices.Contains(k, "AGPL")) {
+				continue
+			}
+			k = append(k, na.kind)
+		}
+	}
 	return k
 }
 
-// check fails on a component without a recognised, allowed licence. A file
-// with no licence text of its own (a NOTICE, or a pointer to the files that
-// carry it) is fine when another file of the component has one.
+// check fails on a component without a recognised licence, with a licence
+// constitution §5.3 does not allow, or with a licence file whose licence is
+// not recognised; only a NOTICE or a PATENTS file may carry none.
 func check(comps []component) error {
 	var errs []error
 	for _, c := range comps {
 		ks := kinds(c)
 		if len(ks) == 0 {
 			errs = append(errs, fmt.Errorf("%s: no licence recognised in %s", c.Name, fileNames(c)))
+		}
+		for _, f := range c.Files {
+			if len(f.Kinds) == 0 && !pointerFile.MatchString(filepath.Base(f.Name)) {
+				errs = append(errs, fmt.Errorf("%s: no licence recognised in %s", c.Name, f.Name))
+			}
 		}
 		for _, k := range ks {
 			if !allowed[k] {

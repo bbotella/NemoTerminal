@@ -45,12 +45,18 @@ built=$(git show -s --format=%cI HEAD)
 ldflags="-s -w -X $pkg.Version=$VERSION -X $pkg.Commit=$commit -X $pkg.BuiltAt=$built"
 
 set -- env PKG_CONFIG_PATH="$pc" CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH
+libc=
 if [ "$GOOS" = linux ]; then
 	# The Zig the build script fetched cross-compiles C for musl.
 	cache=${NEMO_GHOSTTY_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nemo/ghostty}
 	zig=$(find "$cache" -maxdepth 2 -path '*/zig-*-0.17.1/zig' -type f | head -n 1)
+	if [ ! -x "$zig" ]; then
+		echo "build: no Zig 0.17.1 in $cache" >&2
+		exit 1
+	fi
 	set -- "$@" CC="$zig cc -target $ZIG_TARGET" CXX="$zig c++ -target $ZIG_TARGET"
 	ldflags="$ldflags -linkmode external -extldflags '-static -s'"
+	libc=musl # linked in: its licence goes in THIRD_PARTY_LICENSES
 fi
 
 name=nemo-$VERSION-$TARGET
@@ -58,7 +64,7 @@ stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
 mkdir -p "$stage/$name" "$OUT"
 "$@" go build -trimpath -tags ghostty -ldflags "$ldflags" -o "$stage/$name/nemo" ./cmd/nemo
-go run ./tools/licenses -tags ghostty -o "$stage/$name/THIRD_PARTY_LICENSES"
+go run ./tools/licenses -tags ghostty ${libc:+-libc "$libc"} -o "$stage/$name/THIRD_PARTY_LICENSES"
 cp README.md LICENSE NOTICE "$stage/$name/"
 tar -C "$stage" -czf "$OUT/$name.tar.gz" "$name"
 echo "$OUT/$name.tar.gz"
