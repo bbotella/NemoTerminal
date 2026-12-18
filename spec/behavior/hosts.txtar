@@ -38,13 +38,13 @@ stdout 'host ID must start with \\"host:\\": \\"h1\\"'
 ! ctl call a hosts.put '{"host":{"label":"y","endpoints":["unix://rel/path"]}}'
 stdout 'Unix server endpoint \\"unix://rel/path\\" must not include a host'
 ! ctl call a hosts.put '{"host":{"label":"y","endpoints":["ssh://x"],"updated_at":"z"}}'
-stdout 'cannot unmarshal JSON string into Go time.Time within \\"/updated_at\\": parsing time'
+stdout '(cannot|unable to) unmarshal JSON string into Go time.Time within \\"/updated_at\\": parsing time'
 ! ctl call a hosts.put '{"host":{"label":"y","label":"z","endpoints":["ssh://x"]}}'
 stdout 'jsontext: duplicate object member name \\"label\\"'
 ! ctl call a hosts.put '{"host":{"label":"y","endpoints":[5]}}'
-stdout 'cannot unmarshal JSON number into Go string within \\"/endpoints/0\\"'
+stdout '(cannot|unable to) unmarshal JSON number into Go string within \\"/endpoints/0\\"'
 ! ctl call a hosts.remove '{"id":5}'
-stdout 'json: cannot unmarshal number into Go value of type string'
+stdout 'json: (cannot|unable to) unmarshal number into Go value of type string'
 
 # Putting a declared host's id stores a host in its place; removing that
 # removes both, and a later put brings it back.

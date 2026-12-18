@@ -216,6 +216,11 @@ func TestScenarios(t *testing.T) {
 			env.Setenv("NEMO_TEST_SOCK", st.sock)
 			// SHORT is a directory with a path short enough for sockets.
 			env.Setenv("SHORT", sockDir)
+			// A scenario that starts this machine's own server under
+			// $SHORT/own and fails before stopping it leaves nothing behind.
+			own := filepath.Join(sockDir, "own")
+			ownEnv := append(difftest.CleanEnv(env.Vars), "NEMO_RUNTIME_DIR="+own, "REX_RUNTIME_DIR="+own)
+			env.Defer(func() { stopLeftover(cliBin, own, ownEnv) })
 			env.Setenv("NEMO_TEST_CLI", cliBin)
 			return nil
 		},

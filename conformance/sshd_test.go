@@ -165,14 +165,14 @@ func sshdCmd(serverBin string) func(ts *testscript.TestScript, neg bool, args []
 			ts.Check(os.WriteFile(filepath.Join(far, name), []byte(wrapper), 0o700))
 		}
 		force := filepath.Join(dir, "force.sh")
-		ts.Check(os.WriteFile(force, []byte(fmt.Sprintf("#!/bin/sh\nexec /usr/bin/env -i %sPATH=%s:/usr/bin:/bin HOME=%s/home LANG=C /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n", autostart, far, far)), 0o700))
+		// Every far command, not only the wrappers, uses the far runtime and
+		// state directories, so that cleanup finds any server started there.
+		ts.Check(os.WriteFile(force, []byte(fmt.Sprintf("#!/bin/sh\nexec /usr/bin/env -i %sPATH=%s:/usr/bin:/bin %s LANG=C /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n", autostart, far, farEnv)), 0o700))
 		f, err := newSSHD(dir, sshd, keygen, force)
 		ts.Check(err)
 		ts.Defer(func() {
 			// A server the far side started outlives the ssh session.
-			stop := exec.Command(filepath.Join(far, "nemo"), "server", "stop")
-			stop.Env = []string{"PATH=/usr/bin:/bin"}
-			_ = stop.Run()
+			stopLeftover(filepath.Join(far, "nemo"), filepath.Join(far, "run"), []string{"PATH=/usr/bin:/bin"})
 			f.stop()
 		})
 		sshCfg := fmt.Sprintf(`Host *
