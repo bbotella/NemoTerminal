@@ -61,6 +61,7 @@ func init() {
 		"client.key":               (*Server).mClientKey,
 		"target.resolve":           (*Server).mResolve,
 		"target.complete":          (*Server).mComplete,
+		"client.undo_close":        (*Server).mUndoClose, // undo.go
 	}
 	maps.Copy(methods, layoutMethods) // layout_ops.go
 }
@@ -171,6 +172,7 @@ func (s *Server) detach(c *conn) {
 // detachLocked is detach with s.mu held.
 func (s *Server) detachLocked(c *conn) {
 	delete(s.conns, c)
+	s.freeAllUndo(c, nil)            // TREE-UNDO-003
 	defer s.announceClient(c, false) // after its sessions report it gone, as observed
 	s.dropClientStreams(c)
 	for _, sess := range s.sessions {

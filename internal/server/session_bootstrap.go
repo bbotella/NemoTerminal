@@ -127,6 +127,7 @@ func (s *Server) mSessionDetach(c *conn, payload json.RawMessage) (any, *proto.E
 		}
 		delete(sess.clients, c)
 		s.releaseOwned(sess, c, "disconnect")
+		s.freeUndoIn(c, sess) // TREE-UNDO-003
 		s.emit(sess, "client_disconnected", o("client_id", c.id, "principal", c.principal))
 	}
 	return o(), nil

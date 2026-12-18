@@ -558,10 +558,14 @@ func (s *Server) removeWindow(sess *Session, w *Window) {
 }
 
 func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Error) {
-	var req blockReq
-	if err := decode(payload, &req); err != nil {
+	var full struct {
+		blockReq
+		Undoable bool `json:"undoable"`
+	}
+	if err := decode(payload, &full); err != nil {
 		return nil, err
 	}
+	req := full.blockReq
 	if req.BlockID == "" && req.WindowID == "" {
 		return nil, proto.Errorf("bad_request", "block_id or window_id is required")
 	}
@@ -570,6 +574,11 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if perr != nil {
 		s.mu.Unlock()
 		return nil, perr
+	}
+	if full.Undoable && w != nil && holding(c, sess) {
+		rev := s.holdBlock(c, sess, w, b) // TREE-UNDO-001
+		s.mu.Unlock()
+		return o("block_id", b.ID, "revision", rev), nil
 	}
 	rev := s.closeBlock(sess, w, b)
 	s.mu.Unlock()
@@ -581,6 +590,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	var req struct {
 		SessionID string `json:"session_id"`
 		WindowID  string `json:"window_id"`
+		Undoable  bool   `json:"undoable"`
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -602,6 +612,15 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	if w == nil {
 		s.mu.Unlock()
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
+	}
+	if req.Undoable && holding(c, sess) {
+		s.holdWindow(c, sess, w) // TREE-UNDO-001
+		rev := sess.Revision
+		s.mu.Unlock()
+		if req.WindowID == "" {
+			return o("revision", rev), nil
+		}
+		return o("window_id", w.ID, "revision", rev), nil
 	}
 	blocks := w.blocks()
 	s.removeWindow(sess, w)
@@ -626,6 +645,7 @@ func (s *Server) destroy(sess *Session, by *conn) {
 	if by != nil && sess.clients[by] {
 		s.emit(sess, "client_disconnected", o("client_id", by.id, "principal", by.principal))
 	}
+	s.freeAllUndo(nil, sess) // TREE-UNDO-003
 	blocks := sess.allBlocks()
 	if len(sess.Windows) > 0 {
 		sess.Windows = nil
@@ -652,7 +672,10 @@ func (s *Server) destroy(sess *Session, by *conn) {
 }
 
 func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) {
-	var req sessionReq
+	var req struct {
+		sessionReq
+		Undoable bool `json:"undoable"`
+	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
@@ -661,6 +684,11 @@ func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	if perr != nil {
 		s.mu.Unlock()
 		return nil, perr
+	}
+	if req.Undoable && holding(c, sess) && len(sess.Windows) > 0 {
+		s.hideSession(c, sess) // TREE-UNDO-002
+		s.mu.Unlock()
+		return o(), nil
 	}
 	blocks := sess.allBlocks()
 	s.destroy(sess, c)

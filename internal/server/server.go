@@ -62,7 +62,8 @@ type Config struct {
 
 // Server is a running nemo server.
 type Server struct {
-	tickets    map[string]*ticket // data stream tickets; guarded by mu
+	tickets    map[string]*ticket     // data stream tickets; guarded by mu
+	undo       map[*conn][]*undoEntry // each client's undoable closes, newest last; guarded by mu
 	cfg        Config
 	log        *slog.Logger
 	endpoint   clientcore.Endpoint
@@ -260,6 +261,7 @@ func (s *Server) Stop() {
 		for _, sess := range s.sessions {
 			blocks = append(blocks, sess.allBlocks()...)
 		}
+		blocks = append(blocks, s.heldBlocks()...) // TREE-UNDO-003
 		conns := make([]*conn, 0, len(s.conns))
 		for c := range s.conns {
 			conns = append(conns, c)

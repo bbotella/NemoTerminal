@@ -666,6 +666,48 @@ The fields the schemas leave optional, or that are sent as `null`, are then read
   the block is looked up (without one, `block not found:` and the zero block ID), and only then is the
   reference's format checked.
 
+### TREE-UNDO-001: Holding a closed pane or window
+Verification: unit, conformance
+Source: rex-observed. `block.close` and `session.close_window` take `undoable` (a boolean). When it is true
+and the session has the caller attached, what they close is held instead of ended: its programs keep
+running, it leaves the view and every list (`describe_block` answers `block not found: ID`), and only
+`session_view_changed` is sent, with no `block_closed`. A pane that was the last of its window takes the
+window along, with `window_closed` and `active_window_changed`. The answers are those of an ordinary close.
+A hold lasts 60 seconds, as measured on Rex 1.0.1 (an undo at 55 seconds works, at 65 it does not). A
+detached block, or a caller that is not attached, closes at once.
+
+### TREE-UNDO-002: Holding a destroyed session
+Verification: conformance
+Source: rex-observed. `session.destroy` with `undoable` true, from a client attached to a session that has
+at least one window, destroys the session for everyone (owners give their panes up with reason
+`disconnect`, then `session_destroyed`; no `block_closed`) but keeps it and its programs, hidden, for the
+same 60 seconds.
+
+### TREE-UNDO-003: When holds end
+Verification: unit, conformance
+Source: rex-observed. A hold ends when its time is up, when its client leaves the session (`session.detach`)
+or the server (a closed connection, or a lost client that does not come back), when the session is
+destroyed for good, and when the server stops. Its programs then end; for a held pane or window, each of
+its panes gets `block_closed` at that moment. A hidden session ends without events. When a client destroys
+a session undoably, its own holds in that session last; other clients' end, as they left it.
+
+### TREE-UNDO-004: client.undo_close
+Verification: unit, conformance
+Source: rex-observed. `client.undo_close` brings back the calling client's newest hold that has not ended,
+in whichever session; each client keeps one history for the whole server, newest first, with no redo.
+`client_id` is refused, whatever its value (`client undo close request: decoding client.undo_close input:
+"client_id" is not accepted: the request always acts as the calling client`); with nothing held, it answers
+`not_found`, `nothing to undo`. The answer is `{session_id, window_id, block_id}`: the restored pane, or the
+focused pane of the restored window (or of a restored session's active window).
+- A pane goes back into its old split (with the split's ID, direction and ratio), around the sibling that
+  took the split's place. When that sibling is gone, the pane comes back in a new window at the end.
+- A window comes back with its ID, at its old place in the window order, with its layout.
+- The restored window becomes active (`active_window_changed`), the pane focused, and its zoom ends. Then
+  `session_view_changed`, `block_owner_changed` with reason `take` for each restored pane (now owned by the
+  caller; no `previous` when the caller owned it already), and `session_view_changed` again.
+- A session comes back with its ID at its old place in the session list (`session_created`, then
+  `session_moved` unless it is last), with no client attached and no pane owned.
+
 ### TREE-ATTACH-003: What counts as attached
 Verification: unit, conformance
 Source: rex-observed. Attachment belongs to one connection: another connection of the same user is not

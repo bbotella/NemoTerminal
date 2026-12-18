@@ -6,6 +6,9 @@ Each release's section is also its notes on GitHub.
 
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
   does (TREE-M-COMPLETE-001).
+- Undoable closes: `block.close`, `session.close_window` and `session.destroy` with `undoable: true`
+  hold what they close for 60 seconds, and `client.undo_close` brings it back where it was, as in Rex
+  (TREE-UNDO-001 to 004).
 - `session.help` gives a session's view of the API, in Rex's order and with its schemas (SRV-API-004).
 - Requests that leave out required fields get Rex's answers: `validating input: … missing properties`
   for session methods, and Rex's own messages where its methods word them. Without a pane or window,

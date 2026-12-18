@@ -1,0 +1,80 @@
+# covers: TREE-UNDO-001 TREE-UNDO-002 TREE-UNDO-003 TREE-UNDO-004
+# Undoable closes of a pane, a window and a session, and client.undo_close.
+cli new work
+cli ls -q
+stdoutvar SID
+cli new other
+cli split -s work
+cli split -s work
+cli block ls -s work -q
+cp stdout blocks.txt
+exec sh -c 'sed -n 1p blocks.txt'
+stdoutvar B1
+exec sh -c 'sed -n 2p blocks.txt'
+stdoutvar B2
+exec sh -c 'sed -n 3p blocks.txt'
+stdoutvar B3
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl open x
+ctl call x session.attach '{"session_id":"'$SID'"}'
+
+! ctl call w client.undo_close '{}'
+stdout '"message": "nothing to undo"'
+! ctl call w client.undo_close '{"client_id":"nope"}'
+stdout '"message": "client undo close request: decoding client.undo_close input: \\"client_id\\" is not accepted: the request always acts as the calling client"'
+
+# A held pane leaves every list, quietly; only its closer can undo it.
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$B2'","undoable":true}'
+ctl events w block_closed session_view_changed
+! stdout block_closed
+stdout -count=1 session_view_changed
+! ctl call w session.describe_block '{"session_id":"'$SID'","block_id":"'$B2'"}'
+stdout '"message": "block not found: '$B2'"'
+! ctl call x client.undo_close '{}'
+stdout 'nothing to undo'
+ctl call w client.undo_close '{}'
+stdout '"block_id": "'$B2'"'
+ctl events w block_owner_changed active_window_changed
+stdout '"block_owner_changed","payload":\{"block_id":"'$B2'","owner":"'$w_ID'","reason":"take"\}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"focused_block_id": "'$B2'"'
+cli block ls -s work -q
+stdout -count=3 block:
+
+# With its neighbour gone, a pane comes back in a window of its own.
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$B2'","undoable":true}'
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$B3'"}'
+ctl call w client.undo_close '{}'
+cli window ls -s work -q
+stdout -count=2 window:
+
+# A window comes back with its ID.
+ctl call w session.close_window '{"session_id":"'$SID'","undoable":true}'
+stdout '"revision"'
+cli window ls -s work -q
+stdout -count=1 window:
+ctl call w client.undo_close '{}'
+cli window ls -s work -q
+stdout -count=2 window:
+
+# Leaving the session frees the closes held there.
+ctl call x block.close '{"session_id":"'$SID'","block_id":"'$B1'","undoable":true}'
+ctl call x session.detach '{"session_id":"'$SID'"}'
+# A round trip on w, so that the events before it have arrived.
+ctl call w session.list '{}'
+ctl events w block_closed
+stdout '"block_closed","payload":\{"block_id":"'$B1'"\}'
+! ctl call x client.undo_close '{}'
+stdout 'nothing to undo'
+
+# A session comes back at its place, with no client attached.
+ctl call w session.destroy '{"session_id":"'$SID'","undoable":true}'
+cli ls -q
+stdout -count=1 session:
+ctl call w client.undo_close '{}'
+stdout '"session_id": "'$SID'"'
+cli ls
+stdout '(?s)work.*other'
+! ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
