@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/cvt"
 	"github.com/bbotella/NemoTerminal/internal/keyenc"
 	"github.com/bbotella/NemoTerminal/internal/vt"
+	"github.com/bbotella/NemoTerminal/third_party/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )

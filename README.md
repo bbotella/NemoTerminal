@@ -39,8 +39,13 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
 
 ## Install
 
-nemo needs Go 1.27 or later and runs on macOS and Linux. Build it from a checkout (`go install …@latest`
-does not work yet: the vendored terminal engine is wired in with a `replace` directive, which it ignores):
+nemo runs on macOS and Linux. To build it from source you need Go 1.27 or later:
+
+```sh
+go install github.com/bbotella/NemoTerminal/cmd/nemo@latest
+```
+
+or, from a checkout:
 
 ```sh
 git clone https://github.com/bbotella/NemoTerminal.git

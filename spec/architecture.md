@@ -93,7 +93,7 @@ Outcomes:
   `nemo.data.terminal.v1` until it adopts libghostty-vt (DEV-005).
 - **S3** (done): phase 0 uses `charm.land/cvt` (pure Go, Apache-2.0) behind `internal/vt.Terminal`.
   libghostty-vt needs Zig and cgo and arrives with the phase 1 client core; the interface keeps the swap
-  local. nemo carries cvt in `third_party/cvt` with a patch (listed at the top of its `wrap.go`) that
+  local. nemo carries cvt in `third_party/cvt`, as a package of its own module, with a patch (listed at the top of its `wrap.go`) that
   records soft wraps and reflows the main screen on resize, which upstream cvt does not do (DEV-003).
   A second round prototyped a libghostty-vt engine behind the opt-in `ghostty` build tag; its findings,
   measurements and the proposed migration are in `architecture/libghostty-vt.md`.

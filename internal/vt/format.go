@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/cvt"
+	"github.com/bbotella/NemoTerminal/third_party/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )

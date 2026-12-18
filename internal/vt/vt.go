@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"charm.land/cvt"
+	"github.com/bbotella/NemoTerminal/third_party/cvt"
 	"github.com/charmbracelet/x/ansi"
 )
 

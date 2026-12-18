@@ -2,9 +2,9 @@
 GO ?= go
 CLEAN_ENV = env -u REX_BLOCK -u REX_SERVER -u REX_SESSION -u OSC7577_TOKEN
 
-.PHONY: check fmt tidy vet test cvt fuzz conformance spectrace ghostty ghostty-test
+.PHONY: check fmt tidy vet test fuzz conformance spectrace ghostty ghostty-test
 
-check: fmt tidy vet spectrace test cvt fuzz conformance
+check: fmt tidy vet spectrace test fuzz conformance
 
 # go.mod and go.sum must be what `go mod tidy` makes of them.
 tidy:
@@ -16,7 +16,6 @@ fmt:
 vet:
 	$(GO) vet ./...
 	GOOS=linux $(GO) vet ./internal/...
-	cd third_party/cvt && $(GO) vet ./...
 
 spectrace:
 	$(GO) run ./tools/spectrace -check >/dev/null
@@ -24,15 +23,11 @@ spectrace:
 test:
 	$(CLEAN_ENV) $(GO) test -race -count=1 ./...
 
-# The patched terminal engine is a module of its own: ./... does not reach it.
-cvt:
-	cd third_party/cvt && $(GO) test -race -count=1 ./...
-
 # Short runs of the differential and robustness fuzz targets.
 FUZZTIME ?= 10s
 fuzz:
-	cd third_party/cvt && $(GO) test -run '^$$' -fuzz '^FuzzReflowMatchesReference$$' -fuzztime $(FUZZTIME) .
-	cd third_party/cvt && $(GO) test -run '^$$' -fuzz '^FuzzPackRoundTrip$$' -fuzztime $(FUZZTIME) .
+	$(GO) test -run '^$$' -fuzz '^FuzzReflowMatchesReference$$' -fuzztime $(FUZZTIME) ./third_party/cvt
+	$(GO) test -run '^$$' -fuzz '^FuzzPackRoundTrip$$' -fuzztime $(FUZZTIME) ./third_party/cvt
 	$(GO) test -run '^$$' -fuzz '^FuzzReflow$$' -fuzztime $(FUZZTIME) ./internal/vt
 	$(GO) test -run '^$$' -fuzz '^FuzzFormat$$' -fuzztime $(FUZZTIME) ./internal/vt
 	$(GO) test -run '^$$' -fuzz '^FuzzEscTracker$$' -fuzztime $(FUZZTIME) ./internal/server

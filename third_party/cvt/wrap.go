@@ -1,7 +1,8 @@
 package cvt
 
 // This file was added by the nemo authors (2026). nemo vendors cvt v1.0.1
-// with this patch:
+// as a package of its own module (so that `go install` needs no replace
+// directive) with this patch:
 //
 //   - Every line of a screen and of the scrollback carries a [Wrap] state. A
 //     line is soft-wrapped only when a printed character moves the cursor on
