@@ -1,0 +1,2 @@
+snapshot GHOSTSNP v1
+event {"type":"child_exited","exit_code":3}

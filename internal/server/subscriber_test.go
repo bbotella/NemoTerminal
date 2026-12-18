@@ -54,3 +54,33 @@ func TestSubscriberCloseKeepsQueued(t *testing.T) {
 		t.Fatalf("got %q, closed %v, overflow %v", data, closed, overflow)
 	}
 }
+
+// TestRexSubscriberSegments checks the queue of a rex.data.terminal.v1
+// connection: output runs are joined, each event stays a message of its
+// own, and passing 8 MiB closes the connection with 1013.
+//
+// covers: DATA-TERM-003, DATA-TERM-004
+func TestRexSubscriberSegments(t *testing.T) {
+	sub := newSubscriber()
+	sub.rex = true
+	sub.push([]byte("ab"))
+	sub.push([]byte("cd"))
+	sub.pushEvent([]byte("EV"))
+	sub.push([]byte("ef"))
+	segs, code, _ := sub.takeSegs()
+	if code != 0 || len(segs) != 3 || string(segs[0].data) != "abcd" || !segs[1].event || string(segs[2].data) != "ef" {
+		t.Fatalf("segments %+v, code %d", segs, code)
+	}
+	big := make([]byte, 1<<20)
+	for i := 0; i < 8; i++ {
+		if !sub.push(big) {
+			t.Fatalf("closed at %d MiB", i)
+		}
+	}
+	if sub.push([]byte("x")) {
+		t.Fatal("still open past 8 MiB")
+	}
+	if segs, code, reason := sub.takeSegs(); len(segs) != 0 || code != 1013 || reason != "data reconnect required" {
+		t.Fatalf("after overflow: %d segments, %d %q", len(segs), code, reason)
+	}
+}

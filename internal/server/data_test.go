@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,9 +77,19 @@ func TestDataStreamSnapshotInputOutput(t *testing.T) {
 	}
 }
 
+// cvtEngine configures the cvt engine, which every build has and which
+// cannot serve rex.data.terminal.v1 (DEV-005).
+func cvtEngine(t *testing.T) func(*Config) {
+	path := filepath.Join(shortDir(t), "init.lua")
+	if err := os.WriteFile(path, []byte(`rex.set("terminal.engine", "cvt")`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func(c *Config) { c.ConfigPath = path }
+}
+
 // covers: DATA-TICKET-002, DATA-HS-003, DATA-TERM-001
 func TestDataStreamRejects(t *testing.T) {
-	ts := startServer(t, nil)
+	ts := startServer(t, cvtEngine(t))
 	c := dial(t, ts)
 	cr := c.createSession("data", cmdBlock("/bin/sh", "-c", "exec cat"))
 	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
@@ -116,7 +128,8 @@ func TestDataStreamRejects(t *testing.T) {
 	if _, err := clientcore.DialData(ctx, ts.ep, ticket(proto.DataTerminalNemo), proto.DataTerminalRex); reason(err) != proto.RejectSubprotocol {
 		t.Error("subprotocol mismatch was not rejected with 0x07")
 	}
-	// rex.data.terminal.v1 is refused (DEV-005).
+	// rex.data.terminal.v1 is refused by a block of the cvt engine
+	// (DATA-TERM-001, DEV-005), with or without the ghostty build tag.
 	if _, err := clientcore.DialData(ctx, ts.ep, ticket(""), proto.DataTerminalRex); reason(err) != proto.RejectSubprotocol {
 		t.Error("rex.data.terminal.v1 was not refused with 0x07")
 	}

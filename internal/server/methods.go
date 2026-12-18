@@ -126,6 +126,7 @@ func (s *Server) detach(c *conn) {
 func (s *Server) detachLocked(c *conn) {
 	delete(s.conns, c)
 	defer s.announceClient(c, false) // after its sessions report it gone, as observed
+	s.dropClientStreams(c)
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			delete(sess.clients, c)
@@ -178,6 +179,7 @@ func (s *Server) loseClient(c *conn) bool {
 	c.lostAt = time.Now()
 	c.lostGen++
 	gen := c.lostGen
+	s.dropClientStreams(c)
 	for _, sess := range s.sessions {
 		if sess.clients[c] {
 			s.emit(sess, "client_connection_changed", append(o("client_id", c.id, "principal", c.principal), c.connectionState()...))

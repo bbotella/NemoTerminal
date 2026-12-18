@@ -19,6 +19,7 @@ const (
 	DataReject byte = 0x82 // DATA-HS-003
 
 	RejectTicket      byte = 0x01
+	RejectBusy        byte = 0x02 // the client already streams the block
 	RejectMalformed   byte = 0x05
 	RejectSubprotocol byte = 0x07
 
@@ -78,6 +79,8 @@ func (e *RejectError) Error() string {
 	switch e.Reason {
 	case RejectTicket:
 		return "data connection rejected: unknown or used ticket"
+	case RejectBusy:
+		return "data connection rejected: this client already streams the block"
 	case RejectMalformed:
 		return "data connection rejected: malformed hello"
 	case RejectSubprotocol:

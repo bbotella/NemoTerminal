@@ -1,0 +1,78 @@
+# covers: DATA-TERM-001 DATA-TERM-004 DATA-TERM-005 DATA-TERM-006 DATA-TERM-007 DATA-HS-003
+# rex.data.terminal.v1: a native snapshot, then the program's bytes as written
+# with in-band events, one connection per client and block, and the close
+# codes. Only servers that write the native snapshot serve it (nemo with
+# libghostty-vt; DEV-005 otherwise).
+[!nativesnapshot] skip
+
+cli new data
+cli ls -q
+stdoutvar SID
+cli run -s data --label p --keep-open -- sh -c 'stty -echo; printf "one\ntwo\n"; read a; printf "three\033]0;ti"; read b; printf "tle\007four\n"; read c; printf "x\033]0;open"; read d; exit 3'
+stdoutvar BID
+sleep 500ms
+
+ctl open c
+ctl call c session.attach '{"session_id":"'$SID'"}'
+data open d c $SID $BID rex.data.terminal.v1
+stdout '^accept$'
+data read d 300ms
+golden snapshot
+
+# One connection per client and block; another client may have its own.
+data open d2 c $SID $BID rex.data.terminal.v1
+golden busy
+ctl open c2
+ctl call c2 session.attach '{"session_id":"'$SID'"}'
+data open e c2 $SID $BID rex.data.terminal.v1
+stdout '^accept$'
+data read e 300ms
+
+# What a client sends on the connection goes nowhere; input goes through
+# block.method write. A resize while the output is inside an OSC waits for
+# its end; one between sequences goes out at once. Every resize is told,
+# a repeated size too.
+data send d 'ignored\n'
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"write","args":{"data":"a\n"}}'
+sleep 300ms
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"resize","args":{"columns":70,"rows":20}}'
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"write","args":{"data":"b\n"}}'
+sleep 200ms
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"resize","args":{"columns":70,"rows":20,"cell_width_px":9,"cell_height_px":18}}'
+sleep 300ms
+data read d 0s
+golden stream
+data read e 0s
+golden stream
+
+# An OSC that stays open longer than the server waits: the clients are told
+# to reconnect.
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"write","args":{"data":"c\n"}}'
+sleep 300ms
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"resize","args":{"columns":71,"rows":20}}'
+data read d 2s
+golden reconnect
+data read e 2s
+golden reconnect
+
+# A new connection inside the open OSC gets a snapshot that carries it. The
+# program ends inside it: CAN, then child_exited, and the connection stays.
+data open d c $SID $BID rex.data.terminal.v1
+stdout '^accept$'
+data read d 300ms
+golden snapshot
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BID'","method":"write","args":{"data":"d\n"}}'
+sleep 1s
+data read d 0s
+golden exit
+data open e c2 $SID $BID rex.data.terminal.v1
+data read e 300ms
+golden late
+
+# A client leaving ends its connections; closing the block ends the rest.
+ctl close c2
+data read e 1s
+golden client-left
+ctl call c block.close '{"session_id":"'$SID'","block_id":"'$BID'"}'
+data read d 1s
+golden block-closed

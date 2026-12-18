@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"regexp"
@@ -38,6 +39,7 @@ type ticket struct {
 	dataRef     string
 	subprotocol string
 	expires     time.Time
+	client      *conn // the control connection that asked for it
 }
 
 func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -82,6 +84,7 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	s.tickets[string(raw)] = &ticket{
 		uid: c.principal.UID, sessionID: sess.ID, blockID: req.BlockID,
 		dataRef: req.DataRefID, subprotocol: req.Subprotocol, expires: now.Add(ticketLifetime),
+		client: c,
 	}
 	return o("ticket", base64.RawURLEncoding.EncodeToString(raw), "expires_in_ms", ticketLifetime.Milliseconds()), nil
 }
@@ -129,12 +132,16 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
+	sp := ws.Subprotocol()
 	switch {
 	case tk == nil || time.Now().After(tk.expires) || tk.uid != principal.UID:
 		reject(proto.RejectTicket, websocket.StatusPolicyViolation)
 		return
-	case tk.subprotocol != "" && tk.subprotocol != ws.Subprotocol(),
-		ws.Subprotocol() != proto.DataTerminalNemo: // DATA-TERM-001, DEV-005
+	case tk.subprotocol != "" && tk.subprotocol != sp,
+		sp != proto.DataTerminalNemo && sp != proto.DataTerminalRex,
+		// rex.data.terminal.v1 needs the native snapshot, which only the
+		// libghostty-vt engine writes (DATA-TERM-001, DEV-005).
+		sp == proto.DataTerminalRex && b != nil && b.term != nil && !b.term.nativeSnapshots():
 		reject(proto.RejectSubprotocol, websocket.StatusPolicyViolation)
 		return
 	}
@@ -148,8 +155,38 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	var nonce [8]byte
 	_, _ = rand.Read(nonce[:])
 	acc.Nonce = binary.LittleEndian.Uint64(nonce[:]) | 1
+	var (
+		snap []byte
+		sub  *subscriber
+	)
+	if sp == proto.DataTerminalRex {
+		// Registered before ACCEPT, so that a second connection of the
+		// same client is refused (DATA-HS-003).
+		var err error
+		snap, sub, err = b.term.subscribeRex(tk.client, acc.Nonce)
+		switch {
+		case errors.Is(err, errStreamBusy):
+			reject(proto.RejectBusy, websocket.StatusPolicyViolation)
+			return
+		case err != nil:
+			// No snapshot, for example inside a sequence longer than the
+			// engine keeps: accepted, then closed (DATA-TERM-007).
+			if ws.Write(ctx, websocket.MessageBinary, acc.Marshal()) == nil {
+				ws.Close(websocket.StatusInternalError, reasonFailed)
+			}
+			ws.CloseNow()
+			return
+		}
+	}
 	if err := ws.Write(ctx, websocket.MessageBinary, acc.Marshal()); err != nil {
+		if sub != nil {
+			b.term.unsubscribe(sub)
+		}
 		ws.CloseNow()
+		return
+	}
+	if sub != nil {
+		s.serveRexTerminal(ctx, ws, b.term, snap, sub)
 		return
 	}
 	s.serveTerminalData(ctx, ws, b.term)
@@ -179,7 +216,7 @@ func (s *Server) serveTerminalData(ctx context.Context, ws *websocket.Conn, t *t
 				}
 			case proto.FrameResize:
 				if c, r, _, err := proto.ParseSize(b); err == nil {
-					t.resize(c, r)
+					t.resizeAnnounced(c, r)
 				}
 			}
 		}
@@ -248,6 +285,25 @@ type subscriber struct {
 	closed   bool
 	overflow bool
 	wake     chan struct{} // capacity 1: the writer has something to do
+
+	// A rex.data.terminal.v1 connection (data_rex.go) queues segments, so
+	// that each in-band event goes out as a message of its own, and ends
+	// with a close code of its own.
+	rex          bool
+	client       *conn
+	nonce        uint64
+	segs         []segment
+	queued       int      // bytes in segs
+	waiting      [][]byte // events waiting for the stream to leave a sequence
+	waitingSince time.Time
+	closeCode    websocket.StatusCode
+	closeReason  string
+}
+
+// segment is output bytes, or one in-band event.
+type segment struct {
+	data  []byte
+	event bool
 }
 
 func newSubscriber() *subscriber { return &subscriber{wake: make(chan struct{}, 1)} }
@@ -267,6 +323,21 @@ func (sub *subscriber) push(p []byte) bool {
 	if sub.closed {
 		return true
 	}
+	if sub.rex {
+		if sub.queued+len(p) > maxPendingOutput {
+			// The client starts again from a snapshot (DATA-TERM-003).
+			sub.closeLocked(websocket.StatusTryAgainLater, reasonReconnect)
+			return false
+		}
+		if n := len(sub.segs); n > 0 && !sub.segs[n-1].event {
+			sub.segs[n-1].data = append(sub.segs[n-1].data, p...)
+		} else {
+			sub.segs = append(sub.segs, segment{data: append([]byte(nil), p...)})
+		}
+		sub.queued += len(p)
+		sub.signal()
+		return true
+	}
 	if len(sub.buf)+len(p) > maxPendingOutput {
 		sub.overflow, sub.closed, sub.buf = true, true, nil
 		sub.signal()
@@ -275,6 +346,52 @@ func (sub *subscriber) push(p []byte) bool {
 	sub.buf = append(sub.buf, p...)
 	sub.signal()
 	return true
+}
+
+// pushEvent queues an in-band event of rex.data.terminal.v1.
+func (sub *subscriber) pushEvent(ev []byte) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.closed {
+		return
+	}
+	sub.segs = append(sub.segs, segment{data: ev, event: true})
+	sub.queued += len(ev)
+	sub.signal()
+}
+
+// closeWith ends a rex.data.terminal.v1 connection with code and reason,
+// dropping what it has not sent.
+func (sub *subscriber) closeWith(code websocket.StatusCode, reason string) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	sub.closeLocked(code, reason)
+}
+
+func (sub *subscriber) closeLocked(code websocket.StatusCode, reason string) {
+	if sub.closed {
+		return
+	}
+	sub.closed, sub.closeCode, sub.closeReason = true, code, reason
+	sub.segs, sub.queued, sub.waiting = nil, 0, nil
+	sub.signal()
+}
+
+// takeSegs returns what a rex.data.terminal.v1 connection has queued, and
+// its close code once it is to be closed.
+func (sub *subscriber) takeSegs() ([]segment, websocket.StatusCode, string) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	segs := sub.segs
+	sub.segs, sub.queued = nil, 0
+	if sub.closed {
+		code := sub.closeCode
+		if code == 0 {
+			code = websocket.StatusGoingAway
+		}
+		return segs, code, sub.closeReason
+	}
+	return segs, 0, ""
 }
 
 // close ends the queue after what it holds (the program's last output).
@@ -320,9 +437,27 @@ func (t *termBlock) unsubscribe(sub *subscriber) {
 }
 
 // fanout passes output to subscribers. Called with t.outMu held; never
-// blocks: a subscriber too far behind is dropped (DATA-TERM-003).
+// blocks: a subscriber too far behind is dropped (DATA-TERM-003). For
+// engines that serve rex.data.terminal.v1 it also follows where the stream
+// is between sequences, and hands waiting in-band events over at the first
+// such point (DATA-TERM-005).
 func (t *termBlock) fanout(p []byte) {
-	if len(t.subs) == 0 {
+	if t.nativeSnapshots() {
+		if t.eventsWaiting {
+			if k := t.esc.GroundAfter(p); k > 0 {
+				t.fanoutBytes(p[:k])
+				t.esc.Feed(p[:k])
+				t.flushEventsLocked()
+				p = p[k:]
+			}
+		}
+		t.esc.Feed(p)
+	}
+	t.fanoutBytes(p)
+}
+
+func (t *termBlock) fanoutBytes(p []byte) {
+	if len(t.subs) == 0 || len(p) == 0 {
 		return
 	}
 	for sub := range t.subs {
@@ -338,10 +473,15 @@ func (t *termBlock) endOutput() {
 	t.outMu.Lock()
 	defer t.outMu.Unlock()
 	t.outDone = true
+	// rex.data.terminal.v1 connections stay open after the program's end
+	// (DATA-TERM-006); nemo.data.terminal.v1 ones end with EXIT.
 	for sub := range t.subs {
-		sub.close()
+		if !sub.rex {
+			sub.close()
+			delete(t.subs, sub)
+		}
 	}
-	t.subs = nil
+	t.rexExitLocked()
 }
 
 func (t *termBlock) exitInfo() *ExitInfo {

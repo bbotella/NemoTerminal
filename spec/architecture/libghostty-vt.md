@@ -107,7 +107,7 @@ builds are unchanged and need no cgo.
 | Colour scheme query (CSI ? 996 n) | colour-scheme effect, answered from the theme | complete |
 | ClearSequence | as the cvt engine, but the C API does not expose the scrolling region, so a region set by the program is reset rather than restored | gap |
 | Snapshot (DATA-TERM-002 repaint) | VT formatter limited to the screen by a selection, plus cursor position and visibility | complete; tested by repainting into a second terminal |
-| NativeSnapshot (new, optional interface) | `ghostty_snapshot_encode`: the `GHOSTSNP` format, with scrollback, modes, title, palette and parser state | complete; round trip tested |
+| NativeSnapshot (new, optional interface) | `ghostty_snapshot_encode`: the `GHOSTSNP` format, with scrollback, modes, title, palette and parser state; continuation tracking (64 KiB) lets it work inside a sequence | complete; round trip tested; served on `rex.data.terminal.v1` |
 | Scrollback compression | a goroutine compresses history in small steps when the terminal goes quiet, as the reference does | added; see Memory |
 
 ## Test results
@@ -181,19 +181,44 @@ A workload that samples a few seconds later is needed to show the gain. Without 
 always-busy block costs about 64 MiB.
 
 ## Closing DEV-005
-`NativeSnapshot()` already produces what the reference sends first on `rex.data.terminal.v1`. To close
-DEV-005:
-1. Server: for `rex.data.terminal.v1`, send `NativeSnapshot()` as the first binary message and then the
-   program's raw output, taking both under the terminal lock as DATA-TERM-002 does. Carry resize and exit
-   events in-band as `ESC _ rex1 ; NONCE ; JSON ESC \` (DATA-TERM-001). `VTWriteUntil` with the ground
-   boundary gives safe points to insert them. Keep `nemo.data.terminal.v1` for older clients.
-2. Compatibility: the reference's decoder must accept our snapshots. Both write snapshot format version 1,
-   but a conformance test that connects the reference's own client (attach) to nemo is needed. The format
-   is outside libghostty-vt's ABI promise, so pin the library to the version the reference ships, or
-   check that the format version matches at startup.
-3. Size: a full 100,000-line history is about 6.5 MiB per attach, against a screen-only repaint today.
-   That is acceptable on a local socket, but it should be measured over SSH.
-4. Still unobserved: what the client sends back on that subprotocol (data-stream Q2).
+Step 4 of the plan below, done on 2026-12-18. Blocks of the libghostty-vt engine now serve
+`rex.data.terminal.v1` (DATA-TERM-001, DATA-TERM-004..007); blocks of the cvt engine, and every block of a
+build without the tag, still refuse it with REJECT `0x07`, as before.
+
+What was learnt from the reference's traffic (Rex 1.0.1 started isolated, probed with a client of our
+own; the details are in `../protocols/data-stream.md`):
+1. The first message is the snapshot alone; after it come the program's bytes and the in-band events.
+   The client sends nothing the server acts on: typing and size go through `block.method write` and
+   `block.method resize` on the control connection.
+2. Events: `resize` (with the cell size in pixels and the block's owner) on every `resize` call, and
+   `child_exited` after the program's last output, preceded by a lone CAN when that output stopped inside
+   a sequence. Connections stay open after the exit.
+3. An event goes in only between sequences, right after the byte that ends one; if none comes within about
+   250 ms the connection is closed with 1013 (`data reconnect required`) and the client reconnects.
+4. One connection per client and block (REJECT `0x02`); the client leaving closes its connections (1001),
+   the block closing closes them all (4000).
+5. Snapshots work inside an unfinished sequence only when the terminal keeps its bytes: the library's
+   continuation tracking. The reference keeps between 60,000 and 70,000 bytes and closes with 1011 past
+   that. nemo's engine now enables it with a 64 KiB limit (`NativeContinuationBytes`); without it,
+   libghostty-vt refuses to encode a snapshot taken inside any sequence.
+
+How it is built: the snapshot is taken under the same lock as the output fan-out, so no byte is lost or
+repeated (as DATA-TERM-002 does). A small tracker of escape-sequence boundaries over the output, kept for
+libghostty-vt blocks only, tells where an event may go (`internal/server/escstate.go`); it is independent
+of the engine, so the engine needed no new interface. `vt.RestoreNativeSnapshot` decodes a snapshot into a
+terminal, as a client would; the tests use it to check that a client's screen equals the server's.
+
+Checked: `spec/behavior/data-rex-terminal.txtar` was recorded against Rex 1.0.1 and passes against nemo
+built with the tag, in both the `nemo` and `rex-cli` set-ups; the reference's snapshots decode with our
+libghostty-vt (format version 1, title, scrollback and screen as expected), and ours decode the same way.
+
+Not checked: that the Rex app, the reference's only client of this subprotocol, attaches to nemo. Rex
+1.0.1's CLI has no attach command (`block stream` is a stub, CLI-STUB-001), so no Rex client can be driven
+from a test; the app would have to be pointed at an isolated nemo server by hand. Until that is done the
+format compatibility rests on both sides using libghostty-vt's snapshot format version 1, and on the
+traffic matching. The format is outside the library's ABI promise, so a library upgrade must keep the
+version the reference reads (step 2 of the original plan for this section still applies). Size: a full
+history is about 6.5 MiB per connection, sent once; not yet measured over SSH.
 
 ## Costs and risks
 - **Toolchain:** builds of the tagged binary need Zig 0.17.x and a C toolchain (Zig provides one). Zig is
@@ -231,8 +256,8 @@ configuration away (`terminal.engine`, CFG-SET-005).
    test behaviour rather than cvt's bookkeeping.
 3. Add a memory workload to tools/bench that samples RSS after an idle period, and tune idle compression
    until a quiet block sits near cvt's footprint.
-4. Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag, and test it against the
-   reference's attach client. If it interoperates, close DEV-005 (in `deviations.md`, in that change).
+4. (Done, see "Closing DEV-005") Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag.
+   It matches the reference's traffic; attaching the Rex app to nemo is still to be tried by hand.
 5. (Done) Builds with the tag carry both engines and choose with `terminal.engine` (CFG-SET-005,
    DEV-054).
 6. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled

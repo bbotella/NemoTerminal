@@ -78,6 +78,14 @@ type termBlock struct {
 	outMu   sync.Mutex
 	subs    map[*subscriber]bool
 	outDone bool
+	// For rex.data.terminal.v1 (data_rex.go): where the output stream is,
+	// and whether in-band events wait for it to leave a sequence.
+	esc           escTracker
+	eventsWaiting bool
+	eventTimer    bool
+	// The cell size in pixels last given with a resize (TERM-RESIZE-001);
+	// 0 means the default, 8×16.
+	cellW, cellH atomic.Uint32
 
 	// Program status (status.go); scanner is used only by readLoop.
 	scanner    oscScanner
@@ -549,6 +557,9 @@ func (t *termBlock) kill() {
 		t.closePTY()
 		go t.vt.Close()
 	})
+	// The block is going away: its rex.data.terminal.v1 connections end
+	// now (DATA-TERM-007).
+	t.endRexStreams(closeBlockClosed, reasonBlockClosed)
 }
 
 func (t *termBlock) closePTY() {
@@ -605,13 +616,20 @@ const (
 	maxGridRows = 500
 )
 
-func (t *termBlock) resize(cols, rows int) {
+func (t *termBlock) resize(cols, rows int) { t.resizeThen(cols, rows, nil) }
+
+// resizeThen is resize, calling between (if not nil) after the emulator
+// and before the PTY, so that it comes before the program's SIGWINCH.
+func (t *termBlock) resizeThen(cols, rows int, between func()) {
 	if cols <= 0 || rows <= 0 || cols > 65535 || rows > 65535 {
 		return
 	}
 	t.reqCols.Store(int32(cols))
 	t.reqRows.Store(int32(rows))
 	t.vt.Resize(min(cols, maxGridCols), min(rows, maxGridRows))
+	if between != nil {
+		between()
+	}
 	if t.ptmx != nil {
 		t.fdMu.RLock()
 		if !t.fdClosed {

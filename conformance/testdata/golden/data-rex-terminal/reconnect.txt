@@ -1,0 +1,2 @@
+output "x\x1b]0;open"
+close 1013 "data reconnect required"

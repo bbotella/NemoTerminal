@@ -1,0 +1,2 @@
+output "\x18"
+event {"type":"child_exited","exit_code":3}

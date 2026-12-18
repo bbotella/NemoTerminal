@@ -35,6 +35,7 @@ fuzz:
 	cd third_party/cvt && $(GO) test -run '^$$' -fuzz '^FuzzPackRoundTrip$$' -fuzztime $(FUZZTIME) .
 	$(GO) test -run '^$$' -fuzz '^FuzzReflow$$' -fuzztime $(FUZZTIME) ./internal/vt
 	$(GO) test -run '^$$' -fuzz '^FuzzFormat$$' -fuzztime $(FUZZTIME) ./internal/vt
+	$(GO) test -run '^$$' -fuzz '^FuzzEscTracker$$' -fuzztime $(FUZZTIME) ./internal/server
 
 conformance:
 	for m in rex nemo rex-cli; do $(CLEAN_ENV) NEMO_IMPL=$$m $(GO) test -count=1 ./conformance/ || exit 1; done

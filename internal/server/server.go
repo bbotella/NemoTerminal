@@ -25,6 +25,7 @@ import (
 	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 )
 
@@ -273,6 +274,8 @@ func (s *Server) Stop() {
 			_ = ln.Close()
 		}
 		for _, b := range blocks {
+			// The server is going, not the block (DATA-TERM-007).
+			b.term.endRexStreams(websocket.StatusGoingAway, reasonCanceled)
 			b.term.kill()
 		}
 		waitReaped(termsOf(blocks))

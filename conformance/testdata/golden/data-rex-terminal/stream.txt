@@ -1,0 +1,4 @@
+output "three\x1b]0;title\a"
+event {"type":"resize","cols":70,"rows":20,"cell_width_px":8,"cell_height_px":16,"owner":null}
+output "four\r\n"
+event {"type":"resize","cols":70,"rows":20,"cell_width_px":9,"cell_height_px":18,"owner":null}

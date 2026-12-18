@@ -20,7 +20,8 @@
 // `ctl` drives raw control connections, for what no CLI command does (see
 // ctl_test.go): `ctl open NAME [CLIENT]`, `ctl resume NAME FROM [CLIENT]`,
 // `ctl call NAME METHOD [PAYLOAD]`, `ctl events NAME TYPE...`, `ctl drop NAME`
-// and `ctl close NAME`.
+// and `ctl close NAME`. `data` opens and reads data connections with tickets a
+// ctl connection asks for (see data_test.go).
 package conformance
 
 import (
@@ -127,6 +128,12 @@ func TestScenarios(t *testing.T) {
 			if name, ok := strings.CutPrefix(cond, "impl:"); ok {
 				return impl() == name, nil
 			}
+			// [nativesnapshot] holds when the server under test can serve
+			// rex.data.terminal.v1: the reference, or a nemo built with
+			// libghostty-vt (DATA-TERM-001, DEV-005).
+			if cond == "nativesnapshot" {
+				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
+			}
 			return false, fmt.Errorf("unknown condition %q", cond)
 		},
 		Setup: func(env *testscript.Env) error {
@@ -217,6 +224,8 @@ func TestScenarios(t *testing.T) {
 			},
 			// ctl drives raw control connections (ctl_test.go).
 			"ctl": ctls.cmd,
+			// data opens and reads data connections (data_test.go).
+			"data": dataCmd(ctls),
 			// sleep DURATION pauses the script.
 			"sleep": func(ts *testscript.TestScript, neg bool, args []string) {
 				if len(args) != 1 {

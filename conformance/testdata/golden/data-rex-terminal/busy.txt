@@ -1,0 +1,1 @@
+reject 0x02 close 1008 "data handshake rejected"

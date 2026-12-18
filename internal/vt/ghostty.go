@@ -62,6 +62,10 @@ type NativeSnapshotter interface {
 	NativeSnapshot() ([]byte, error)
 }
 
+// NativeContinuationBytes bounds the unfinished sequence a native snapshot
+// can carry (DATA-TERM-001).
+const NativeContinuationBytes = 64 << 10
+
 func newGhostty(o Options) Terminal {
 	if o.Cols <= 0 {
 		o.Cols = 80
@@ -77,6 +81,10 @@ func newGhostty(o Options) Terminal {
 		libghostty.WithSize(uint16(min(o.Cols, 1000)), uint16(min(o.Rows, 500))),
 		libghostty.WithMaxScrollbackLines(uint(o.ScrollbackLines)),
 		libghostty.WithMaxScrollbackBytes(uint(MaxScrollbackBytes)),
+		// NativeSnapshot works inside an unfinished sequence only when the
+		// library keeps its bytes; past this many it fails, as the
+		// reference's does (DATA-TERM-001).
+		libghostty.WithContinuationMaxBytes(NativeContinuationBytes),
 		// The reference reports grapheme clustering on by default.
 		libghostty.WithModeDefault(libghostty.ModeGraphemeCluster, true),
 		libghostty.WithWritePty(func(_ *libghostty.Terminal, data []byte) {
@@ -406,6 +414,9 @@ func (g *ghosttyTerm) Snapshot() []byte {
 func (g *ghosttyTerm) NativeSnapshot() ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.closed {
+		return nil, io.ErrClosedPipe
+	}
 	return g.t.Snapshot()
 }
 

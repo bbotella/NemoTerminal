@@ -100,8 +100,12 @@ rex.set("terminal.program", "nemo")
 - nemo keeps its own state: its socket is `~/Library/Application Support/nemo/server.sock` on macOS and
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
 - Where nemo behaves differently, the difference is deliberate and recorded in
-  [`spec/deviations.md`](spec/deviations.md). The main ones today: nemo has no SSH or remote servers yet,
-  and its attach stream is its own (`nemo.data.terminal.v1`), not Rex's.
+  [`spec/deviations.md`](spec/deviations.md). The main one today: nemo has no SSH or remote servers yet.
+- Rex's terminal stream (`rex.data.terminal.v1`, what Rex's apps attach with) is served by builds with
+  the libghostty-vt engine (see [Terminal engines](#terminal-engines)); its traffic matches the
+  reference's, but attaching the Rex app itself to nemo has not been tried yet. Panes of the cvt engine,
+  and plain `go build` binaries, refuse it and offer nemo's own stream (`nemo.data.terminal.v1`), which
+  `nemo attach` uses with either engine.
 
 ### Performance
 
@@ -125,9 +129,9 @@ Each pane runs a terminal emulator inside the server. nemo has two:
 
 - **cvt**, a pure-Go engine (a patched copy of [charm.land/cvt](https://github.com/charmbracelet/cvt) in
   `third_party/cvt`). Every build has it, and it is the only engine of a plain `go build`.
-- **libghostty-vt**, Ghostty's terminal library, through cgo. It parses output faster and can produce
-  Ghostty's native snapshots. Builds made with the `ghostty` tag have it and use it by default, and keep
-  cvt as a fallback: `rex.set("terminal.engine", "cvt")`.
+- **libghostty-vt**, Ghostty's terminal library, through cgo. It parses output faster and produces
+  Ghostty's native snapshots, which Rex's terminal stream starts with. Builds made with the `ghostty` tag
+  have it and use it by default, and keep cvt as a fallback: `rex.set("terminal.engine", "cvt")`.
 
 To build with libghostty-vt (this fetches a pinned Zig toolchain and libghostty-vt release into
 `~/.cache/nemo/ghostty`, checks their SHA-256 sums, and builds the library there):

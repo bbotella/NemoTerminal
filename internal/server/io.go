@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -57,8 +58,10 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		return t.processInfo(), nil
 	case "resize": // TERM-RESIZE-001, TERM-RESIZE-002
 		var a struct {
-			Columns *int `json:"columns"`
-			Rows    *int `json:"rows"`
+			Columns      *int `json:"columns"`
+			Rows         *int `json:"rows"`
+			CellWidthPx  *int `json:"cell_width_px"`
+			CellHeightPx *int `json:"cell_height_px"`
 		}
 		if err := decode(req.Args, &a); err != nil {
 			return nil, err
@@ -74,11 +77,23 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 				return nil, proto.Errorf("bad_request", "%s must be between 1 and 65535", v.name)
 			}
 		}
-		t.resize(*a.Columns, *a.Rows)
+		// The cell size comes as a pair, or not at all (TERM-RESIZE-001).
+		if (a.CellWidthPx == nil) != (a.CellHeightPx == nil) {
+			return nil, proto.Errorf("bad_request", "give both cell_width_px and cell_height_px, or neither")
+		}
+		if a.CellWidthPx != nil {
+			if *a.CellWidthPx < 1 || *a.CellHeightPx < 1 || *a.CellWidthPx > math.MaxUint32 || *a.CellHeightPx > math.MaxUint32 {
+				return nil, proto.Errorf("bad_request", "cell_width_px and cell_height_px must be between 1 and 4294967295")
+			}
+			t.cellW.Store(uint32(*a.CellWidthPx))
+			t.cellH.Store(uint32(*a.CellHeightPx))
+		}
+		t.resizeAnnounced(*a.Columns, *a.Rows)
 		return o(), nil
 	case "size": // TERM-RESIZE-001
 		cols, rows := t.size()
-		return o("columns", cols, "rows", rows, "cell_width_px", 8, "cell_height_px", 16,
+		cw, ch := t.cellSize()
+		return o("columns", cols, "rows", rows, "cell_width_px", cw, "cell_height_px", ch,
 			"owner", nil, "desired", []any{}), nil
 	}
 	return nil, proto.Errorf("not_supported", "block method %q is not supported yet", req.Method)
