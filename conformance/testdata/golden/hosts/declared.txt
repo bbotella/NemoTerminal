@@ -38,6 +38,21 @@
     },
     {
       "severity": "warning",
+      "source": "init.lua:8",
+      "message": "rex.host: member \"endpoints\" item 2 must be a string, got number, so this host is ignored"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:9",
+      "message": "rex.host: set \"endpoint\" or \"endpoints\", not both, so this host is ignored"
+    },
+    {
+      "severity": "warning",
+      "source": "init.lua:10",
+      "message": "rex.host: member \"icon\" must be a string, got boolean, so this host is ignored"
+    },
+    {
+      "severity": "warning",
       "source": "init.lua:7",
       "message": "host \" sp\" is ignored: host record label: \" sp\" has leading or trailing space"
     },

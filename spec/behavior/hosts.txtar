@@ -35,6 +35,16 @@ stdout 'unsupported server endpoint scheme \\"tcp\\"'
 stdout 'must not include a password'
 ! ctl call a hosts.put '{"host":{"id":"h1","label":"y","endpoints":["ssh://x"]}}'
 stdout 'host ID must start with \\"host:\\": \\"h1\\"'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":["unix://rel/path"]}}'
+stdout 'Unix server endpoint \\"unix://rel/path\\" must not include a host'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":["ssh://x"],"updated_at":"z"}}'
+stdout 'cannot unmarshal JSON string into Go time.Time within \\"/updated_at\\": parsing time'
+! ctl call a hosts.put '{"host":{"label":"y","label":"z","endpoints":["ssh://x"]}}'
+stdout 'jsontext: duplicate object member name \\"label\\"'
+! ctl call a hosts.put '{"host":{"label":"y","endpoints":[5]}}'
+stdout 'cannot unmarshal JSON number into Go string within \\"/endpoints/0\\"'
+! ctl call a hosts.remove '{"id":5}'
+stdout 'json: cannot unmarshal number into Go value of type string'
 
 # Putting a declared host's id stores a host in its place; removing that
 # removes both, and a later put brings it back.
@@ -73,3 +83,6 @@ rex.host{ label = "nothing" }
 rex.host{ label = "odd", endpoints = { "ssh://e" }, color = "red" }
 rex.host{ label = "badid", id = "zzz", endpoints = { "ssh://e" } }
 rex.host{ label = " sp", endpoints = { "ssh://e" }, id = "host:01900000-0000-7000-8000-0000000000dd" }
+rex.host{ label = "b", endpoints = { "ssh://a", 7 } }
+rex.host{ label = "e", endpoint = "ssh://e", endpoints = { "ssh://f" } }
+rex.host{ label = "f", endpoints = { "ssh://a" }, icon = true }

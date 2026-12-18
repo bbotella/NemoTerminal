@@ -88,6 +88,7 @@ type Server struct {
 	pendingResumes []*pendingResume
 	restoreDup     func(kind, id string) bool // during restore only
 	conns          map[*conn]bool
+	hostStore      hostStore // the host list's lock and last hash (hosts.go)
 	stopping       bool
 
 	ln       net.Listener

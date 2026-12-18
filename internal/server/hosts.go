@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -39,12 +40,7 @@ type hostStore struct {
 	hash string // of the list last announced
 }
 
-var hostStores sync.Map // *Server -> *hostStore
-
-func (s *Server) hosts() *hostStore {
-	v, _ := hostStores.LoadOrStore(s, &hostStore{})
-	return v.(*hostStore)
-}
+func (s *Server) hosts() *hostStore { return &s.hostStore }
 
 // field is one member of a JSON object, kept in the order it came.
 type field struct {
@@ -74,7 +70,11 @@ func parseObject(raw json.RawMessage) (object, error) {
 		if err := dec.Decode(&v); err != nil {
 			return nil, err
 		}
-		o = o.set(tok.(string), v)
+		k := tok.(string)
+		if o.get(k) != nil {
+			return nil, fmt.Errorf("jsontext: duplicate object member name %q", k)
+		}
+		o = append(o, field{k, v})
 	}
 	return o, nil
 }
@@ -438,7 +438,13 @@ func checkEndpoint(e string) string {
 	q := e
 	switch strings.ToLower(scheme) {
 	case "unix":
-		if !strings.HasPrefix(u.Host+u.Path, "/") && !strings.HasPrefix(u.Path, "/") {
+		if u.User != nil {
+			return fmt.Sprintf("server endpoint %q must not include user information", q)
+		}
+		if u.Host != "" {
+			return fmt.Sprintf("Unix server endpoint %q must not include a host", q)
+		}
+		if !strings.HasPrefix(u.Path, "/") {
 			return fmt.Sprintf("Unix server endpoint %q must contain an absolute path", q)
 		}
 	case "ssh":
@@ -482,29 +488,20 @@ func (s *Server) mHostsPut(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if len(in.Host) == 0 || string(in.Host) == "null" {
 		return nil, proto.Errorf("bad_request", "host record host: jsontext: unexpected EOF")
 	}
+	if k := rawKind(in.Host); k != "object" {
+		return nil, proto.Errorf("bad_request", "host record host: json: cannot unmarshal JSON %s into Go apitypes.HostRecord", k)
+	}
 	h, err := parseObject(in.Host)
 	if err != nil {
 		return nil, proto.Errorf("bad_request", "host record host: %v", err)
 	}
-	if raw := h.get("id"); raw != nil {
-		var id string
-		if json.Unmarshal(raw, &id) != nil {
-			return nil, proto.Errorf("bad_request", "host record host: the id must be a string")
-		}
-		if err := checkHostID(id); err != nil {
-			return nil, proto.Errorf("bad_request", `host record host: json: cannot unmarshal JSON string into Go apitypes.HostRecordID within "/id": %v`, err)
-		}
+	if msg := checkMembers(h); msg != "" {
+		return nil, proto.Errorf("bad_request", "host record host: %s", msg)
 	}
-	var label string
-	if raw := h.get("label"); raw != nil && json.Unmarshal(raw, &label) != nil {
-		return nil, proto.Errorf("bad_request", "host record label: must be a string")
-	}
+	label, eps := h.str("label"), []string(nil)
+	_ = json.Unmarshal(h.get("endpoints"), &eps)
 	if msg := checkLabel(label); msg != "" {
 		return nil, proto.Errorf("bad_request", "host record label: %s", msg)
-	}
-	var eps []string
-	if raw := h.get("endpoints"); raw != nil && json.Unmarshal(raw, &eps) != nil {
-		return nil, proto.Errorf("bad_request", "host record endpoints: must be a list of strings")
 	}
 	if msg := checkEndpoints(eps); msg != "" {
 		return nil, proto.Errorf("bad_request", "host record %s", msg)
@@ -562,6 +559,75 @@ func (s *Server) mHostsPut(c *conn, payload json.RawMessage) (any, *proto.Error)
 	return o("host", h, "hash", hash), nil
 }
 
+// rawKind names a JSON value's type as Go's decoder does.
+func rawKind(raw json.RawMessage) string {
+	switch t := bytes.TrimSpace(raw); {
+	case len(t) == 0:
+		return "null"
+	case t[0] == '{':
+		return "object"
+	case t[0] == '[':
+		return "array"
+	case t[0] == '"':
+		return "string"
+	case t[0] == 't' || t[0] == 'f':
+		return "boolean"
+	case t[0] == 'n':
+		return "null"
+	}
+	return "number"
+}
+
+// checkMembers checks the types of the members nemo reads, in the order
+// they came, with the decoder's words (HOSTS-PUT-002).
+func checkMembers(h object) string {
+	bad := func(raw json.RawMessage, goType, path string) string {
+		return fmt.Sprintf("json: cannot unmarshal JSON %s into Go %s within %q", rawKind(raw), goType, path)
+	}
+	for _, f := range h {
+		k := rawKind(f.Val)
+		if k == "null" {
+			continue
+		}
+		switch f.Key {
+		case "id":
+			if k != "string" {
+				return bad(f.Val, "apitypes.HostRecordID", "/id") + fmt.Sprintf(": json: cannot unmarshal %s into Go value of type string", k)
+			}
+			var id string
+			_ = json.Unmarshal(f.Val, &id)
+			if err := checkHostID(id); err != nil {
+				return fmt.Sprintf(`json: cannot unmarshal JSON string into Go apitypes.HostRecordID within "/id": %v`, err)
+			}
+		case "label", "icon", "host_id", "added_from":
+			if k != "string" {
+				return bad(f.Val, "string", "/"+f.Key)
+			}
+		case "updated_at":
+			if k != "string" {
+				return bad(f.Val, "time.Time", "/updated_at")
+			}
+			var ts string
+			_ = json.Unmarshal(f.Val, &ts)
+			if _, err := time.Parse(time.RFC3339, ts); err != nil {
+				return bad(f.Val, "time.Time", "/updated_at") + ": " + err.Error()
+			}
+		case "endpoints":
+			if k != "array" {
+				return bad(f.Val, "[]string", "/endpoints")
+			}
+			var items []json.RawMessage
+			_ = json.Unmarshal(f.Val, &items)
+			for i, it := range items {
+				if rawKind(it) != "string" {
+					return bad(it, "string", fmt.Sprintf("/endpoints/%d", i))
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // sameHost compares two hosts but for updated_at.
 func sameHost(a, b object) bool {
 	x, _ := a.del("updated_at").MarshalJSON()
@@ -573,8 +639,12 @@ func (s *Server) mHostsRemove(c *conn, payload json.RawMessage) (any, *proto.Err
 	var in struct {
 		ID *string `json:"id"`
 	}
-	if perr := decode(payload, &in); perr != nil {
-		return nil, perr
+	if err := json.Unmarshal(payload, &in); err != nil && len(payload) > 0 {
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			return nil, proto.Errorf("bad_request", `netapi: decoding args for "hosts.remove": json: cannot unmarshal %s into Go value of type string`, te.Value)
+		}
+		return nil, proto.Errorf("bad_request", `netapi: decoding args for "hosts.remove": %v`, err)
 	}
 	if in.ID != nil {
 		if err := checkHostID(*in.ID); err != nil {

@@ -60,7 +60,7 @@ func (r *runtime) host(L *lua.LState) int {
 		case lua.LString:
 			*into = string(v)
 		default:
-			fail("member %q must be a string, not %s", name, typeName(v))
+			fail("member %q must be a string, got %s", name, typeName(v))
 			return false
 		}
 		return true
@@ -76,11 +76,11 @@ func (r *runtime) host(L *lua.LState) int {
 	one, many := t.RawGetString("endpoint"), t.RawGetString("endpoints")
 	switch {
 	case one != lua.LNil && many != lua.LNil:
-		return fail("give either member \"endpoint\" or member \"endpoints\", not both")
+		return fail("set \"endpoint\" or \"endpoints\", not both")
 	case one != lua.LNil:
 		s, ok := one.(lua.LString)
 		if !ok {
-			return fail("member \"endpoint\" must be a string, not %s", typeName(one))
+			return fail("member \"endpoint\" must be a string, got %s", typeName(one))
 		}
 		d.Endpoints = []string{string(s)}
 	case many == lua.LNil:
@@ -88,12 +88,13 @@ func (r *runtime) host(L *lua.LState) int {
 	default:
 		list, ok := many.(*lua.LTable)
 		if !ok {
-			return fail("member \"endpoints\" must be a list of strings, not %s", typeName(many))
+			return fail("member \"endpoints\" must be a list of strings, got %s", typeName(many))
 		}
 		for i := 1; i <= list.Len(); i++ {
-			s, ok := list.RawGetInt(i).(lua.LString)
+			v := list.RawGetInt(i)
+			s, ok := v.(lua.LString)
 			if !ok {
-				return fail("member \"endpoints\" must be a list of strings")
+				return fail("member \"endpoints\" item %d must be a string, got %s", i, typeName(v))
 			}
 			d.Endpoints = append(d.Endpoints, string(s))
 		}
