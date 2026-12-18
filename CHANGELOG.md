@@ -2,14 +2,20 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.1.1
 
-- A malformed `session_id` is refused with the same `bad_request` messages as Rex, method by method. A
-  well-formed ID of a session that doesn't exist is `session_not_found` for every method, and so is a
-  session the caller isn't attached to (`conflict`). Other spellings of a UUID (upper case, braces) are
-  accepted (DEV-051).
-- A layout block must have a `flavor`. Layouts are checked in full before anything is created, with
-  Rex's messages, and an unknown flavor is `not_found` (TREE-M-LAYOUT-001).
+Changes that can break a script:
+- A layout block must have a `flavor` (`com.superlogical.terminal.shell` for a terminal), as in Rex. nemo
+  used to fill it in. The `nemo` CLI always sends one.
+- A request that names a session in `session_id` is refused with `conflict` unless the caller is attached
+  to that session, whatever the method, as in Rex.
+
+Other changes:
+- A malformed `session_id`, `before_session_id` or `to_session_id` is refused with Rex's `bad_request`
+  messages, method by method. A well-formed ID of a session that doesn't exist is `session_not_found` for
+  every method. Other spellings of a UUID (upper case, braces) are accepted (DEV-051).
+- Layouts are checked in full before anything is created, with Rex's messages. An unknown flavor is
+  `not_found`, and a split `ratio` of 0 means the default (TREE-M-LAYOUT-001).
 - A socket path longer than the system allows is refused at once, naming its length and the limit,
   instead of after a 10-second retry (CLI-CONN-003).
 - CI and the release also build and test on Linux arm64 (native runners).
