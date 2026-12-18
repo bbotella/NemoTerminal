@@ -550,6 +550,13 @@ func (fw *forwarder) reconnect(ctx context.Context) (*clientcore.Conn, error) {
 				return nil, exitErr(exitTarget, fmt.Errorf("session …%s is gone, so its forwards stopped", shortID(fw.sid)))
 			}
 			c.Close()
+			fw.log.debug("could not take the forwards back", "err", err, "retry", wait)
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			wait = min(wait*2, 10*time.Second)
 			continue
 		}
 		have := map[string]bool{}
