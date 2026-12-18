@@ -196,7 +196,8 @@ rex.set("terminal.program", "nemo")
 
 ### Performance
 
-Measured on an Apple M1 Ultra against Rex 1.0.1 (median of three runs; the plain `go build`, whose
+Measured on an Apple M1 Ultra against Rex 1.0.1 (median of three runs, five for key echo, `cp` and
+`forward`; the plain `go build`, whose
 engine is cvt; server process only unless it says CLI):
 
 | | Rex | nemo |
