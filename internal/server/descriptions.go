@@ -8,6 +8,7 @@ package server
 // words; spec/api keeps only structure.
 var methodDescriptions = map[string]string{
 	"block.close":                   "End a pane's program and remove the pane.",
+	"block.event":                   "Deliver a focus, paste, key, mouse or wheel event to a pane's program.",
 	"block.method":                  "Invoke one of a block's own methods and reply with what it returns.",
 	"block_creator.list":            "Name the kinds of block this server can make, with their flavors.",
 	"client.action":                 "Have a client do one of its named actions.",
@@ -30,6 +31,8 @@ var methodDescriptions = map[string]string{
 	"session.attach_all":            "Follow every session, including ones made later.",
 	"hosts.list":                    "List the hosts this server knows (none in nemo).",
 	"session.bootstrap":             "Start a client in one call: status, sessions, attachments and data tickets.",
+	"session.own_block":             "Take ownership of panes, or wait in line for it.",
+	"session.disown_block":          "Give up ownership of panes, or leave their line.",
 	"session.detach":                "Stop following a session.",
 	"session.close_window":          "Close a window and end the programs in its panes.",
 	"session.create":                "Make a session, optionally with its first windows.",

@@ -1,0 +1,15 @@
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:1>","reason":"request"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":2}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:2>","previous":"<client:1>","reason":"take"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":3}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:1>","previous":"<client:2>","reason":"disown"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":4}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:3>","previous":"<client:1>","reason":"disown"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":5}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:2>","previous":"<client:3>","reason":"disown"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":6}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","owner":"<client:1>","previous":"<client:2>","reason":"disconnect"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":7}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"client_disconnected","payload":{"client_id":"<client:2>"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"block_owner_changed","payload":{"block_id":"<block:1>","previous":"<client:1>","reason":"disown"}}}}
+{"type":"session_event","payload":{"session_id":"<session:1>","event":{"type":"session_view_changed","payload":{"revision":8}}}}

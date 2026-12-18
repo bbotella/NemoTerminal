@@ -121,6 +121,53 @@ terminal sends, using legacy encoding unless the program enabled the kitty keybo
 nothing in legacy mode. The response is `{"handled":false}` when no Lua function took the key first
 (KEY-FN-001 in 012-config-lua).
 
+### TERM-EVENT-001: block.event
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). `block.event {session_id, block_id, event: {type, payload}}` hands a client's
+input event to a terminal block, which turns it into what a terminal sends its program, written to the PTY;
+Lua key bindings are not consulted. The reply is `{}`. `type` is `focus`, `paste`, `key`, `mouse` or `wheel`;
+any other is `bad_request`, `event type "T" is not supported by this server`. A missing payload reads as
+empty; a payload whose fields have the wrong JSON types is `bad_request` ("decoding T event payload: …"). An
+unknown block is `not_found`.
+
+### TERM-EVENT-002: Focus events
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). The payload is `{action}`, `in` or `out`; a missing action does nothing,
+and any other is `bad_request`, `decoding focus event payload: unknown focus action "A"`. A block starts
+focused and remembers the last action. Only a change is reported, and only to a program that turned focus
+reporting on (mode 1004): `ESC [ I` for in, `ESC [ O` for out.
+
+### TERM-EVENT-003: Paste events
+Verification: conformance, unit
+Source: rex-observed (Rex 1.0.1). The payload is `{text}`; an empty text sends nothing. These control
+characters are sent as spaces: NUL, 0x03, 0x04, 0x05, 0x08, 0x0F, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x1A,
+ESC (0x1B), 0x1C and DEL (0x7F); the others, and C1 characters, are kept. As ESC is among them, pasted text
+cannot end a bracketed paste early. When the program turned bracketed paste on (mode 2004) the text then goes
+between `ESC [ 200 ~` and `ESC [ 201 ~`; otherwise each line ending (CR LF or LF) is sent as CR.
+
+### TERM-EVENT-004: Key and mouse events
+Verification: conformance, unit
+Source: rex-observed (Rex 1.0.1). A `key` payload is the key object of `client.key` (TERM-KEY-001), with
+`mods` a string, encoded the same way. A `mouse` payload is `{action, button, x, y, mods, buttons}`:
+`action` is `press`, `release` or `motion` (missing: nothing is sent; any other: `bad_request`, `decoding
+mouse event payload: unknown mouse action "A"`), `button` is `left`, `middle` or `right` (any other: nothing
+is sent), `x` and `y` are the cell counted from 0, and `buttons` names the buttons held during motion.
+Reports follow the program's mouse modes as xterm defines them: nothing without mouse tracking; X10 (9)
+reports presses only, without modifiers; 1000 adds releases; 1002 adds motion while a button is held; 1003
+adds all motion. A report's button code is 0, 1 or 2 (3 for a release in the older formats and for motion
+with no button held), plus 4 for shift, 8 for alt and 16 for ctrl, plus 32 for motion. The format is SGR
+(`ESC [ < code ; x+1 ; y+1 M`, `m` for a release) under mode 1006 or 1016, urxvt (`ESC [ code+32 ; x+1 ; y+1
+M`) under 1015, UTF-8 (`ESC [ M` then code+32, x+33 and y+33 as characters) under 1005, and otherwise
+`ESC [ M` then those three values as bytes, a cell beyond what a byte holds sending nothing. Under 1016,
+nemo reports cells, not pixels.
+
+### TERM-EVENT-005: Wheel events
+Verification: conformance, unit
+Source: rex-observed (Rex 1.0.1). The payload is `{delta_x, delta_y, x, y, mods}`. Each axis that moved sends
+one report however far it moved, the vertical one first: button 64 for `delta_y` below 0, 65 above 0, 66
+for `delta_x` below 0 and 67 above 0, plus the modifier bits, at the cell `x`, `y`, in the format of
+TERM-EVENT-004. Without mouse tracking, or under X10, nothing is sent.
+
 ### TERM-FORMAT-001: block.method format (capture)
 Verification: diff
 `format {"format","trim","unwrap","max_bytes", extra_*}` renders the scrollback followed by the screen (only the
@@ -388,14 +435,25 @@ queues; rapid notifications keep only the last. Looking up the owner reads only 
 
 ### TERM-RESIZE-001: Size
 Verification: unit
-The PTY size follows the size set by the block's owning client (`block.event` resize, or attach). A change
+The PTY size follows the sizes clients ask for (TERM-RESIZE-005). A change
 resizes the emulator first and then the PTY (TIOCSWINSZ), so the program's SIGWINCH sees a consistent
 state. `block.method resize {columns, rows}` takes 1–65535 for each (else `bad_request`, "columns must be
 between 1 and 65535", as observed); `block.method size` reports `{columns, rows, cell_width_px,
-cell_height_px, owner, desired}`. `resize` also takes the cell size in pixels, `cell_width_px` and
+cell_height_px, owner, desired}`, `owner` being the owning client or null (TREE-OWNER-005) and `desired`
+the sizes clients asked for (TERM-RESIZE-005). `resize` also takes the cell size in pixels, `cell_width_px` and
 `cell_height_px`: both or neither, each at least 1 (else `bad_request`; nemo words the message its own way).
 The last pair given is kept, reported by `size` and sent in the resize events of `rex.data.terminal.v1`
 (DATA-TERM-004); until one is given it is 8×16.
+
+### TERM-RESIZE-005: Sizes clients ask for
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). Every `block.method resize` from a client is kept as that client's desired
+size, replacing its earlier one; `size` lists them in `desired` as `{client_id, columns, rows, updated_at}`,
+latest first (`updated_at` in the form of `connected_at`). The resize is applied only when the caller owns
+the block or the block has no owner. When a block passes to another owner (TREE-OWNER-005, TREE-OWNER-006,
+TREE-OWNER-007) that asked for a size, that size is applied. A client's desired sizes are dropped when it
+leaves the session; a lost client keeps them. A resize asked for by no connection (the configuration file)
+is applied and not kept.
 
 ### TERM-RESIZE-002: Bounded emulator grid
 Verification: unit

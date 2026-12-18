@@ -54,6 +54,9 @@ func init() {
 		"block.close":              (*Server).mBlockClose,
 		"data.connect":             (*Server).mDataConnect,
 		"block.method":             (*Server).mBlockMethod,
+		"block.event":              (*Server).mBlockEvent, // block_event.go
+		"session.own_block":        (*Server).mOwnBlock,   // ownership.go
+		"session.disown_block":     (*Server).mDisownBlock,
 		"client.key":               (*Server).mClientKey,
 		"target.resolve":           (*Server).mResolve,
 	}
@@ -142,20 +145,24 @@ func (s *Server) detachLocked(c *conn) {
 }
 
 // releaseOwned gives up the blocks c owns in sess, giving reason in each
-// block_owner_changed, then bumps the revision once when a placed block was
-// released (TREE-OWNER-002). Releasing a detached block changes no view
-// (TREE-DETACHED-002). Called with s.mu held.
+// block_owner_changed; each passes to the next client waiting for it, if
+// any (TREE-OWNER-006). c also leaves every line it waits in. Then the
+// revision goes up once when a placed block changed hands (TREE-OWNER-002).
+// Releasing a detached block changes no view (TREE-DETACHED-002). Called
+// with s.mu held.
 func (s *Server) releaseOwned(sess *Session, c *conn, reason string) {
 	released := false
 	for _, b := range sess.allBlocks() {
+		b.unqueue(c)
 		if b.owner == c {
-			b.owner = nil
 			if reason == "lost" {
 				b.lostFrom = c // given back if c returns (SRV-CLIENT-005)
 			}
-			released = released || b.win != nil
-			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "previous", c.id, "reason", reason))
+			released = s.giveUp(sess, b, c, reason) || released
 		}
+	}
+	if reason != "lost" {
+		dropDesired(sess, c) // TERM-RESIZE-005
 	}
 	if released {
 		s.bump(sess)
@@ -198,7 +205,7 @@ func (s *Server) loseClient(c *conn) bool {
 // restoreClient brings a lost client back when a new connection takes it
 // over (SRV-CLIENT-005): each session it is attached to gets
 // client_connection_changed, then block_owner_changed with reason
-// "restore" for each block it lost whose ownership nobody changed since,
+// "restore" for each block it lost that nobody took since,
 // then one session_view_changed when one of those is placed. Its expiry
 // is cancelled. Called with s.mu held.
 func (s *Server) restoreClient(c *conn) {
@@ -211,10 +218,16 @@ func (s *Server) restoreClient(c *conn) {
 		s.emit(sess, "client_connection_changed", append(o("client_id", c.id, "principal", c.principal), c.connectionState()...))
 		placed := false
 		for _, b := range sess.allBlocks() {
-			if b.lostFrom == c && b.owner == nil {
+			if b.lostFrom == c && b.owner != c {
+				// Whoever the block passed to meanwhile waits again,
+				// next in line (TREE-OWNER-006).
+				prev := b.owner
+				if prev != nil {
+					b.queue = append(b.queue, prev)
+				}
 				b.owner, b.lostFrom = c, nil
 				placed = placed || b.win != nil
-				s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "restore"))
+				s.ownerEvent(sess, b, prev, "restore")
 			}
 		}
 		if placed {

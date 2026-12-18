@@ -66,10 +66,14 @@ type termBlock struct {
 
 	closeOnExit bool
 
+	// sizeMu orders size changes made for clients (TERM-RESIZE-005).
+	sizeMu sync.Mutex
+
 	mu         sync.Mutex
 	generation int // process_changed generation (TERM-PROCESS-002)
 	lastExit   *ExitInfo
 	exited     bool
+	unfocused  bool // after a focus out event (TERM-EVENT-002)
 	readerDone chan struct{}
 	procDone   chan struct{} // closed once the process is reaped
 	inputs     chan writeReq // to writeLoop, which owns PTY writes

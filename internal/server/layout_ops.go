@@ -788,7 +788,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	s.dropEmptyWindow(src, w, "")
 	srcRev := s.bump(src)
 	for _, b := range blocks {
-		b.owner, b.lostFrom = nil, nil
+		b.owner, b.lostFrom, b.queue = nil, nil, nil
 		s.emit(src, "block_closed", o("block_id", b.ID))
 	}
 	// Join the destination.

@@ -128,6 +128,46 @@ A block that has an owner (TREE-OWNER-001) carries `owner`, the owning client's 
 object in `session.list_blocks`, in `session.describe_block` and in the `blocks` of a view's layers. A block
 without an owner has no `owner` field.
 
+### TREE-OWNER-004: Who may own blocks
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). `session.own_block` and `session.disown_block` take `session_id` (else
+`bad_request`, "session_id is required") and `block_ids`; a missing or empty list means every block of the
+session, detached ones included, in session order. Only a caller that joined this very session with
+`session.attach` (or `session.bootstrap`) may call them: a connection attached to nothing gets the usual
+`conflict` (TREE-ATTACH-001), and one that only follows every session with `session.attach_all` gets
+`bad_request` with the message `the caller must be a client attached to the session`. A block that is not
+in the session is `bad_request`, `block ID is not in the session`, and nothing changes.
+Both reply `{blocks: [{block_id, owner}]}`, one entry per block named, `owner` being the owner after the call
+and left out when there is none.
+
+### TREE-OWNER-005: session.own_block
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). Each block has at most one owner and a line of clients waiting for it.
+`mode` is `take` (the default) or `request`; anything else is `bad_request`, `unknown mode "M": expected
+"take" or "request"`. `take` makes the caller the owner at once; the owner it displaces goes to the head of
+the line. `request` makes the caller the owner only when the block has none; otherwise the caller joins the
+head of the line, unless it already waits. A client that already owns a block is left as it is. Each change
+emits `block_owner_changed {block_id, owner, previous, reason}`, `previous` only when there was an owner and
+`reason` being the mode; then one `session_view_changed` when a placed block changed hands.
+
+### TREE-OWNER-006: Giving blocks up
+Verification: conformance
+Source: rex-observed (Rex 1.0.1). When an owner gives a block up, the block passes to the client at the head
+of its line, which leaves the line, or is left without an owner when nobody waits: the line is served last
+in, first out. An owner gives a block up with `session.disown_block` (`reason: "disown"`), by leaving the
+session (`session.detach`, or closing its connection: `"disconnect"`) or by losing its connection (`"lost"`,
+SRV-CLIENT-004). `block_owner_changed` carries the new `owner` when there is one, then `previous` and
+`reason`; one `session_view_changed` follows when a placed block changed hands. `session.disown_block` on a
+block the caller does not own takes the caller out of its line, silently. A client that leaves the session
+or loses its connection leaves every line it waits in.
+
+### TREE-OWNER-007: Restoring a lost owner
+Verification: unit
+Source: rex-observed (Rex 1.0.1). A block a lost client owned and that passed down its line to another
+client (TREE-OWNER-006) is still given back when the lost client is taken back (SRV-CLIENT-005), as long as
+no client took it with `session.own_block` meanwhile: `block_owner_changed {block_id, owner, previous,
+reason: "restore"}`, and the client that held it waits at the head of the line again.
+
 ### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
 Verification: diff
 `focus_window` sets the active window: events `active_window_changed`, `session_view_changed`; response

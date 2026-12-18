@@ -86,16 +86,21 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 			if *a.CellWidthPx < 1 || *a.CellHeightPx < 1 || *a.CellWidthPx > math.MaxUint32 || *a.CellHeightPx > math.MaxUint32 {
 				return nil, proto.Errorf("bad_request", "cell_width_px and cell_height_px must be between 1 and 4294967295")
 			}
-			t.cellW.Store(uint32(*a.CellWidthPx))
-			t.cellH.Store(uint32(*a.CellHeightPx))
 		}
-		t.resizeAnnounced(*a.Columns, *a.Rows)
+		s.requestSize(c, b, desiredSize{cols: *a.Columns, rows: *a.Rows, cellW: a.CellWidthPx, cellH: a.CellHeightPx})
 		return o(), nil
 	case "size": // TERM-RESIZE-001
 		cols, rows := t.size()
 		cw, ch := t.cellSize()
+		s.mu.Lock()
+		var owner any
+		if b.owner != nil {
+			owner = b.owner.id
+		}
+		desired := b.desiredJSON()
+		s.mu.Unlock()
 		return o("columns", cols, "rows", rows, "cell_width_px", cw, "cell_height_px", ch,
-			"owner", nil, "desired", []any{}), nil
+			"owner", owner, "desired", desired), nil
 	}
 	return nil, proto.Errorf("not_supported", "block method %q is not supported yet", req.Method)
 }

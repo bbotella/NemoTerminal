@@ -1,0 +1,47 @@
+# covers: TERM-EVENT-001 TERM-EVENT-002 TERM-EVENT-003 TERM-EVENT-004 TERM-EVENT-005
+# block.event turns a client's input events into what a terminal sends its
+# program: focus reports, pastes, keys, mouse and wheel reports.
+
+cli new ev -- /bin/sh -c 'stty raw -echo; printf "\033[?1004h\033[?2004h\033[?1000h\033[?1006hREADY\r\n"; exec cat -v'
+cli ls -q
+stdoutvar SID
+cli block ls -s ev -q
+stdoutvar BLK
+until 20s 'READY' cli capture -s ev
+ctl open a
+ctl call a session.attach '{"session_id":"'$SID'"}'
+
+! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"bell","payload":{}}}'
+stdout 'event type \\"bell\\" is not supported by this server'
+! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"sideways"}}}'
+stdout 'unknown focus action \\"sideways\\"'
+! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"wiggle"}}}'
+stdout 'unknown mouse action \\"wiggle\\"'
+
+# A block starts focused: only changes are reported.
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"in"}}}'
+stdout '^\{\}$'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"paste","payload":{"text":"[1]"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"out"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"out"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus"}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"in"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"paste","payload":{"text":"a\nb"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"key","payload":{"key":"a","text":"a"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"press","button":"left","x":3,"y":5}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"release","button":"left","x":3,"y":5}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"press","button":"right","x":0,"y":0,"mods":"shift+ctrl"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"motion","x":1,"y":1}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"wheel","payload":{"delta_y":-3,"x":2,"y":2}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"wheel","payload":{"delta_y":1,"x":2,"y":2}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"wheel","payload":{"delta_x":1,"x":2,"y":2}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"paste","payload":{"text":"x\u001b[201~y\u0003z"}}}'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"paste","payload":{"text":"[end]"}}}'
+until 20s 'end' cli capture -s ev
+cmp stdout want.txt
+
+-- want.txt --
+READY
+^[[200~[1]^[[201~^[[O^[[I^[[200~a
+                                 b^[[201~a^[[<0;4;6M^[[<0;4;6m^[[<22;1;1M^[[<64;
+3;3M^[[<65;3;3M^[[<67;3;3M^[[200~x [201~y z^[[201~^[[200~[end]^[[201~

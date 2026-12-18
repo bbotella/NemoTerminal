@@ -65,7 +65,13 @@ type Block struct {
 	win     *Window
 	term    *termBlock
 	created time.Time
-	owner   *conn // the client that created it, until it disconnects
+	owner   *conn // the client that owns it (TREE-OWNER-001, TREE-OWNER-005)
+	// queue are the clients waiting to own it, the next one last
+	// (TREE-OWNER-005).
+	queue []*conn
+	// desired are the sizes clients asked for, the latest first
+	// (TERM-RESIZE-005). Guarded by the server's mu.
+	desired []desiredSize
 	// lostFrom is the lost client that owned it, while nobody else has
 	// changed its ownership (SRV-CLIENT-005).
 	lostFrom *conn

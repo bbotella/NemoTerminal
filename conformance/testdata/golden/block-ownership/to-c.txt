@@ -1,0 +1,8 @@
+{
+  "blocks": [
+    {
+      "block_id": "<block:1>",
+      "owner": "<client:3>"
+    }
+  ]
+}

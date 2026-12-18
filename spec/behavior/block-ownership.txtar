@@ -1,0 +1,79 @@
+# covers: TREE-OWNER-004 TREE-OWNER-005 TREE-OWNER-006 TREE-OWNER-007 TERM-RESIZE-005
+# Clients take blocks, wait in line for them and give them up; a block that
+# is given up passes to the client that asked for it last, and takes that
+# client's size.
+
+cli new own
+cli ls -q
+stdoutvar SID
+cli block ls -s own -q
+stdoutvar BLK
+
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl open a
+ctl open b
+ctl open c
+
+# Following every session is not enough to own a session's blocks.
+! ctl call a session.own_block '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+ctl open all
+ctl call all session.attach_all '{"event_scope":"session"}'
+! ctl call all session.own_block '{"session_id":"'$SID'"}'
+stdout '"code": "bad_request"'
+stdout 'the caller must be a client attached to the session'
+
+ctl call a session.attach '{"session_id":"'$SID'"}'
+ctl call b session.attach '{"session_id":"'$SID'"}'
+ctl call c session.attach '{"session_id":"'$SID'"}'
+! ctl call a session.own_block '{"session_id":"'$SID'","mode":"grab"}'
+stdout 'unknown mode \\"grab\\": expected \\"take\\" or \\"request\\"'
+! ctl call a session.own_block '{"session_id":"'$SID'","block_ids":["block:01900000-0000-7000-8000-000000000000"]}'
+stdout 'block block:01900000-0000-7000-8000-000000000000 is not in the session'
+
+# A request for a block nobody owns is granted; a take displaces the owner,
+# who waits next in line.
+ctl call a session.own_block '{"session_id":"'$SID'","mode":"request"}'
+golden granted
+ctl call b session.own_block '{"session_id":"'$SID'","block_ids":["'$BLK'"]}'
+golden taken
+ctl call b session.disown_block '{"session_id":"'$SID'"}'
+golden back-to-a
+
+# Requests wait; the last one is served first.
+ctl call b session.own_block '{"session_id":"'$SID'","mode":"request"}'
+golden still-a
+ctl call c session.own_block '{"session_id":"'$SID'","mode":"request"}'
+ctl call a session.disown_block '{"session_id":"'$SID'"}'
+golden to-c
+ctl call c session.disown_block '{"session_id":"'$SID'"}'
+golden to-b
+
+# A client that leaves gives its blocks to the next in line.
+ctl call a session.own_block '{"session_id":"'$SID'","mode":"request"}'
+ctl call b session.detach '{"session_id":"'$SID'"}'
+ctl call a session.disown_block '{"session_id":"'$SID'","block_ids":[]}'
+golden nobody
+sleep 300ms
+ctl events w block_owner_changed session_view_changed client_disconnected
+golden events
+
+# Sizes: each client's resize is kept; the owner's (or anyone's, while no
+# one owns the block) is applied, and the next owner's applies when the
+# block passes to it.
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"resize","args":{"columns":100,"rows":30}}'
+ctl call a session.own_block '{"session_id":"'$SID'"}'
+ctl call c block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"resize","args":{"columns":90,"rows":20}}'
+ctl call a block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"size"}'
+stdout '"columns": 100,\n\s+"rows": 30,'
+stdout '"owner": "'$a_ID'"'
+stdout '"client_id": "'$c_ID'",\n\s+"columns": 90,\n\s+"rows": 20,'
+ctl call c session.own_block '{"session_id":"'$SID'","mode":"request"}'
+ctl call a session.disown_block '{"session_id":"'$SID'"}'
+until 10s '"columns":90' cli block call -s own -b $BLK size
+ctl close c
+sleep 300ms
+ctl call a block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"size"}'
+stdout '"owner": null'
+stdout '"desired": \[\]'

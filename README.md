@@ -104,8 +104,9 @@ rex.set("terminal.program", "nemo")
 - The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine (see
   [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
   Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,
-  where you can open panes, type in them and split them. Taking over a pane's size from another client
-  (`session.own_block`) and focus reports (`block.event`) are not implemented yet. Panes of the cvt
+  where you can open panes, type in them and split them. The app owns the panes it shows, so their size
+  follows its window; focus, paste, mouse and wheel events reach the program as in a local terminal. Panes
+  of the cvt
   engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
   nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
 
