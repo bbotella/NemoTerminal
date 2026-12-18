@@ -12,7 +12,8 @@ nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
 ## Status
 
-Phase 0, a Rex-compatible server and CLI, is complete: every feature in
+Phase 0, a Rex-compatible server and CLI, is complete and released as 0.1.0 (see
+[`CHANGELOG.md`](CHANGELOG.md)): every feature in
 [`spec/roadmap.md`](spec/roadmap.md) is implemented and tested, and the conformance suite passes
 against both nemo and Rex 1.0.1. Every known difference from Rex is listed, with its reason, in
 [`spec/deviations.md`](spec/deviations.md).
@@ -39,7 +40,23 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
 
 ## Install
 
-nemo runs on macOS and Linux. To build it from source you need Go 1.27 or later:
+nemo runs on macOS and Linux. Each [release](https://github.com/bbotella/NemoTerminal/releases) has
+archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and arm64 (`linux-amd64`,
+`linux-arm64`, static binaries that need no libraries), built with the libghostty-vt engine. Unpack one
+and put `nemo` on your `PATH`, for example:
+
+```sh
+v=0.1.0 t=darwin-arm64
+curl -fsSLO https://github.com/bbotella/NemoTerminal/releases/download/v$v/nemo-$v-$t.tar.gz
+tar -xzf nemo-$v-$t.tar.gz
+install nemo-$v-$t/nemo ~/.local/bin/
+```
+
+`SHA256SUMS` in the release lists the archives' checksums. The macOS binary is not signed or notarized:
+if you download it with a browser, macOS quarantines it and refuses to run it; clear that with
+`xattr -d com.apple.quarantine nemo` (downloads with `curl`, as above, are not quarantined).
+
+To build it from source you need Go 1.27 or later:
 
 ```sh
 go install github.com/bbotella/NemoTerminal/cmd/nemo@latest
@@ -53,7 +70,8 @@ cd NemoTerminal
 go build -o nemo ./cmd/nemo
 ```
 
-These builds are pure Go: no C toolchain is needed.
+These builds are pure Go: no C toolchain is needed. They have the cvt engine only; see
+[Terminal engines](#terminal-engines) for building with libghostty-vt, as the releases are.
 
 Optionally, install nemo's terminal type so programs in its panes get the right capabilities:
 
@@ -106,13 +124,12 @@ rex.set("terminal.program", "nemo")
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
 - Where nemo behaves differently, the difference is deliberate and recorded in
   [`spec/deviations.md`](spec/deviations.md). The main one today: nemo has no SSH or remote servers yet.
-- The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine (see
-  [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
+- The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine, as the release
+  binaries are (see [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
   Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,
   where you can open panes, type in them and split them. The app owns the panes it shows, so their size
   follows its window; focus, paste, mouse and wheel events reach the program as in a local terminal. Panes
-  of the cvt
-  engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
+  of the cvt engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
   nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
 
 ### Performance
@@ -167,6 +184,12 @@ make ghostty-test   # the same tests with the libghostty-vt engine (needs make g
 
 CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux and
 macOS for every push to `main` and every pull request.
+
+Releases are made by pushing a tag `vX.Y.Z` (`vX.Y.Z-rc.N` for a pre-release): the release workflow
+(`.github/workflows/release.yml`) builds each archive with `tools/release/build.sh`, smoke-tests it and
+publishes the release with `SHA256SUMS` and the tag's section of `CHANGELOG.md` as its notes.
+`tools/release/build.sh VERSION TARGET` builds one archive locally; the Linux targets cross-compile from
+any host with the pinned Zig.
 
 The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
 the real Rex, each in an isolated server with its own home and socket; it never touches a server you are

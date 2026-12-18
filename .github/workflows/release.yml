@@ -1,0 +1,96 @@
+name: Release
+
+# A tag vX.Y.Z (or vX.Y.Z-pre) builds the release archives with the
+# libghostty-vt engine (tools/release/build.sh) and publishes them, with
+# their SHA-256 sums, as a GitHub release. A tag with a pre-release part is
+# published as a pre-release. The notes are the tag's section of
+# CHANGELOG.md (a pre-release falls back to its version's section).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: linux-amd64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-latest }
+          - { target: darwin-arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      NEMO_GHOSTTY_CACHE: ${{ github.workspace }}/../ghostty-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: cache libghostty-vt
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NEMO_GHOSTTY_CACHE }}
+          key: libghostty-vt-release-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('tools/ghostty/build-libghostty-vt.sh') }}
+      - name: build the archive
+        run: tools/release/build.sh "$GITHUB_REF_NAME" ${{ matrix.target }} dist
+      - name: smoke test
+        if: matrix.target != 'linux-arm64'
+        run: |
+          dir=dist/nemo-${GITHUB_REF_NAME#v}-${{ matrix.target }}
+          tar -C dist -xzf "$dir.tar.gz"
+          test "$("$dir/nemo" version | head -n 1)" = "nemo ${GITHUB_REF_NAME#v}"
+          HOME=$(mktemp -d)
+          export HOME
+          "$dir/nemo" new smoke -- sh -c 'echo smoke-ok; sleep 30' >/dev/null
+          out=
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            out=$("$dir/nemo" capture -s smoke)
+            case $out in *smoke-ok*) break ;; esac
+            sleep 1
+          done
+          case $out in *smoke-ok*) ;; *) echo "smoke test: no output in the pane: $out"; exit 1 ;; esac
+          "$dir/nemo" server stop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nemo-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        run: cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS
+      - name: notes
+        run: |
+          # A pre-release without a section of its own uses its version's.
+          v=${GITHUB_REF_NAME#v}
+          for want in "$v" "${v%%-*}"; do
+            awk -v v="$want" '/^## / { on = ($2 == v); next } on' CHANGELOG.md > notes.md
+            [ -s notes.md ] && break
+          done
+          if [ ! -s notes.md ]; then echo "CHANGELOG.md has no section for $v" >&2; exit 1; fi
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
+            --verify-tag $pre --title "nemo ${GITHUB_REF_NAME#v}" --notes-file notes.md

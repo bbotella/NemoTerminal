@@ -339,7 +339,8 @@ configuration away (`terminal.engine`, CFG-SET-005).
    It matches the reference's traffic; attaching the Rex app to nemo is still to be tried by hand.
 5. (Done) Builds with the tag carry both engines and choose with `terminal.engine` (CFG-SET-005,
    DEV-054).
-6. Switch release builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
+6. (Done: `tools/release/build.sh`, `.github/workflows/release.yml`, `tools/licenses`) Switch release
+   builds to `-tags ghostty` with static musl binaries on Linux and the Zig-cross-compiled
    library on macOS, once the steps above are done. Amend constitution §5.1 if "one static binary" needs a
    footnote for macOS, where only system libraries are linked dynamically, as today. Release archives
    carry a third-party licences file, generated at build time, with the full licence text of every
