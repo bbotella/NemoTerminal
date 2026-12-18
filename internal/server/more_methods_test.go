@@ -232,7 +232,7 @@ func TestResolveWindowScope(t *testing.T) {
 		BlockIDs []string `json:"block_ids"`
 	}
 	a.call("session.new_window", map[string]any{"session_id": cr.SessionID, "window_label": "two",
-		"layout": map[string]any{"block": cmdBlock("/bin/sh", "-c", "exec sleep 600")}}, &nw)
+		"layout": cmdBlock("/bin/sh", "-c", "exec sleep 600")}, &nw)
 
 	var out resolveReply
 	a.call("target.resolve", map[string]any{"kinds": []string{"block"}, "queries": []string{"", "shell"},

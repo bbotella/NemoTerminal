@@ -90,6 +90,24 @@ Verification: diff
 Creates a session with `label` and `initial_windows` (each with a `layout` of one block). Response:
 `{"session_id","initial_windows":[{"window_id","block_ids","revision"}]}`. The first window becomes active.
 
+### TREE-M-LAYOUT-001: Checking a layout
+Verification: unit, conformance
+Source: rex-observed. The layouts of `session.new_window`, `session.new_split` and the `initial_windows`
+of `session.create` are checked in full before any block is created.
+- **Split direction.** A split whose `direction` is neither `horizontal` nor `vertical`, at any depth, is
+  `bad_request` before anything else is checked: `decoding input: unknown split direction "D"`. In
+  `session.create` the message is prefixed with `netapi: decoding args for "session.create": `.
+- **Shape and flavor.** Each node, depth first and the before side first, must hold exactly one of
+  `block` or `split` (`layout must contain exactly one of block or split`). Each block must have a
+  `flavor` (`invalid block flavor: flavor is required`); nemo no longer fills one in. Each level of
+  nesting adds `layout split before: ` or `layout split after: ` in front of the message. The whole
+  message is prefixed with `input: validating: `, or with `initial_windows[N]: ` in `session.create`.
+- **Unknown flavor.** A flavor that is not one of the reference's is `not_found` (404) `block flavor not
+  found: "F"`. The reference's flavors that nemo cannot create yet (`com.superlogical.fs.fs`,
+  `com.superlogical.onboarding.onboarding`, `com.superlogical.tunnel.dial`, `com.superlogical.tunnel.listen`)
+  are `not_supported`. In `session.create` either error names its window (`initial_windows[N]: `), as
+  any failure to build a window does.
+
 ### TREE-M-LIST-001: session.list
 Verification: diff
 Returns `{"sessions":[{"session_id","label"}]}` in creation order.

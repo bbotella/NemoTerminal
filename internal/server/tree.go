@@ -70,6 +70,9 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if perr := layoutInputErr(req.Layout); perr != nil {
+		return nil, perr
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, perr := s.session(req.SessionID)
@@ -129,6 +132,9 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 	}
 	if ratio <= 0 || ratio >= 1 {
 		return nil, proto.Errorf("bad_request", "ratio must be greater than 0 and less than 1")
+	}
+	if perr := layoutInputErr(req.Layout); perr != nil {
+		return nil, perr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

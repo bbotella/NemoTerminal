@@ -75,7 +75,7 @@ func layoutSession(t *testing.T, g *globals, c *clientcore.Conn) (sid string, a,
 		BlockIDs []string `json:"block_ids"`
 	}
 	ghCall(t, c, "session.new_split", map[string]any{"session_id": sid, "anchor_id": a, "direction": "horizontal",
-		"side": "after", "layout": map[string]any{"block": map[string]any{"label": "b", "options": map[string]any{"command": []string{"/bin/sleep", "60"}}}}}, &sp)
+		"side": "after", "layout": map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "label": "b", "options": map[string]any{"command": []string{"/bin/sleep", "60"}}}}}, &sp)
 	return sid, a, sp.BlockIDs[0]
 }
 

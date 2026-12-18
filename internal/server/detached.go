@@ -34,7 +34,7 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 		return nil, perr
 	}
 	if req.Flavor != TerminalShellFlavor {
-		return nil, proto.Errorf("not_found", "block flavor not found: %q", req.Flavor)
+		return nil, flavorErr(req.Flavor)
 	}
 	label := req.Label
 	if label == "" {

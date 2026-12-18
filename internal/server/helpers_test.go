@@ -381,9 +381,20 @@ type layout struct {
 	Split *splitSpec `json:"split,omitempty"`
 }
 
+// blockSpec is a layout block; its flavor is the shell's, which every
+// layout block must name (TREE-M-LAYOUT-001).
 type blockSpec struct {
+	Flavor  string         `json:"flavor"`
 	Label   string         `json:"label,omitempty"`
 	Options map[string]any `json:"options,omitempty"`
+}
+
+func (b blockSpec) MarshalJSON() ([]byte, error) {
+	type plain blockSpec
+	if b.Flavor == "" {
+		b.Flavor = TerminalShellFlavor
+	}
+	return json.Marshal(plain(b))
 }
 
 type splitSpec struct {

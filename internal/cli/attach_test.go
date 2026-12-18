@@ -62,7 +62,7 @@ func attachSession(t *testing.T, c *clientcore.Conn, script, marker string) (sid
 		} `json:"initial_windows"`
 	}
 	ghCall(t, c, "session.create", map[string]any{"label": "att", "initial_windows": []any{map[string]any{
-		"layout": map[string]any{"block": map[string]any{"options": map[string]any{"command": []string{"/bin/sh", "-c", script}}}},
+		"layout": map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": []string{"/bin/sh", "-c", script}}}},
 	}}}, &cr)
 	sid, bid = cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
 	ghCall(t, c, "session.attach", map[string]any{"session_id": sid}, nil) // TREE-ATTACH-001

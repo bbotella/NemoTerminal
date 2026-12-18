@@ -340,6 +340,81 @@ type layoutReq struct {
 	} `json:"split"`
 }
 
+// layoutProblem is what is wrong with a layout request, found before
+// anything is built (TREE-M-LAYOUT-001): first an unknown split direction
+// (decoding), then, in order, a node without exactly one of block or split,
+// or a block without a flavor (validating). The validation message names
+// the path to the node, `layout split before: ` or `layout split after: `
+// for each level. decoding says which kind of problem it is.
+func layoutProblem(r *layoutReq) (msg string, decoding bool) {
+	var dir func(r *layoutReq) string
+	dir = func(r *layoutReq) string {
+		if r == nil || r.Split == nil {
+			return ""
+		}
+		if d := r.Split.Direction; d != "horizontal" && d != "vertical" {
+			return fmt.Sprintf("unknown split direction %q", d)
+		}
+		if m := dir(r.Split.Before); m != "" {
+			return m
+		}
+		return dir(r.Split.After)
+	}
+	if m := dir(r); m != "" {
+		return m, true
+	}
+	var check func(r *layoutReq) string
+	check = func(r *layoutReq) string {
+		switch {
+		case r == nil:
+			return ""
+		case (r.Block == nil) == (r.Split == nil):
+			return "layout must contain exactly one of block or split"
+		case r.Block != nil:
+			if r.Block.Flavor == "" {
+				return "invalid block flavor: flavor is required"
+			}
+			return ""
+		}
+		if m := check(r.Split.Before); m != "" {
+			return "layout split before: " + m
+		}
+		if m := check(r.Split.After); m != "" {
+			return "layout split after: " + m
+		}
+		return ""
+	}
+	return check(r), false
+}
+
+// layoutInputErr is layoutProblem as new_window and new_split report it.
+func layoutInputErr(r *layoutReq) *proto.Error {
+	msg, decoding := layoutProblem(r)
+	switch {
+	case msg == "":
+		return nil
+	case decoding:
+		return proto.Errorf("bad_request", "decoding input: %s", msg)
+	}
+	return proto.Errorf("bad_request", "input: validating: %s", msg)
+}
+
+// unimplementedFlavors are the reference's block flavors nemo cannot
+// create yet (DEV-052).
+var unimplementedFlavors = map[string]bool{
+	"com.superlogical.fs.fs": true, "com.superlogical.onboarding.onboarding": true,
+	"com.superlogical.tunnel.dial": true, "com.superlogical.tunnel.listen": true,
+}
+
+// flavorErr is the error for a flavor nemo cannot create: one of the
+// reference's is not_supported, any other is not found (TREE-M-LAYOUT-001).
+func flavorErr(flavor string) *proto.Error {
+	if unimplementedFlavors[flavor] {
+		return proto.Errorf("not_supported", "nemo cannot create blocks of flavor %q yet", flavor)
+	}
+	return proto.Errorf("not_found", "block flavor not found: %q", flavor)
+}
+
 // buildLayout creates the blocks of a layout request and starts their
 // programs. Called with s.mu held. On error nothing is left running.
 func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []string, *proto.Error) {
@@ -352,11 +427,8 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 			return nil, proto.Errorf("bad_request", "layout node is empty")
 		case r.Block != nil:
 			flavor := r.Block.Flavor
-			if flavor == "" {
-				flavor = TerminalShellFlavor
-			}
 			if flavor != TerminalShellFlavor {
-				return nil, proto.Errorf("not_supported", "nemo cannot create blocks of flavor %q yet", flavor)
+				return nil, flavorErr(flavor)
 			}
 			label := r.Block.Label
 			if label == "" {
@@ -440,6 +512,18 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	defer s.mu.Unlock()
 	// TREE-CAP-001, TREE-CAP-002, TREE-CAP-003: refused before anything
 	// starts.
+	// TREE-M-LAYOUT-001: an unknown direction anywhere is a decoding error
+	// of the whole request; then each window's layout is validated.
+	for _, iw := range req.InitialWindows {
+		if msg, decoding := layoutProblem(iw.Layout); decoding {
+			return nil, proto.Errorf("bad_request", "netapi: decoding args for %q: %s", "session.create", msg)
+		}
+	}
+	for i, iw := range req.InitialWindows {
+		if msg, _ := layoutProblem(iw.Layout); msg != "" {
+			return nil, proto.Errorf("bad_request", "initial_windows[%d]: %s", i, msg)
+		}
+	}
 	maxS, maxW, maxP := s.sessionLimit(), s.windowLimit(), s.paneLimit()
 	if len(s.sessions) >= maxS {
 		return nil, errSessionCap(maxS)
@@ -464,6 +548,9 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	var outs []winOut
 	for _, iw := range req.InitialWindows {
 		root, blocks, _, err := s.buildLayout(sess, iw.Layout)
+		if err != nil { // a window that cannot be built is named (TREE-M-LAYOUT-001)
+			err = prefixed(fmt.Sprintf("initial_windows[%d]", len(outs)), err)
+		}
 		if err != nil {
 			for _, w := range sess.Windows {
 				for _, b := range w.blocks() {

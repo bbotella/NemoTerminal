@@ -12,7 +12,7 @@ import (
 func TestParseSessionID(t *testing.T) {
 	const u = "01900000-0000-7000-8000-00000000abcd"
 	for _, tc := range []struct {
-		raw, id, err string
+		raw, id, err    string
 		absent, typeErr bool
 	}{
 		{raw: `"session:` + u + `"`, id: "session:" + u},

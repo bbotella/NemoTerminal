@@ -90,7 +90,7 @@ func ghCall(t *testing.T, c *clientcore.Conn, method string, payload, out any) {
 	}
 }
 
-var sleeper = map[string]any{"block": map[string]any{"options": map[string]any{"command": []string{"/bin/sleep", "60"}}}}
+var sleeper = map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": []string{"/bin/sleep", "60"}}}}
 
 // ghSession creates a session with one window of one block.
 func ghSession(t *testing.T, c *clientcore.Conn) (sid, bid string) {

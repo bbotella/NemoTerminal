@@ -8,6 +8,8 @@ Each release's section is also its notes on GitHub.
   well-formed ID of a session that doesn't exist is `session_not_found` for every method, and so is a
   session the caller isn't attached to (`conflict`). Other spellings of a UUID (upper case, braces) are
   accepted (DEV-051).
+- A layout block must have a `flavor`. Layouts are checked in full before anything is created, with
+  Rex's messages, and an unknown flavor is `not_found` (TREE-M-LAYOUT-001).
 - `target.resolve` needs at least one kind. `client.set_script` refuses a `session_id` and needs its
   `scripts`. `client.list` lists no clients for a session that doesn't exist.
 

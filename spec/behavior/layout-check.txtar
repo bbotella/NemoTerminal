@@ -1,0 +1,37 @@
+# covers: TREE-M-LAYOUT-001
+# A layout is checked in full before any block is created.
+
+cli new work
+cli ls -q
+stdoutvar SID
+cli block ls -s work -q
+stdoutvar BLOCK
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+
+# A block without a flavor, named by its path.
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"label":"q"}}}'
+stdout '"message": "input: validating: invalid block flavor: flavor is required"'
+! ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$BLOCK'","direction":"horizontal","side":"after","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"split":{"direction":"vertical","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"block":{}}}}}}}'
+stdout '"message": "input: validating: layout split after: layout split after: invalid block flavor: flavor is required"'
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{}}'
+stdout '"message": "input: validating: layout must contain exactly one of block or split"'
+! ctl call w session.create '{"label":"z","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}},{"layout":{"block":{}}}]}'
+stdout '"message": "initial_windows\[1\]: invalid block flavor: flavor is required"'
+
+# A bad direction wins over a missing flavor.
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"split":{"direction":"horizontal","before":{"block":{}},"after":{"split":{"direction":"up","before":{"block":{}},"after":{"block":{}}}}}}}'
+stdout '"message": "decoding input: unknown split direction \\"up\\""'
+! ctl call w session.create '{"label":"z","initial_windows":[{"layout":{"split":{"direction":"diagonal","before":{"block":{}},"after":{"block":{}}}}}]}'
+stdout '"message": "netapi: decoding args for \\"session.create\\": unknown split direction \\"diagonal\\""'
+
+# An unknown flavor.
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"flavor":"x.y"}}}'
+stdout '"code": "not_found"'
+stdout '"message": "block flavor not found: \\"x.y\\""'
+! ctl call w session.create '{"label":"z","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell"}}},{"layout":{"block":{"flavor":"x.y"}}}]}'
+stdout '"message": "initial_windows\[1\]: block flavor not found: \\"x.y\\""'
+
+# Nothing was created by the refused requests.
+cli ls -q
+stdout -count=1 'session:'
