@@ -39,7 +39,14 @@ type ticket struct {
 	dataRef     string
 	subprotocol string
 	expires     time.Time
-	client      *conn // the control connection that asked for it
+	client      *conn   // the control connection that asked for it
+	xfer        *fsXfer // a transfer of an fs block (fs.go)
+}
+
+// ticketKey is the map key of a ticket the client was given.
+func ticketKey(tk string) string {
+	raw, _ := base64.RawURLEncoding.DecodeString(tk)
+	return string(raw)
 }
 
 func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -130,7 +137,7 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		Subprotocols:       []string{proto.DataTerminalNemo, proto.DataTerminalRex},
+		Subprotocols:       []string{proto.DataTerminalNemo, proto.DataTerminalRex, proto.DataBytes},
 		InsecureSkipVerify: true, // local socket (PROTO-WS-002)
 	})
 	if err != nil {
@@ -168,6 +175,17 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case tk == nil || time.Now().After(tk.expires) || tk.uid != principal.UID:
 		reject(proto.RejectTicket, websocket.StatusPolicyViolation)
+		return
+	case tk.xfer != nil:
+		if sp != proto.DataBytes {
+			reject(proto.RejectSubprotocol, websocket.StatusPolicyViolation)
+			return
+		}
+		if b == nil || b.fs == nil {
+			ws.Close(websocket.StatusPolicyViolation, "no such data source")
+			return
+		}
+		s.serveBytes(ctx, ws, tk.xfer)
 		return
 	case tk.subprotocol != "" && tk.subprotocol != sp,
 		sp != proto.DataTerminalNemo && sp != proto.DataTerminalRex,

@@ -433,8 +433,8 @@ func layoutInputErr(r *layoutReq) *proto.Error {
 // unimplementedFlavors are the reference's block flavors nemo cannot
 // create yet (DEV-052).
 var unimplementedFlavors = map[string]bool{
-	"com.superlogical.fs.fs": true, "com.superlogical.onboarding.onboarding": true,
-	"com.superlogical.tunnel.dial": true, "com.superlogical.tunnel.listen": true,
+	"com.superlogical.onboarding.onboarding": true,
+	"com.superlogical.tunnel.dial":           true, "com.superlogical.tunnel.listen": true,
 }
 
 // flavorErr is the error for a flavor nemo cannot create: one of the
@@ -458,6 +458,10 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 			return nil, proto.Errorf("bad_request", "layout node is empty")
 		case r.Block != nil:
 			flavor := r.Block.Flavor
+			if flavor == FSFlavor {
+				// Only session.new_block makes fs blocks (DEV-052).
+				return nil, proto.Errorf("not_supported", "nemo cannot place blocks of flavor %q in a window yet", flavor)
+			}
 			if flavor != TerminalShellFlavor {
 				return nil, flavorErr(flavor)
 			}

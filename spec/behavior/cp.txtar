@@ -1,0 +1,62 @@
+# covers: FS-BLOCK-001 FS-UP-001 FS-DOWN-001 FS-DATA-001 CP-ARGS-001 CP-ARGS-002 CP-BLOCK-001 CP-UP-001 CP-DOWN-001
+# cp copies through an fs block. The scenario's server and CLI share
+# $HOME, so server paths land under $HOME.
+cli new s
+cd $WORK/local
+exec ln -s c.txt dir/link
+
+# Uploads: into the home, into a directory, under a new name.
+cli cp a.txt :
+cmp $HOME/a.txt a.txt
+mkdir $HOME/up
+cli cp -r dir :up/
+cmp $HOME/up/dir/c.txt dir/c.txt
+cmp $HOME/up/dir/sub/e.txt dir/sub/e.txt
+exec sh -c 'readlink $HOME/up/dir/link'
+stdout '^c.txt$'
+cli cp a.txt :up/renamed.txt
+cmp $HOME/up/renamed.txt a.txt
+
+# A directory already there is merged into.
+cp a.txt $HOME/up/dir/keep.txt
+cli cp -r dir :up
+exists $HOME/up/dir/keep.txt
+
+# Downloads: patterns the server expands, and directories with -r.
+mkdir got
+cli cp ':up/*.txt' got/
+cmp got/renamed.txt a.txt
+cli cp -r :up/dir got
+cmp got/dir/sub/e.txt dir/sub/e.txt
+cli cp :a.txt got/one.txt
+cmp got/one.txt a.txt
+
+# Refusals.
+! cli cp dir :x
+stderr 'dir: is a directory; copying one needs recursion'
+! cli cp :nope.txt got/
+stderr 'not found: stat \S+/home/nope.txt: no such file or directory'
+! cli cp ':up/*.none' got/
+stderr 'not found: \S+/home/up/\*.none matches nothing'
+! cli cp :up/dir got/
+stderr 'up/dir: is a directory; copying one needs recursion'
+! cli cp a.txt :nowhere/
+stderr '/home/nowhere: is not a directory'
+! cli cp a.txt dir/c.txt :a.txt
+stderr '/home/a.txt: is not a directory, and 2 sources cannot share one name'
+! cli cp -r dir :a.txt
+stderr 'the server refused the upload'
+! exists $HOME/a.txt/c.txt
+! cli cp :a.txt :b.txt
+stderr 'the sources and the destination are all on a server'
+
+# Each copy's fs block is gone once it is done.
+cli block ls -s s
+! stdout 'fs.fs'
+
+-- local/a.txt --
+hello
+-- local/dir/c.txt --
+c
+-- local/dir/sub/e.txt --
+e

@@ -60,9 +60,9 @@ and nemo. Known open items, none blocking:
 
 ## In progress: remote hosts (019)
 The `ssh://` transport, `server start`, the host list, `nemo hosts`, `-S LABEL` and `terminfo host` are
-done, and so is `server install` (here or `ssh://`); next are forwards and `cp` (DEV-026). `-H` waits for a reference release that has it. See
+done, and so is `server install` (here or `ssh://`); `cp` is done (020); next are forwards. `-H` waits for a reference release that has it. See
 `features/019-remote-hosts/tasks.md`.
 
 ## Later (not phase 0)
-The Tailscale transport, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo setup --system` (DEV-025), Windows, the
+The Tailscale transport, the shared and login servers, device policy, the terminal's file-drop methods (DEV-026), `terminfo setup --system` (DEV-025), Windows, the
 compositor TUI (Option A), and phase 1 onwards (client core and native apps).

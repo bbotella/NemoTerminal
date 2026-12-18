@@ -32,12 +32,18 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, proto.Errorf("bad_request", "block_id is required")
 	}
 	s.mu.Lock()
-	_, b, _, perr := s.lookupBlock(req.blockReq)
+	sess, b, _, perr := s.lookupBlock(req.blockReq)
 	s.mu.Unlock()
 	if perr != nil {
 		return nil, perr
 	}
+	if b.fs != nil {
+		return s.fsMethod(c, sess.ID, b, req.Method, req.Args)
+	}
 	t := b.term
+	if t == nil {
+		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)
+	}
 	if out, perr, ok := t.termMethod(req.Method, req.Args); ok {
 		return out, perr
 	}

@@ -37,6 +37,8 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
 - **Ghostty as the window manager.** `nemo ghostty` shows a session as Ghostty tabs and splits and keeps
   them in step with the layout and focus.
 - **Attach anywhere.** `nemo attach` shows one pane in the current terminal.
+- **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
+  copy files to and from it with `nemo cp`.
 
 ## Install
 
@@ -116,6 +118,13 @@ here, build nemo for that machine and let nemo copy it over; it must be the same
 GOOS=linux GOARCH=amd64 go build -o nemo-linux-amd64 ./cmd/nemo
 nemo server install --binary nemo-linux-amd64 --label build ssh://alice@build.example.com
 nemo -S build ls
+```
+
+`nemo cp` copies files to or from a server; server paths start with a colon, or with a host's label:
+
+```sh
+nemo cp report.pdf build:docs/       # into ~/docs on build
+nemo cp -r ':logs/*.d' ./logs/       # from the default server; quote patterns
 ```
 
 Run `nemo --help`, or `nemo COMMAND --help`, for every command and option. `nemo server status`

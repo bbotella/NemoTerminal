@@ -12,7 +12,9 @@ import (
 const (
 	DataTerminalRex  = "rex.data.terminal.v1"
 	DataTerminalNemo = "nemo.data.terminal.v1"
-	DataRefTerminal  = "terminal"
+	// DataBytes carries a tar stream each way for fs blocks (FS-DATA-001).
+	DataBytes       = "rex.data.bytes.v1"
+	DataRefTerminal = "terminal"
 
 	DataHello  byte = 0x01 // DATA-HS-001
 	DataAccept byte = 0x81 // DATA-HS-002

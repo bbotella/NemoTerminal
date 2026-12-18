@@ -19,7 +19,7 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 		SessionID string          `json:"session_id"`
 		Flavor    string          `json:"flavor"`
 		Label     string          `json:"label"`
-		Options   TerminalOptions `json:"options"`
+		Options   json.RawMessage `json:"options"`
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -33,16 +33,36 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if perr != nil {
 		return nil, perr
 	}
-	if req.Flavor != TerminalShellFlavor {
+	var b *Block
+	switch req.Flavor {
+	case FSFlavor: // FS-BLOCK-001
+		f, err := newFSBlock(req.Options)
+		if err != nil {
+			return nil, creationError(req.Flavor, err)
+		}
+		label := req.Label
+		if label == "" {
+			label = "fs"
+		}
+		// Not saved: a copy does not outlive its server (FS-BLOCK-002).
+		b = &Block{ID: proto.NewID("block"), Label: label, Creator: FSCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: true, fs: f}
+	case TerminalShellFlavor:
+		var opts TerminalOptions
+		if len(req.Options) > 0 && string(req.Options) != "null" {
+			if err := decode(req.Options, &opts); err != nil {
+				return nil, err
+			}
+		}
+		label := req.Label
+		if label == "" {
+			label = "shell" // TREE-LABEL-001
+		}
+		b = &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: opts.Ephemeral}
+		if err := s.startTerminal(b, sess, opts); err != nil {
+			return nil, creationError(req.Flavor, err)
+		}
+	default:
 		return nil, flavorErr(req.Flavor)
-	}
-	label := req.Label
-	if label == "" {
-		label = "shell" // TREE-LABEL-001
-	}
-	b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: req.Options.Ephemeral}
-	if err := s.startTerminal(b, sess, req.Options); err != nil {
-		return nil, creationError(req.Flavor, err)
 	}
 	sess.Detached = append(sess.Detached, b)
 	s.announceBlocks(sess, c, []*Block{b})

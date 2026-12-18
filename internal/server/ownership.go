@@ -241,6 +241,9 @@ func (b *Block) desiredJSON() []any {
 // stream that outlived its client's attachment), is dropped.
 func (s *Server) requestSize(c *conn, b *Block, d desiredSize) {
 	t := b.term
+	if t == nil {
+		return
+	}
 	t.sizeMu.Lock()
 	defer t.sizeMu.Unlock()
 	s.mu.Lock()
@@ -266,6 +269,9 @@ func (s *Server) requestSize(c *conn, b *Block, d desiredSize) {
 // size, however these calls interleave.
 func (s *Server) applyOwnerSize(b *Block) {
 	t := b.term
+	if t == nil {
+		return
+	}
 	t.sizeMu.Lock()
 	defer t.sizeMu.Unlock()
 	s.mu.Lock()

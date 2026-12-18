@@ -194,6 +194,7 @@ type Block struct {
 	Flavor  string
 	win     *Window
 	term    *termBlock
+	fs      *fsBlock // an fs block has no terminal (fs.go)
 	created time.Time
 	owner   *conn // the client that owns it (TREE-OWNER-001, TREE-OWNER-005)
 	// queue are the clients waiting to own it, the next one last

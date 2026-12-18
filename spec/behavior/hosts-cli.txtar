@@ -1,4 +1,4 @@
-# covers: HOSTS-CLI-001 HOSTS-CLI-002 HOSTS-CLI-003 HOSTS-CLI-004 HOSTS-CLI-005 HOSTS-CLI-006
+# covers: CP-ARGS-001 HOSTS-CLI-001 HOSTS-CLI-002 HOSTS-CLI-003 HOSTS-CLI-004 HOSTS-CLI-005 HOSTS-CLI-006
 # nemo hosts keeps the host list of your home server, here the scenario's
 # server named by REX_HOME; -S takes a host's label.
 env REX_HOME=$NEMO_TEST_SOCK
@@ -26,6 +26,12 @@ cli -S SELF ls
 stdout '^work '
 ! cli -S gone ls
 stderr 'host "gone" could not be reached:'
+
+# cp takes a host's label before the colon.
+! cli cp $WORK/ff.txt SELF:ff.txt
+stderr 'SELF'
+exec $NEMO_TEST_CLI cp $WORK/ff.txt SELF:ff.txt
+cmp $HOME/ff.txt $WORK/ff.txt
 
 cli hosts edit self --label me --icon ''
 stdout '^Changed me.$'
@@ -60,3 +66,5 @@ cli hosts
 
 # A server this machine's CLI started on the way stops.
 exec sh -c 'env -u REX_HOME "$NEMO_TEST_CLI" server stop || true'
+-- ff.txt --
+far file

@@ -113,3 +113,16 @@ func (d *DataConn) Resize(ctx context.Context, cols, rows int) error {
 
 // Close ends the data connection; the block keeps running (ARCH-ATTACH-001).
 func (d *DataConn) Close() error { return d.ws.Close(websocket.StatusNormalClosure, "") }
+
+// OpenBytes opens the rex.data.bytes.v1 connection a ticket from an fs
+// block's upload_begin or download_begin grants (FS-DATA-001).
+func (c *Conn) OpenBytes(ctx context.Context, ticket string) (*DataConn, error) {
+	return DialData(ctx, c.endpoint, ticket, proto.DataBytes)
+}
+
+// WS is the connection's WebSocket, for subprotocols that frame their own
+// messages.
+func (d *DataConn) WS() *websocket.Conn { return d.ws }
+
+// CloseCode is the status a WebSocket close carried, or -1.
+func CloseCode(err error) int { return int(websocket.CloseStatus(err)) }
