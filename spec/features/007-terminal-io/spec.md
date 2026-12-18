@@ -456,7 +456,8 @@ TREE-OWNER-007) that asked for a size, that size is applied: before `session.own
 `session.disown_block` replies when one of them made the change, and shortly after a change made by a client
 leaving or coming back. A client's desired sizes are dropped when it leaves the session; a lost client keeps
 them. A resize asked for by no connection (the configuration file) is applied and not kept. The RESIZE
-frames of nemo's own data stream are resizes asked for by the ticket's client (ATTACH-SIZE-001).
+frames of nemo's own data stream are resizes asked for by the ticket's client (ATTACH-SIZE-001); once that
+client has left the server they are ignored.
 
 ### TERM-RESIZE-002: Bounded emulator grid
 Verification: unit

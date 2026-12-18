@@ -65,7 +65,7 @@ func TestBlockWriteUnchanged(t *testing.T) {
 	waitFile(t, out, data, 5*time.Second)
 }
 
-// covers: ATTACH-SIZE-001
+// covers: ATTACH-SIZE-001, TERM-RESIZE-005
 func TestLatestResizeWins(t *testing.T) {
 	ts := startServer(t, nil)
 	c := dial(t, ts)
@@ -117,6 +117,39 @@ func TestLatestResizeWins(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+	}
+
+	// Once another client owns the block, a RESIZE from these streams is
+	// kept as their client's desired size but not applied (TERM-RESIZE-005).
+	o := dial(t, ts)
+	o.call("session.attach", map[string]any{"session_id": sid}, nil)
+	o.call("session.own_block", map[string]any{"session_id": sid, "block_ids": []string{bid}}, nil)
+	if err := d1.Resize(ctx, 70, 15); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Columns int     `json:"columns"`
+		Rows    int     `json:"rows"`
+		Owner   *string `json:"owner"`
+		Desired []struct {
+			ClientID string `json:"client_id"`
+			Columns  int    `json:"columns"`
+			Rows     int    `json:"rows"`
+		} `json:"desired"`
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "size"}, &out)
+		if len(out.Desired) > 0 && out.Desired[0].Columns == 70 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the RESIZE to 70x15 was never recorded: %+v", out)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if out.Columns != 40 || out.Rows != 10 || out.Owner == nil || *out.Owner == out.Desired[0].ClientID || out.Desired[0].Rows != 15 {
+		t.Errorf("after a RESIZE from a client that does not own the block: %+v", out)
 	}
 }
 

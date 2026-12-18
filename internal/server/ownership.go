@@ -236,12 +236,18 @@ func (b *Block) desiredJSON() []any {
 
 // requestSize records the size c asks of b, and applies it when c owns b
 // or nobody does (TERM-RESIZE-005). A request without a connection is
-// applied and not recorded.
+// applied and not recorded; one from a client that has left the server
+// (the RESIZE of a data stream that outlived its control connection) is
+// dropped.
 func (s *Server) requestSize(c *conn, b *Block, d desiredSize) {
 	t := b.term
 	t.sizeMu.Lock()
 	defer t.sizeMu.Unlock()
 	s.mu.Lock()
+	if c != nil && !s.conns[c] {
+		s.mu.Unlock()
+		return
+	}
 	apply := c == nil || b.owner == nil || b.owner == c
 	if c != nil {
 		d.c, d.at = c, time.Now()
