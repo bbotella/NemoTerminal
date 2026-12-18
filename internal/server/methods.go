@@ -84,11 +84,17 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 			if perr := checkSessionArg(method, f); perr != nil {
 				return nil, perr
 			}
+			if perr := checkRequired(method, f); perr != nil {
+				return nil, perr
+			}
 			return nil, proto.Errorf("not_supported", "nemo does not implement %q yet", method)
 		}
 		return nil, proto.Errorf("method_not_found", "netapi: no handler for method %q", method)
 	}
 	if perr := checkSessionArg(method, f); perr != nil {
+		return nil, perr
+	}
+	if perr := checkRequired(method, f); perr != nil {
 		return nil, perr
 	}
 	return h(s, c, payload)

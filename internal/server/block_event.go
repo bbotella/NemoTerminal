@@ -37,7 +37,7 @@ type wheelEvent struct {
 func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		blockReq
-		Event struct {
+		Event *struct {
 			Type    string          `json:"type"`
 			Payload json.RawMessage `json:"payload"`
 		} `json:"event"`
@@ -45,13 +45,20 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	// The event is read before the block is looked up (TREE-M-REQUIRED-001).
+	if req.Event == nil {
+		return nil, proto.Errorf("bad_request", "event is required")
+	}
+	if req.Event.Type == "" {
+		return nil, proto.Errorf("bad_request", "netapi: decoding args for \"block.event\": event type is required")
+	}
 	s.mu.Lock()
 	_, b, _, perr := s.lookupBlock(blockReq{SessionID: req.SessionID, BlockID: req.BlockID})
 	s.mu.Unlock()
 	if perr != nil {
 		return nil, perr
 	}
-	ev := req.Event
+	ev := *req.Event
 	if b.term == nil {
 		return nil, proto.Errorf("block_unavailable", "block %s has no terminal", b.ID)
 	}

@@ -762,6 +762,9 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "window_id is required") // TREE-M-REQUIRED-001
+	}
 	// TREE-ID-002: the destination is read like session_id.
 	if req.ToSessionID = absentSession(req.ToSessionID); req.ToSessionID == "" {
 		return nil, proto.Errorf("bad_request", "to_session_id is required")

@@ -367,14 +367,18 @@ func TestNotSupportedAndUnknownFields(t *testing.T) {
 	if cr.SessionID == "" {
 		t.Errorf("create with unknown field = %+v", cr)
 	}
-	// A missing method reads its session_id first (TREE-ID-002), so it is
-	// given one the caller is attached to.
+	// A missing method reads its session_id (TREE-ID-002) and its required
+	// fields (TREE-M-REQUIRED-001) first, so it is given all of them.
 	c.call("session.attach", map[string]any{"session_id": cr.SessionID}, nil)
 	for m := range knownMethods {
 		if _, ok := methods[m]; ok {
 			continue
 		}
-		pe := c.callErr(m, map[string]any{"session_id": cr.SessionID})
+		args := map[string]any{"session_id": cr.SessionID}
+		for _, f := range requiredFields[m] {
+			args[f] = nil
+		}
+		pe := c.callErr(m, args)
 		if pe.Code != "not_supported" || pe.Status != 501 {
 			t.Errorf("%s = %+v, want not_supported/501", m, pe)
 		}

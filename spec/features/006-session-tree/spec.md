@@ -640,6 +640,32 @@ window, a bad direction, ratio or label, a missing layout or flavor). A request 
 is left to the method. A malformed `session_id`, such as `foo` or `session:zzz`, is not a session at all.
 The router passes over it, and the method refuses it with `bad_request` (TREE-ID-002).
 
+### TREE-M-REQUIRED-001: Missing fields
+Verification: unit, conformance
+Source: rex-observed. After the session checks (TREE-ID-002, TREE-ATTACH-002), a `session.*` method
+refuses a request that leaves out fields its input schema requires (`spec/api/methods/`), except
+`session.attach_all`, `session.bootstrap` and `session.transfer_window`, which word their own checks. The
+answer is `validating input: validating root: required: missing properties: ["a" "b"]`, naming every
+absent field in the schema's order. A field sent as `null` is present for this check; methods that are
+not implemented yet check too. The reference checks the type and format of the fields that are sent
+before this; nemo checks them after (DEV-061).
+
+The fields the schemas leave optional, or that are sent as `null`, are then read as follows:
+- `session.zoom_block` without a block zooms (or unzooms) the active window's focused pane;
+  `session.close_window` without a window closes the active window and answers only `revision`;
+- `session.focus_block` and `session.set_block_label` without `block_id` or `window_id` answer `input:
+  validating: block_id is required`; `session.focus_window` and `session.set_window_label` without
+  `window_id`, `input: validating: window_id is required`;
+- `session.new_window` and `session.new_split` without a layout answer `input: validating: layout is
+  required`;
+- `session.describe_block` names the block it did not find as `block not found: ID`, the zero block ID
+  when none was sent;
+- `block.event` without `event` answers `event is required`, and with an event that has no `type`,
+  `netapi: decoding args for "block.event": event type is required`, before the block is looked up;
+- `data.connect` with an empty `data_ref_id` answers `invalid data reference: reference is empty`. Then
+  the block is looked up (without one, `block not found:` and the zero block ID), and only then is the
+  reference's format checked.
+
 ### TREE-ATTACH-003: What counts as attached
 Verification: unit, conformance
 Source: rex-observed. Attachment belongs to one connection: another connection of the same user is not

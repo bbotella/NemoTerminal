@@ -1,0 +1,42 @@
+# covers: TREE-M-REQUIRED-001
+# Requests that leave out fields get the reference's answers.
+cli new work
+cli ls -q
+stdoutvar SID
+cli window new -s work second
+cli split -s work
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+
+# The schema check names every missing field, in the schema's order.
+! ctl call w session.move_block '{"session_id":"'$SID'"}'
+stdout '"message": "validating input: validating root: required: missing properties: \[\\"block_id\\" \\"anchor_block_id\\"\]"'
+! ctl call w session.new_split '{"session_id":"'$SID'"}'
+stdout 'missing properties: \[\\"direction\\" \\"side\\" \\"layout\\"\]'
+! ctl call w session.float_block '{"session_id":"'$SID'"}'
+stdout 'missing properties: \[\\"block_id\\" \\"bounds\\"\]'
+# null is present; then the method's own check.
+! ctl call w session.describe_block '{"session_id":"'$SID'","block_id":null}'
+stdout '"message": "block not found: block:00000000-0000-0000-0000-000000000000"'
+! ctl call w session.focus_block '{"session_id":"'$SID'","block_id":null}'
+stdout '"message": "input: validating: block_id is required"'
+! ctl call w session.set_window_label '{"session_id":"'$SID'","window_id":null}'
+stdout '"message": "input: validating: window_id is required"'
+! ctl call w session.new_window '{"session_id":"'$SID'"}'
+stdout '"message": "input: validating: layout is required"'
+! ctl call w session.transfer_window '{"session_id":"'$SID'"}'
+stdout '"message": "window_id is required"'
+! ctl call w block.event '{"session_id":"'$SID'","block_id":"block:01a288ff-ebdf-7484-8883-9bec7a0ed21c"}'
+stdout '"message": "event is required"'
+! ctl call w data.connect '{"session_id":"'$SID'","block_id":"block:01a288ff-ebdf-7484-8883-9bec7a0ed21c"}'
+stdout '"message": "invalid data reference: reference is empty"'
+! ctl call w data.connect '{"session_id":"'$SID'","data_ref_id":"a b"}'
+stdout '"message": "block not found: block:00000000-0000-0000-0000-000000000000"'
+
+# Without a pane or window, zoom and close act on the active window.
+ctl call w session.zoom_block '{"session_id":"'$SID'"}'
+stdout '"zoomed": true'
+ctl call w session.close_window '{"session_id":"'$SID'"}'
+! stdout '"window_id"'
+cli window ls -s work -q
+stdout -count=1 'window:'

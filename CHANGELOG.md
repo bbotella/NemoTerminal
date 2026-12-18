@@ -7,6 +7,10 @@ Each release's section is also its notes on GitHub.
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
   does (TREE-M-COMPLETE-001).
 - `session.help` gives a session's view of the API, in Rex's order and with its schemas (SRV-API-004).
+- Requests that leave out required fields get Rex's answers: `validating input: … missing properties`
+  for session methods, and Rex's own messages where its methods word them. Without a pane or window,
+  `session.zoom_block` and `session.close_window` act on the active window, as in Rex (DEV-061,
+  TREE-M-REQUIRED-001).
 - `target.resolve` refuses unknown and repeated kinds, reports a bad `context` ID with Rex's message, and
   ignores space around a query, as Rex does.
 

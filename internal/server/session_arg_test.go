@@ -124,3 +124,20 @@ func TestSessionArgListsKnown(t *testing.T) {
 		}
 	}
 }
+
+// covers: TREE-M-REQUIRED-001
+func TestCheckRequired(t *testing.T) {
+	f := readFields([]byte(`{"session_id":"x","block_id":null}`))
+	if perr := checkRequired("session.describe_block", f); perr != nil {
+		t.Errorf("null block_id counts as present: %v", perr)
+	}
+	perr := checkRequired("session.move_block", readFields([]byte(`{}`)))
+	if perr == nil || perr.Message != `validating input: validating root: required: missing properties: ["block_id" "anchor_block_id"]` {
+		t.Errorf("move_block: %v", perr)
+	}
+	for _, m := range []string{"session.transfer_window", "session.attach_all", "target.complete", "block.event", "session.view"} {
+		if perr := checkRequired(m, readFields([]byte(`{}`))); perr != nil {
+			t.Errorf("%s: %v", m, perr)
+		}
+	}
+}

@@ -58,8 +58,8 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, perr // TREE-ID-002: no session_id names the zero session
 	}
-	if !reDataName.MatchString(req.DataRefID) {
-		return nil, proto.Errorf("bad_request", "invalid data_ref_id %q", req.DataRefID)
+	if req.DataRefID == "" {
+		return nil, proto.Errorf("bad_request", "invalid data reference: reference is empty") // TREE-M-REQUIRED-001
 	}
 	if req.Subprotocol != "" && !reDataName.MatchString(req.Subprotocol) {
 		return nil, proto.Errorf("bad_request", "invalid subprotocol %q", req.Subprotocol)
@@ -73,8 +73,15 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if !sess.clients[c] {
 		return nil, proto.Errorf("conflict", "attach to session %s first", sess.ID)
 	}
+	if req.BlockID == "" {
+		return nil, proto.Errorf("not_found", "block not found: block:00000000-0000-0000-0000-000000000000")
+	}
 	if b, _ := findAnyBlock(sess, req.BlockID); b == nil || b.term == nil {
 		return nil, proto.Errorf("not_found", "block %s not found in session %s", req.BlockID, sess.ID)
+	}
+	// The reference's format is checked once the block is known.
+	if !reDataName.MatchString(req.DataRefID) {
+		return nil, proto.Errorf("bad_request", "invalid data_ref_id %q", req.DataRefID)
 	}
 	return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
 }

@@ -70,6 +70,9 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.Layout == nil {
+		return nil, proto.Errorf("bad_request", "input: validating: layout is required")
+	}
 	if perr := layoutInputErr(req.Layout); perr != nil {
 		return nil, perr
 	}
@@ -130,6 +133,9 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 		return nil, proto.Errorf("bad_request", "input: validating: split ratio must be greater than 0 and less than 1")
 	}
 	ratio := splitRatio(req.Ratio)
+	if req.Layout == nil {
+		return nil, proto.Errorf("bad_request", "input: validating: layout is required")
+	}
 	if perr := layoutInputErr(req.Layout); perr != nil {
 		return nil, perr
 	}
@@ -291,10 +297,17 @@ func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.E
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.BlockID == "" && req.WindowID == "" {
+		// Sent as null, block_id reads as the zero ID (TREE-M-REQUIRED-001).
+		return nil, proto.Errorf("not_found", "block not found: block:00000000-0000-0000-0000-000000000000")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, b, _, perr := s.lookupBlock(req)
 	if perr != nil {
+		if perr.Code == "not_found" && req.BlockID != "" {
+			perr = proto.Errorf("not_found", "block not found: %s", req.BlockID)
+		}
 		return nil, perr
 	}
 	return o("block", s.placedBlockJSON(b), "api", terminalAPI()), nil
@@ -307,6 +320,9 @@ func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
+	}
+	if req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "input: validating: window_id is required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -331,6 +347,9 @@ func (s *Server) mFocusBlock(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.BlockID == "" && req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "input: validating: block_id is required")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, b, w, perr := s.lookupPlacedBlock(req)
@@ -353,6 +372,14 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	defer s.mu.Unlock()
 	if sess, _ := s.session(req.SessionID); sess != nil && len(sess.Windows) == 0 {
 		return nil, errNoWindows()
+	}
+	if req.BlockID == "" && req.WindowID == "" {
+		// No block: the active window's focused one (TREE-M-REQUIRED-001).
+		if sess, _ := s.session(req.SessionID); sess != nil {
+			if w := sess.activeWindow(); w != nil {
+				req.BlockID = w.Focused
+			}
+		}
 	}
 	sess, b, w, perr := s.lookupPlacedBlock(req.blockReq)
 	if perr != nil {
@@ -420,6 +447,9 @@ func (s *Server) mSetWindowLabel(c *conn, payload json.RawMessage) (any, *proto.
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	if req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "input: validating: window_id is required")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, perr := s.session(req.SessionID)
@@ -445,6 +475,9 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
+	}
+	if req.BlockID == "" && req.WindowID == "" {
+		return nil, proto.Errorf("bad_request", "input: validating: block_id is required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -563,6 +596,9 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, errNoWindows()
 	}
 	w := findWindow(sess, req.WindowID)
+	if req.WindowID == "" {
+		w = sess.activeWindow() // TREE-M-REQUIRED-001
+	}
 	if w == nil {
 		s.mu.Unlock()
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
@@ -576,6 +612,9 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
+	if req.WindowID == "" {
+		return o("revision", rev), nil // as the reference answers (TREE-M-REQUIRED-001)
+	}
 	return o("window_id", w.ID, "revision", rev), nil
 }
 
