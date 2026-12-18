@@ -236,15 +236,15 @@ func (b *Block) desiredJSON() []any {
 
 // requestSize records the size c asks of b, and applies it when c owns b
 // or nobody does (TERM-RESIZE-005). A request without a connection is
-// applied and not recorded; one from a client that has left the server
-// (the RESIZE of a data stream that outlived its control connection) is
-// dropped.
+// applied and not recorded. One from a client that has left the server, or
+// left b's session without following every session (the RESIZE of a data
+// stream that outlived its client's attachment), is dropped.
 func (s *Server) requestSize(c *conn, b *Block, d desiredSize) {
 	t := b.term
 	t.sizeMu.Lock()
 	defer t.sizeMu.Unlock()
 	s.mu.Lock()
-	if c != nil && !s.conns[c] {
+	if c != nil && (!s.conns[c] || (c.watch == "" && !s.inBlockSession(c, b))) {
 		s.mu.Unlock()
 		return
 	}
@@ -307,4 +307,17 @@ func (t *termBlock) applySize(d desiredSize, always bool) {
 		t.cellH.Store(uint32(*d.cellH))
 	}
 	t.resizeAnnounced(d.cols, d.rows)
+}
+
+// inBlockSession reports whether c is attached to the session holding b.
+// Called with s.mu held.
+func (s *Server) inBlockSession(c *conn, b *Block) bool {
+	for _, sess := range s.sessions {
+		if sess.clients[c] {
+			if f, _ := findAnyBlock(sess, b.ID); f == b {
+				return true
+			}
+		}
+	}
+	return false
 }

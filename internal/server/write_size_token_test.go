@@ -295,3 +295,36 @@ func TestResumeTokenNeverExposed(t *testing.T) {
 		t.Errorf("no session snapshot in %s (%v); the snapshot check proved nothing", ts.srv.snapDir, err)
 	}
 }
+
+// covers: TERM-RESIZE-005, ATTACH-SIZE-001
+// A data stream that outlives its client's attachment no longer asks for
+// sizes: its RESIZE is neither applied nor kept.
+func TestResizeAfterDetachIgnored(t *testing.T) {
+	ts := startServer(t, nil)
+	c := dial(t, ts)
+	cr := c.createSession("gone", cmdBlock("/bin/sh", "-c", "exec sleep 600"))
+	sid, bid := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	c.call("session.attach", map[string]any{"session_id": sid}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := c.OpenTerminal(ctx, sid, bid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	c.call("session.detach", map[string]any{"session_id": sid}, nil)
+	if err := d.Resize(ctx, 70, 15); err != nil {
+		t.Skipf("the stream ended with the detach: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond) // nothing to wait for: the RESIZE must change nothing
+	o := dial(t, ts)
+	o.call("session.attach", map[string]any{"session_id": sid}, nil)
+	var out struct {
+		Columns int   `json:"columns"`
+		Desired []any `json:"desired"`
+	}
+	o.call("block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "size"}, &out)
+	if out.Columns == 70 || len(out.Desired) != 0 {
+		t.Errorf("a RESIZE after detaching changed the block: %+v", out)
+	}
+}
