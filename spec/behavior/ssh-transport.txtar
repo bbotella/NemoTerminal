@@ -1,0 +1,35 @@
+# covers: SSH-ADDR-001 SSH-FIND-001 SSH-FIND-002 SSH-FIND-003 SSH-FWD-001 SSH-ERR-001
+# An ssh:// address reaches the server of another machine through the
+# system's ssh, starting it there when none runs.
+[!sshd] skip 'no sshd can run here'
+sshd
+
+cli -S ssh://$SSHUSER@far new remote
+cli -S ssh://$SSHUSER@far ls
+stdout '^remote '
+cli ls
+! stdout remote
+
+# Naming the far socket goes straight to it.
+cli -S ssh://$SSHUSER@far$FARRUN/server.sock ls
+stdout '^remote '
+
+# When the server there went away, the next command starts it again, and
+# it brings back its saved session.
+exec $FARBIN/nemo server stop
+cli -S ssh://$SSHUSER@far ls
+stdout '^remote '
+
+# Nothing listens at a named far socket.
+! cli -S ssh://$SSHUSER@far/tmp/no-such.sock ls
+[impl:nemo] stderr 'no server answered at /tmp/no-such.sock on '
+
+# Nothing answers at that port.
+! cli -S ssh://$SSHUSER@127.0.0.1:1 ls
+stderr 'ssh could not connect to'
+
+# With autostart off there, no server is started. (Another name, as this
+# second machine is the same one underneath.)
+sshd autostart=0
+! cli -S ssh://$SSHUSER@other ls
+stderr 'server is running on'

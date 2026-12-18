@@ -24,16 +24,29 @@ import (
 
 // Endpoint is a parsed server address.
 type Endpoint struct {
-	Network string // "unix"
-	Address string // socket path
+	Network string // "unix" or "ssh"
+	Address string // socket path; for ssh, ssh://[USER@]HOST[:PORT]
+	Socket  string // ssh: the far server's socket, when the address names one
+
+	// For ssh: where local forward sockets go (default: a per-user
+	// directory under the system's temporary one), and the file that
+	// remembers far sockets (none by default).
+	SSHDir, SSHCache string
 }
 
 func (e Endpoint) String() string {
+	if e.Network == "ssh" {
+		return e.Address + e.Socket
+	}
 	return "unix://" + (&url.URL{Path: e.Address}).EscapedPath()
 }
 
-// ParseEndpoint accepts "unix://PATH" (percent-encoded) or a bare path.
+// ParseEndpoint accepts "unix://PATH" (percent-encoded), a bare path, or
+// "ssh://[USER@]HOST[:PORT][/SOCKET]" (SSH-ADDR-001).
 func ParseEndpoint(s string) (Endpoint, error) {
+	if strings.HasPrefix(s, "ssh://") {
+		return parseSSH(s)
+	}
 	if strings.HasPrefix(s, "unix://") {
 		u, err := url.Parse(s)
 		if err != nil {
@@ -44,7 +57,7 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, ".") {
 		return Endpoint{Network: "unix", Address: s}, nil
 	}
-	return Endpoint{}, fmt.Errorf("unsupported endpoint %q (only unix sockets are supported)", s)
+	return Endpoint{}, fmt.Errorf("unsupported endpoint %q (unix sockets and ssh:// are supported)", s)
 }
 
 // Event is one event delivered on the connection.
@@ -66,6 +79,7 @@ type Conn struct {
 
 	events chan Event
 	done   chan struct{}
+	tunnel *tunnel // the ssh forward this connection goes through, if any
 }
 
 // DefaultClientInfo is how the nemo CLI identifies itself. Kind and name match
@@ -77,24 +91,50 @@ func DefaultClientInfo(version string) proto.ClientInfo {
 
 // Dial connects to a server and completes the hello/welcome handshake.
 func Dial(ctx context.Context, ep Endpoint, info proto.ClientInfo) (*Conn, error) {
-	ws, err := dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol)
-	if err != nil {
+	var t *tunnel
+	fail := func(ws interface{ CloseNow() error }, err error) (*Conn, error) {
+		if ws != nil {
+			ws.CloseNow()
+		}
+		if t != nil {
+			t.stop()
+		}
+		return nil, err
+	}
+	var ws *websocket.Conn
+	var err error
+	if ep.Network == "ssh" {
+		// Data connections go through the same forward (SSH-FWD-001).
+		far := ep
+		for refind := false; ; refind = true {
+			var cached bool
+			if t, ep, cached, err = openSSH(ctx, far, refind); err != nil {
+				return nil, err
+			}
+			if ws, err = dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol); err == nil {
+				break
+			}
+			t.stop()
+			remote := t.remote
+			t = nil
+			if !cached {
+				return nil, &SSHError{Msg: fmt.Sprintf("no server answered at %s on %s", remote, far.sshName())}
+			}
+		}
+	} else if ws, err = dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol); err != nil {
 		return nil, err
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes + 1024)
-	c := &Conn{ws: ws, endpoint: ep, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
+	c := &Conn{ws: ws, endpoint: ep, tunnel: t, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
 	if err := c.write(ctx, proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}); err != nil {
-		ws.CloseNow()
-		return nil, err
+		return fail(ws, err)
 	}
 	_, data, err := ws.Read(ctx)
 	if err != nil {
-		ws.CloseNow()
-		return nil, fmt.Errorf("handshake: %w", err)
+		return fail(ws, fmt.Errorf("handshake: %w", err))
 	}
 	if err := json.Unmarshal(data, &c.Welcome); err != nil || c.Welcome.Type != "welcome" {
-		ws.CloseNow()
-		return nil, fmt.Errorf("handshake: unexpected reply %q", truncate(data))
+		return fail(ws, fmt.Errorf("handshake: unexpected reply %q", truncate(data)))
 	}
 	go c.readLoop()
 	return c, nil
@@ -146,6 +186,9 @@ func (c *Conn) write(ctx context.Context, v any) error {
 
 func (c *Conn) readLoop() {
 	defer close(c.done)
+	if c.tunnel != nil {
+		defer c.tunnel.stop()
+	}
 	defer close(c.events)
 	for {
 		_, data, err := c.ws.Read(context.Background())
@@ -265,7 +308,11 @@ func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Close ends the connection with a normal closure (PROTO-LIFE-001).
 func (c *Conn) Close() error {
-	return c.ws.Close(websocket.StatusNormalClosure, "")
+	err := c.ws.Close(websocket.StatusNormalClosure, "")
+	if c.tunnel != nil {
+		c.tunnel.stop()
+	}
+	return err
 }
 
 func truncate(b []byte) string {

@@ -78,7 +78,8 @@ func newServerStatusCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{
 		Use: "status", Short: "Show the server's status", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
+			// Never starts a server (CLI-CONN-001).
+			return g.run(cmd, false, func(ctx context.Context, c *clientcore.Conn) error {
 				return printStatus(ctx, cmd, c, asJSON, false)
 			})
 		},
@@ -102,6 +103,12 @@ func newWhoamiCmd(g *globals) *cobra.Command {
 }
 
 func printStatus(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, asJSON, who bool) error {
+	return printStatusStarted(ctx, cmd, c, asJSON, who, nil)
+}
+
+// printStatusStarted is printStatus whose JSON also says whether this
+// command started the server (CLI-START-001).
+func printStatusStarted(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, asJSON, who bool, started *bool) error {
 	var whoami struct {
 		Principal struct {
 			Display   string `json:"display"`
@@ -123,6 +130,9 @@ func printStatus(ctx context.Context, cmd *cobra.Command, c *clientcore.Conn, as
 	_ = c.Call(ctx, "server.version", nil, &version)
 	if asJSON {
 		out := map[string]any{}
+		if started != nil {
+			out["started"] = *started
+		}
 		var who map[string]any
 		_ = json.Unmarshal(whoRaw, &who)
 		for k, v := range who {

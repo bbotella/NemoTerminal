@@ -58,6 +58,10 @@ and nemo. Known open items, none blocking:
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
   the docs.
 
+## In progress: remote hosts (019)
+The `ssh://` transport and `server start` are done; next are the host list (DEV-057), `-H`, and `terminfo
+host` (DEV-025). See `features/019-remote-hosts/tasks.md`.
+
 ## Later (not phase 0)
-SSH and Tailscale transports, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo host` and `--system` (DEV-025), Windows, the
+The Tailscale transport, the shared and login servers, device policy, forwards and `cp` (with the file-transfer methods, DEV-026), `terminfo host` and `--system` (DEV-025), Windows, the
 compositor TUI (Option A), and phase 1 onwards (client core and native apps).

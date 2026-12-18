@@ -125,7 +125,7 @@ func newRoot(g *globals) *cobra.Command {
 		SilenceErrors: true,
 	}
 	pf := root.PersistentFlags()
-	pf.StringVarP(&g.server, "server", "S", "", "connect to SERVER, a server address")
+	pf.StringVarP(&g.server, "server", "S", "", "connect to SERVER: a socket path, unix://PATH, or ssh://[USER@]HOST[:PORT][/SOCKET]")
 	pf.StringVarP(&g.client, "client", "C", "", "target the client named CLIENT (its label or its ID)")
 	pf.BoolVar(&g.autostart, "autostart", true, "start a missing local server")
 	pf.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or on any one-shot request, after `DURATION`")
@@ -193,15 +193,21 @@ func defaultConfigPath() string {
 // endpoint picks the server: -S, then NEMO_SERVER/REX_SERVER, then the
 // default socket.
 func (g *globals) endpoint() (clientcore.Endpoint, bool, error) {
-	if g.server != "" {
-		ep, err := clientcore.ParseEndpoint(g.server)
-		return ep, false, err
+	s := g.server
+	if s == "" {
+		s = env("SERVER")
 	}
-	if s := env("SERVER"); s != "" {
-		ep, err := clientcore.ParseEndpoint(s)
-		return ep, false, err
+	if s == "" {
+		return defaultEndpoint(), true, nil
 	}
-	return defaultEndpoint(), true, nil
+	ep, err := clientcore.ParseEndpoint(s)
+	if ep.Network == "ssh" {
+		// Forwards and the far sockets they lead to live beside the
+		// local socket (SSH-FWD-001, SSH-FIND-003).
+		ep.SSHDir = filepath.Join(defaultRuntimeDir(), "ssh")
+		ep.SSHCache = filepath.Join(ep.SSHDir, "sockets.json")
+	}
+	return ep, false, err
 }
 
 // dial connects, starting the local server when allowed.
@@ -217,6 +223,10 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 	if err == nil {
 		rememberPane(conn, g.paneContext())
 		return conn, nil
+	}
+	var sshErr *clientcore.SSHError
+	if errors.As(err, &sshErr) || ep.Network == "ssh" {
+		return nil, &unreachable{fmt.Errorf("connecting to %s: %w", ep, err)}
 	}
 	if errors.Is(err, clientcore.ErrSocketPathTooLong) {
 		// CLI-CONN-003: no server could listen there either, so none is
@@ -247,7 +257,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 
 // startDetachedServer runs "nemo server run" in its own session, logging to
 // the state directory.
-func startDetachedServer() error {
+func startDetachedServer(runArgs ...string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -261,7 +271,7 @@ func startDetachedServer() error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(self, "server", "run")
+	cmd := exec.Command(self, append([]string{"server", "run"}, runArgs...)...)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// The server must not inherit pane variables of the shell that started it.

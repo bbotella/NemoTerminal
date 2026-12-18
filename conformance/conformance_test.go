@@ -135,6 +135,10 @@ func TestScenarios(t *testing.T) {
 			// [nativesnapshot] holds when the server under test can serve
 			// rex.data.terminal.v1: the reference, or a nemo built with
 			// libghostty-vt (DATA-TERM-001, DEV-005).
+			// [sshd] holds when a private sshd can run here (sshd_test.go).
+			if cond == "sshd" {
+				return haveSSHD(), nil
+			}
 			if cond == "nativesnapshot" {
 				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
 			}
@@ -210,6 +214,8 @@ func TestScenarios(t *testing.T) {
 			mu.Unlock()
 			env.Defer(func() { ctls.closeAll(env.WorkDir) })
 			env.Setenv("NEMO_TEST_SOCK", st.sock)
+			// SHORT is a directory with a path short enough for sockets.
+			env.Setenv("SHORT", sockDir)
 			env.Setenv("NEMO_TEST_CLI", cliBin)
 			return nil
 		},
@@ -228,6 +234,8 @@ func TestScenarios(t *testing.T) {
 			},
 			// ctl drives raw control connections (ctl_test.go).
 			"ctl": ctls.cmd,
+			// sshd starts a far machine reached over ssh (sshd_test.go).
+			"sshd": sshdCmd(serverBin),
 			// data opens and reads data connections (data_test.go).
 			"data": dataCmd(ctls),
 			// until DURATION REGEX cli ARGS... runs the CLI command until

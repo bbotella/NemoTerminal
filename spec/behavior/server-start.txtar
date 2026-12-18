@@ -1,0 +1,19 @@
+# covers: CLI-START-001
+# server start starts a detached server once and leaves a running one as it
+# is; server status never starts one.
+env NEMO_RUNTIME_DIR=$SHORT/own
+env REX_RUNTIME_DIR=$SHORT/own
+env NEMO_STATE_DIR=$WORK/ownstate
+! exec $NEMO_TEST_CLI server status
+! exists $SHORT/own/server.sock
+
+exec $NEMO_TEST_CLI server start --json
+stdout '"started": true'
+stdout '"endpoint": "unix://'$SHORT'/own/server.sock"'
+exec $NEMO_TEST_CLI server start
+stdout 'server running at unix://'$SHORT'/own/server.sock \(pid [0-9]+\)'
+exec $NEMO_TEST_CLI server start --json
+stdout '"started": false'
+exec $NEMO_TEST_CLI server status --json
+! stdout '"started":'
+exec $NEMO_TEST_CLI server stop

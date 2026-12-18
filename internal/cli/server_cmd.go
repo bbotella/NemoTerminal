@@ -22,8 +22,75 @@ import (
 
 func newServerCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "server", Short: "Run and manage the nemo server"}
-	cmd.AddCommand(newServerRunCmd(g), newServerStopCmd(g), newServerStatusCmd(g))
+	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g))
 	return cmd
+}
+
+// newServerStartCmd starts a detached server unless one already answers
+// (CLI-START-001).
+func newServerStartCmd(g *globals) *cobra.Command {
+	var asJSON, exitEmpty, restore bool
+	var stateDir, config, logLevel string
+	c := &cobra.Command{
+		Use:   "start",
+		Short: "Start a server in the background, unless one is running",
+		Long: "Start a detached server on your socket. When one already answers there, it is left as it is,\n" +
+			"and the options given here do not change it.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, cancel := g.ctx(cmd.Context())
+			defer cancel()
+			conn, err := g.dial(ctx, false)
+			started := false
+			if err != nil {
+				if _, isDefault, _ := g.endpoint(); !isDefault {
+					return err
+				}
+				var args []string
+				f := cmd.Flags()
+				for _, name := range []string{"state-dir", "config", "exit-empty", "restore", "log-level"} {
+					if fl := f.Lookup(name); fl.Changed {
+						args = append(args, "--"+name+"="+fl.Value.String())
+					}
+				}
+				if err := startDetachedServer(args...); err != nil {
+					return exitErr(1, fmt.Errorf("starting server: %w", err))
+				}
+				started = true
+				ep, _, _ := g.endpoint()
+				for {
+					if conn, err = clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version)); err == nil {
+						break
+					}
+					if ctx.Err() != nil {
+						return &unreachable{fmt.Errorf("the server started, but did not answer at %s: %w", ep, err)}
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			defer conn.Close()
+			if asJSON {
+				return printStatusStarted(ctx, cmd, conn, true, false, &started)
+			}
+			var st struct {
+				PID int `json:"pid"`
+			}
+			if err := conn.Call(ctx, "server.status", nil, &st); err != nil {
+				return err
+			}
+			ep, _, _ := g.endpoint()
+			fmt.Fprintf(cmd.OutOrStdout(), "nemo server running at %s (pid %d)\n", ep, st.PID)
+			return nil
+		},
+	}
+	f := c.Flags()
+	f.BoolVar(&asJSON, "json", false, "write the server's status as JSON, with \"started\" saying whether this command started it")
+	f.StringVar(&stateDir, "state-dir", "", "for a new server: keep saved sessions and other server files under DIR")
+	f.StringVar(&config, "config", "", "for a new server: load init.lua from PATH")
+	f.BoolVar(&exitEmpty, "exit-empty", false, "for a new server: shut down once the last session and client are gone")
+	f.BoolVar(&restore, "restore", true, "for a new server: bring back saved sessions")
+	f.StringVar(&logLevel, "log-level", "info", "for a new server: log level")
+	return c
 }
 
 func newServerRunCmd(g *globals) *cobra.Command {

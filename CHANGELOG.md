@@ -4,6 +4,12 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
+- Servers on other machines over SSH: `-S ssh://[USER@]HOST[:PORT][/SOCKET]` (or `NEMO_SERVER`) logs in
+  with your own `ssh`, keys and configuration, starts your server there if none runs, and forwards a local
+  socket to it. It works whether the far machine runs nemo or Rex (SSH-ADDR-001, SSH-FIND-001 to 003,
+  SSH-FWD-001, SSH-ERR-001).
+- `nemo server start [--json]` starts a background server unless one is running (CLI-START-001).
+  `nemo server status` no longer starts a server when none is running; it fails, as Rex's does.
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
   does (TREE-M-COMPLETE-001).
 - Undoable closes: `block.close`, `session.close_window` and `session.destroy` with `undoable: true`
