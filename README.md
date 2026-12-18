@@ -141,8 +141,10 @@ make ghostty
 PKG_CONFIG_PATH=<the path it prints> go build -tags ghostty -o nemo ./cmd/nemo
 ```
 
-Release binaries will switch to libghostty-vt once the remaining gaps listed in
-[`spec/architecture/libghostty-vt.md`](spec/architecture/libghostty-vt.md) are closed.
+With libghostty-vt, nemo also serves Rex's own attach stream (`rex.data.terminal.v1`), and compresses a
+quiet pane's history: eight full scrollbacks take about 41 MiB once quiet, against 154 MiB with cvt.
+Release binaries will be built with it; see
+[`spec/architecture/libghostty-vt.md`](spec/architecture/libghostty-vt.md) for the measurements and the plan.
 
 ## Development
 
