@@ -123,7 +123,8 @@ func notImplementedCmd(use, short string) *cobra.Command {
 // noServerError rewrites a failed dial into a message that says what to do.
 func noServerError(ep clientcore.Endpoint, isDefault, autostartOff bool, err error) error {
 	// EINVAL is what connect gives for a path too long for a socket.
-	if ep.Network != "unix" || !(errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EINVAL)) {
+	tooLong := errors.Is(err, clientcore.ErrSocketPathTooLong)
+	if ep.Network != "unix" || !(tooLong || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EINVAL)) {
 		return err
 	}
 	switch {
@@ -132,8 +133,14 @@ func noServerError(ep clientcore.Endpoint, isDefault, autostartOff bool, err err
 	case isDefault:
 		return fmt.Errorf("no nemo server is listening on %s; start one with: nemo server run", ep.Address)
 	}
-	return fmt.Errorf("no nemo server is listening on %s. nemo starts a server by itself only on your default socket, in %s, so it did not start one for this path.\nTo serve this path, run: nemo server run --listen %s",
-		ep.Address, filepath.Dir(defaultEndpoint().Address), ep.Address)
+	msg := fmt.Sprintf("no nemo server is listening on %s. nemo starts a server by itself only on your default socket, in %s, so it did not start one for this path.",
+		ep.Address, filepath.Dir(defaultEndpoint().Address))
+	if tooLong {
+		// No server can listen there, so the way to serve it is no help
+		// (CLI-CONN-003).
+		return fmt.Errorf("%s\n%w; use a shorter path", msg, err)
+	}
+	return fmt.Errorf("%s\nTo serve this path, run: nemo server run --listen %s", msg, ep.Address)
 }
 
 // ---- shared helpers ---------------------------------------------------------

@@ -52,7 +52,7 @@ stderr 'client target default not found'
 ! cli client inspect nosuch
 stderr 'client target "nosuch" not found'
 
-! cli -S $WORK/none.sock ls
+! cli -S /tmp/nemo-conformance-none.sock ls
 stderr 'no (Rex|nemo) server is .*none\.sock'
 stderr 'server run --listen .*none\.sock'
 

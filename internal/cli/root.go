@@ -222,8 +222,8 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 		// CLI-CONN-003: no server could listen there either, so none is
 		// started; the no-server message says what the reference says,
 		// and the reason follows it.
-		if !start || !g.autostart || !isDefault {
-			return nil, &unreachable{fmt.Errorf("%w\n%w; use a shorter path", noServerError(ep, isDefault, !g.autostart, syscall.EINVAL), err)}
+		if !isDefault {
+			return nil, &unreachable{noServerError(ep, isDefault, !g.autostart, err)}
 		}
 		// The default socket's path comes from the home or state
 		// directory, so the way out is a shorter one, or another socket.

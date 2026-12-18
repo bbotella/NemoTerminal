@@ -263,10 +263,11 @@ reference, given one for its default socket, retries until its timeout and then 
 invalid argument` (seen when a CI runner's long temporary directory was the home; no scenario can
 lengthen the reference's default path); for another path it gives its no-server message (CLI-CONN-001). nemo never waits, and
 names the path, its length and the limit:
-- for a path that is not the default socket, or with `--autostart=false`, the CLI-CONN-001 message comes
-  first and this explanation follows it, with exit 4;
+- for a path that is not the default socket, the first sentence of the CLI-CONN-001 message comes first
+  and this explanation follows it, with exit 4; the `server run --listen` advice is left out, since no
+  server could listen there;
 - for the default socket, nemo starts no server and exits 4 with the explanation and how to choose a
-  shorter path;
+  shorter path, whatever `--autostart` says;
 - `nemo server run` fails before it creates anything on disk.
 
 ### CLI-STUB-001: Commands the reference has not implemented

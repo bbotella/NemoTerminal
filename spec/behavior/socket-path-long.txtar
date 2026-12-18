@@ -7,6 +7,7 @@ env LONG=$WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ! cli -S unix://$LONG --timeout 30s ls
 stderr 'no nemo server is listening on .*/s\.sock'
 stderr 'socket path too long: .*/s\.sock is [0-9]+ bytes, and this system allows at most 10[37]; use a shorter path'
+! stderr 'To serve this path'
 ! cli server run --listen $LONG
 stderr 'socket path too long'
 ! exists $WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -15,4 +16,6 @@ stderr 'socket path too long'
 env NEMO_RUNTIME_DIR=$WORK/long-socket-path-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ! exec $NEMO_TEST_CLI ls
 stderr 'socket path too long: .* is [0-9]+ bytes'
+stderr 'set NEMO_RUNTIME_DIR to a shorter directory'
+! exec $NEMO_TEST_CLI --autostart=false ls
 stderr 'set NEMO_RUNTIME_DIR to a shorter directory'
