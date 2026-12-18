@@ -109,6 +109,26 @@ func TestScrollbackBounds(t *testing.T) {
 	}
 }
 
+// One long soft-wrapped line is bounded row by row like any other, on every
+// engine, and the rows kept unwrap into the end of that line.
+//
+// covers: TERM-VT-001
+func TestScrollbackLongLine(t *testing.T) {
+	const limit = 2000
+	term := New(Options{Cols: 80, Rows: 5, ScrollbackLines: limit})
+	defer term.Close()
+	line := strings.Repeat("0123456789abcdef", 32<<10) // 512 KiB, 6,554 rows
+	term.Write([]byte(line))
+	text, err := term.Format(FormatOptions{Unwrap: true, Limit: 1 << 20})
+	if err != nil || strings.Contains(text, "\n") || !strings.HasSuffix(line, text) {
+		t.Fatalf("unwrapped long line: %d bytes, err %v", len(text), err)
+	}
+	lo, hi := scrollbackRange(term, limit)
+	if rows := (len(text)+79)/80 - 5; rows < lo || rows > hi {
+		t.Fatalf("%d rows of scrollback, want %d to %d", rows, lo, hi)
+	}
+}
+
 // covers: TERM-VT-001 (replies are written back and never block Write)
 func TestRepliesDoNotBlock(t *testing.T) {
 	var replies syncBuf
@@ -194,17 +214,6 @@ func TestSnapshotAltScreen(t *testing.T) {
 
 // asCVT returns the cvt engine behind term, or skips a test that checks
 // cvt's own bookkeeping when another engine is built in (the ghostty tag).
-// knownGap skips a test whose check the libghostty-vt engine does not meet
-// yet: gap is the numbered item under "Test results" in
-// spec/architecture/libghostty-vt.md, to be closed before release builds
-// switch to the ghostty tag. Under cvt the test runs as before.
-func knownGap(t testing.TB, gap int, what string) {
-	t.Helper()
-	if Engine != "cvt" {
-		t.Skipf("known %s gap %d (spec/architecture/libghostty-vt.md): %s", Engine, gap, what)
-	}
-}
-
 func asCVT(t testing.TB, term Terminal) *cvtTerm {
 	t.Helper()
 	ct, ok := term.(*cvtTerm)

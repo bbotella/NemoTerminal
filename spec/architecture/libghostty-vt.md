@@ -119,18 +119,25 @@ same tag):
 |---|---|
 | `internal/server` | all pass |
 | conformance, nemo mode | all pass, including the reference goldens for `capture --format html`/`vt` and `clear` |
-| `internal/vt` | 3 failures, listed below (the same with `-race`, which reports no races); tests that inspect cvt's internals skip through `asCVT` |
+| `internal/vt` | all pass, with `-race` too (after the three gaps below were closed); `TestScrollbackBounds` and `TestFormatMatchesReference` inspect cvt's internals and skip through `asCVT` |
 | `FuzzFormat`, `FuzzReflow` under the tag, 20 s each | no crash in about 3 million inputs each. Both reach their cvt-only checks after the first write or resize and then skip, so this tests that the library survives arbitrary input, not that its output is right |
 | default build, `make check`, and `CGO_ENABLED=0 go build ./...` | pass, unchanged |
 
-The three `internal/vt` failures by cause, and the gaps fixed during the spike. Under the tag, the
-three tests skip with a pointer to their item here (`knownGap`), so that `make ghostty-test` can gate CI;
-under cvt they run as before. Each must be closed, or the test or spec corrected, before release builds
-switch to the tag (step 6 below); until then they hold for the libghostty-vt engine (CFG-SET-005):
-1. **Engine: the scrollback line limit is approximate** (`TestFormatWhileWriting`). libghostty-vt prunes
-   history a page at a time, so a 50-line limit keeps 100. The 64 MiB byte limit also binds sooner than
-   in cvt, because the library stores every cell of a row: at 80 columns, 64 MiB holds about 96,000
-   rows, a little under TERM-VT-001's 100,000. The reference shares this behaviour.
+The spike left three `internal/vt` failures, which skipped under the tag until they were settled
+(plan step 2). All three are now closed, two of them by recording the reference's behaviour in a
+scenario and one by a spec change, and no test skips for a known gap any more:
+1. **Closed by a spec change: the scrollback bounds** (`TestFormatWhileWriting`). libghostty-vt keeps
+   history in pages and prunes the oldest page whole while a bound is passed, and the line limit it
+   applies is never less than one page (about 590 rows at 80 columns, 1,170 at 40). So a 50-line limit
+   keeps up to one page, and the history swings by a page around any limit: measured at 80 columns
+   with a 1,000-line limit, 408 to 999 rows. Pages store every cell of a row, so the 64 MiB budget binds
+   first in practice: about 96,000 rows at 80 columns, 38,600 at 200 (cvt keeps 100,000 at both). The
+   reference shares this behaviour. TERM-VT-001 now states two bounds every engine keeps (100,000 rows
+   and 64 MiB, rows dropped only from the oldest end) and then what each engine promises within them:
+   cvt keeps exactly the line limit and guarantees the 100,000-row floor for rows under about 600 bytes;
+   libghostty-vt keeps at most the line limit or one page and can hold a page fewer, and its budget
+   holds fewer rows. The test now checks, on both engines, that rendering while the program writes
+   never shows a torn row or a gap, and the row count each engine promises.
 2. **Closed: vt extras** (`TestVTExtras`; `spec/behavior/vt-extras.txtar`, recorded against Rex 1.0.1).
    - The OSC 7 that the pwd extra writes carries a NUL before its ST. The cause is in libghostty-vt
      1.1.0: the terminal stores the directory with its C string terminator and the formatter writes it
@@ -257,10 +264,13 @@ no C toolchain; builds with the tag carry both engines, default to libghostty-vt
 configuration away (`terminal.engine`, CFG-SET-005).
 1. (Done) Keep the `ghostty` tag and `make ghostty` / `make ghostty-test` as opt-in. Add a CI job
    that builds the library for linux/amd64 and darwin/arm64, then runs `make ghostty-test`.
-2. Fix the gaps: report the OSC 7 NUL bug upstream; settle the resize case and the G1 charset against the
-   reference; decide whether TERM-VT-001's "at least 100,000 lines" stays a requirement or becomes
-   "64 MiB of pages", as the reference behaves; make the cvt-only unit tests engine-neutral where they
-   test behaviour rather than cvt's bookkeeping.
+2. (Done, but for filing the upstream report) Fix the gaps: report the OSC 7 NUL bug upstream (drafted,
+   awaiting the maintainer's review; the adapter works around it); settle the resize case and the G1
+   charset against the reference (both recorded; cvt changed to match); restate TERM-VT-001's bounds so
+   that they hold for both engines (a line limit and a 64 MiB budget for all, the 100,000-row floor for
+   cvt only); make the cvt-only unit tests engine-neutral where they test behaviour rather than cvt's
+   bookkeeping (the long-line bound now has an engine-neutral test; `TestScrollbackBounds` and
+   `TestFormatMatchesReference` stay cvt-only, as they check its byte accounting and packed rows).
 3. Add a memory workload to tools/bench that samples RSS after an idle period, and tune idle compression
    until a quiet block sits near cvt's footprint.
 4. (Done, see "Closing DEV-005") Implement `rex.data.terminal.v1` with `NativeSnapshot` behind the tag.

@@ -6,7 +6,9 @@ package vt
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -69,14 +71,30 @@ func TestFormatStopsAtTheLimit(t *testing.T) {
 	}
 }
 
+// scrollbackRange is how many rows of scrollback term promises to hold once
+// more than limit rows have gone past (TERM-VT-001): cvt exactly limit;
+// libghostty-vt drops whole pages, so it holds at most the limit or one
+// page, whichever is more, and up to a page fewer. A page holds about 590
+// rows at 80 columns and 1,170 at 40; 1,200 bounds both.
+func scrollbackRange(term Terminal, limit int) (lo, hi int) {
+	if EngineOf(term) == "libghostty-vt" {
+		const page = 1200
+		return max(0, limit-page), max(limit, page)
+	}
+	return limit, limit
+}
+
 // Format renders a snapshot while the program goes on writing (run with
-// -race): the scrollback lines it reads are never written over.
+// -race): the scrollback lines it reads are never written over, rows go
+// only from the oldest end, and the scrollback holds what the engine
+// promises.
 //
-// covers: TERM-FORMAT-008
+// covers: TERM-FORMAT-008, TERM-VT-001
 func TestFormatWhileWriting(t *testing.T) {
-	knownGap(t, 1, "the scrollback line limit is kept a page at a time")
-	term := New(Options{Cols: 40, Rows: 5, ScrollbackLines: 50})
+	const limit, rows = 50, 5
+	term := New(Options{Cols: 40, Rows: rows, ScrollbackLines: limit})
 	defer term.Close()
+	minHist, maxHist := scrollbackRange(term, limit)
 	for i := 0; i < 100; i++ {
 		fmt.Fprintf(term, "line %03d %s\r\n", i, strings.Repeat("x", i%30))
 	}
@@ -84,16 +102,39 @@ func TestFormatWhileWriting(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 2000; i++ {
-			fmt.Fprintf(term, "\x1b[3%dmmore %04d %s\r\n", i%8, i, strings.Repeat("y", i%35))
+			fmt.Fprintf(term, "\x1b[3%dmmore %04d %s\r\n", i%8, i, strings.Repeat("y", i%30))
 		}
 	}()
+	sgr := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	row := regexp.MustCompile(`^(?:line (\d{3}) (x*)|more (\d{4}) (y*))$`)
 	for i := 0; i < 200; i++ {
 		s, err := term.Format(FormatOptions{Format: FormatVT})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(s, "\r\n"); n != 54 {
-			t.Fatalf("%d rows, want 55", n+1)
+		lines := strings.Split(sgr.ReplaceAllString(s, ""), "\r\n")
+		if h := len(lines) - rows; h < minHist || h > maxHist {
+			t.Fatalf("%d rows of scrollback, want %d to %d", h, minHist, maxHist)
+		}
+		// Every row is whole, and they follow one another: rows are
+		// dropped from the top only. The cursor's row is the blank last.
+		prev := -1
+		for j, l := range lines[:len(lines)-1] {
+			m := row.FindStringSubmatch(l)
+			if m == nil {
+				t.Fatalf("row %d is torn: %q", j, l)
+			}
+			n, _ := strconv.Atoi(m[1] + m[3])
+			if m[3] != "" {
+				n += 100
+			}
+			if prev >= 0 && n != prev+1 || len(m[2]) != n%30 && m[1] != "" || m[3] != "" && len(m[4]) != (n-100)%30 {
+				t.Fatalf("row %d: %q after line %d", j, l, prev)
+			}
+			prev = n
+		}
+		if last := lines[len(lines)-1]; last != "" {
+			t.Fatalf("last row %q", last)
 		}
 	}
 	<-done

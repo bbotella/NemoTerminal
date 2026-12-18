@@ -80,14 +80,25 @@ client's `env` option cannot set either variable, also when the setting leaves t
 ### TERM-VT-001: Terminal state
 Verification: unit
 Every byte the process writes MUST be fed, in order, to the block's VT emulator (`internal/vt`; the engine is
-chosen by CFG-SET-005), which keeps the screen, the alternate screen and the scrollback (up to 64 MiB of text, at least 100,000
-lines). Replies the emulator generates (DA, DSR, …) MUST be written back to the PTY. The scrollback keeps
-the newest 100,000 rows, and drops older rows sooner when the rows it keeps would take more than 64 MiB
-(67108864 bytes), counting their text, cell widths, style runs and a fixed header per row, and each style and hyperlink
-(with its URL and parameters) once while any kept row uses it (nemo-choice): rows that average under about 600 bytes, as rows of up to a few hundred columns do, all fit.
-A soft-wrapped line is bounded the same way, row by row, however long it is. Rows are stored compactly: a
-row of plain text takes about its length in bytes plus a header, and styles are stored once per run of
-cells that share them.
+chosen by CFG-SET-005), which keeps the screen, the alternate screen and the scrollback. Replies the emulator
+generates (DA, DSR, …) MUST be written back to the PTY.
+
+The scrollback has two bounds, which every engine MUST keep: a line limit (100,000 rows) and a memory budget
+of 64 MiB (67108864 bytes). Rows leave it only from the oldest end, and a soft-wrapped line is bounded the same
+way, row by row, however long it is. How many rows the budget holds, and how closely the line limit is kept,
+depend on the engine:
+- cvt keeps exactly the newest 100,000 rows, and drops older rows sooner only when the rows it keeps would
+  take more than 64 MiB, counting their text, cell widths, style runs and a fixed header per row, and each
+  style and hyperlink (with its URL and parameters) once while any kept row uses it (nemo-choice). Rows are
+  stored compactly: a row of plain text takes about its length in bytes plus a header, and styles are stored
+  once per run of cells that share them. Rows that average under about 600 bytes, as rows of up to a few
+  hundred columns do, all fit, so cvt guarantees at least 100,000 rows: that floor is cvt's alone.
+- libghostty-vt keeps the scrollback in pages of rows and drops its oldest page whole when either bound is
+  passed. A page holds from a few hundred rows (at 80 columns, about 590) to over a thousand at narrow
+  widths, and the line limit is never less than one page; so the scrollback holds at most the line limit or
+  one page, whichever is more, and just after a page goes it can hold up to a page fewer. Pages store every
+  cell of a row, so the budget binds sooner than in cvt: about 96,000 rows at 80 columns and 38,000 at 200.
+  The reference keeps its scrollback the same way (spec/architecture/libghostty-vt.md, gap 1).
 
 ### TERM-WRITE-001: block.method write
 Verification: diff
