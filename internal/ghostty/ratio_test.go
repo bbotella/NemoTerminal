@@ -107,7 +107,7 @@ func TestRatiosMirrored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newModel(v.Windows[0].tiled(), 200, 60)
+	m := newModel(v.Windows[0].Tiled(), 200, 60)
 	f := &Fake{}
 	b := newBridge(f)
 	m.termToBlock = func(term string) string {
@@ -139,7 +139,7 @@ func TestRatiosMirrored(t *testing.T) {
 func TestEvenRatiosNeedNoResize(t *testing.T) {
 	view := oneWindow(split("horizontal", leaf("a"), leaf("b")))
 	v, _ := ParseView([]byte(view))
-	m := newModel(v.Windows[0].tiled(), 200, 60)
+	m := newModel(v.Windows[0].Tiled(), 200, 60)
 	f := &Fake{}
 	b := newBridge(f)
 	f.OnResize = func(string, Direction, int) { t.Error("an even split was resized") }
@@ -154,7 +154,7 @@ func TestReach(t *testing.T) {
 	v, _ := ParseView([]byte(oneWindow(splitR("horizontal", 0.3,
 		splitR("horizontal", 0.5, leaf("a"), leaf("b")),
 		splitR("vertical", 0.5, splitR("horizontal", 0.5, leaf("c"), leaf("d")), leaf("e"))))))
-	root := v.Windows[0].tiled()
+	root := v.Windows[0].Tiled()
 	if got := reach(root.Split.Before, true); got != "" {
 		t.Errorf("before side reaches with %q, want none", got)
 	}
@@ -176,7 +176,7 @@ func TestRatiosSettleOncePerDepth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newModel(v.Windows[0].tiled(), 200, 60)
+	m := newModel(v.Windows[0].Tiled(), 200, 60)
 	f := &Fake{}
 	b := newBridge(f)
 	m.termToBlock = func(term string) string {
