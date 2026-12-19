@@ -85,7 +85,7 @@ func TestFinders(t *testing.T) {
 
 	// The sidebar's keys: down to the last row (the work session), Enter.
 	h.send("\x1b[98;10u") // shift+cmd+b
-	h.send("\x1b[F\r")     // End, Enter
+	h.send("\x1b[F\r")    // End, Enter
 	h.waitFor("the work session again", func(s string) bool { return !strings.Contains(s, "in other") })
 	h.waitFor("work in the status bar", func(s string) bool {
 		lines := strings.Split(s, "\n")

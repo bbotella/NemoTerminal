@@ -146,6 +146,10 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 			}
 		}
 	}()
+	// However the attach ends, the user's terminal gets back the modes the
+	// program may have set in it (the snapshot sets them too), and the
+	// cursor goes to a fresh line.
+	defer io.WriteString(out, leaveTerminal)
 	for {
 		select {
 		case <-winch:
@@ -153,14 +157,11 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 		case <-hup:
 			return nil
 		case code := <-exit:
-			// Leave the cursor on a fresh line in the user's terminal.
-			io.WriteString(out, "\x1b[0m\r\n")
 			if code != 0 {
 				return exitErr(code, fmt.Errorf("exit status %d", code))
 			}
 			return nil
 		case err := <-errc:
-			io.WriteString(out, "\x1b[0m\r\n")
 			if errors.Is(err, errDetached) {
 				return nil
 			}
@@ -170,3 +171,10 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 }
 
 var errDetached = errors.New("detached")
+
+// leaveTerminal undoes what a program shown by attach -b may have set in
+// the user's terminal: the input modes (keys, mouse, focus, paste), the
+// alternate screen (1047, which does nothing off it; 1049 would move the
+// cursor to wherever it was last saved), a hidden cursor and the colours.
+const leaveTerminal = "\x1b[?1l\x1b[?9l\x1b[?66l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l" +
+	"\x1b[?1015l\x1b[?1016l\x1b[?2004l\x1b[?1047l\x1b[?25h\x1b[0m\r\n"

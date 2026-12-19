@@ -212,6 +212,10 @@ func TestAttachOpenAndDetach(t *testing.T) {
 	attachWaitFor(t, 5*time.Second, "the bytes typed before Ctrl-] to reach the block", func() bool {
 		return strings.Contains(blockText(t, c, sid, bid), "rawbyte-before-detach")
 	})
+	// The user's terminal gets its modes back.
+	attachWaitFor(t, 5*time.Second, "the terminal's modes reset", func() bool {
+		return strings.Contains(screen.String(), leaveTerminal)
+	})
 	if strings.Contains(blockText(t, c, sid, bid), "AFTER-DETACH") {
 		t.Error("bytes typed after Ctrl-] reached the block")
 	}
