@@ -69,17 +69,13 @@ func (g *ghosttyTerm) View(all bool, f func(y int, row []Cell)) Cursor {
 	if d, err := v.rs.Dirty(); err != nil || d == libghostty.RenderStateDirtyFull {
 		all = true
 	}
-	colors, err := v.rs.Colors()
-	if err != nil {
-		return Cursor{}
-	}
 	if err := v.rs.RowIterator(v.ri); err != nil {
 		return Cursor{}
 	}
 	for y := 0; v.ri.Next(); y++ {
 		dirty, _ := v.ri.Dirty()
 		if all || dirty {
-			v.readRow(colors)
+			v.readRow(y)
 			f(y, v.row)
 			_ = v.ri.SetDirty(false)
 		}
@@ -105,13 +101,13 @@ func (g *ghosttyTerm) View(all bool, f func(y int, row []Cell)) Cursor {
 	return cur
 }
 
-// readRow fills v.row from the row v.ri is on.
-func (v *ghosttyView) readRow(colors *libghostty.RenderStateColors) {
+// readRow fills v.row from the row v.ri is on, row y of the viewport.
+func (v *ghosttyView) readRow(y int) {
 	v.row = v.row[:0]
 	if err := v.ri.Cells(v.rc); err != nil {
 		return
 	}
-	for v.rc.Next() {
+	for x := 0; v.rc.Next(); x++ {
 		c := uv.EmptyCell
 		if raw, err := v.rc.Raw(); err == nil {
 			switch w, _ := raw.Wide(); w {
@@ -119,6 +115,13 @@ func (v *ghosttyView) readRow(colors *libghostty.RenderStateColors) {
 				c = Cell{}
 			case libghostty.CellWideWide:
 				c.Width = 2
+			}
+			if link, _ := raw.HasHyperlink(); link {
+				// The render state has no links: the terminal, read
+				// right after the update, has.
+				if ref, err := v.t.GridRef(libghostty.Point{Tag: libghostty.PointTagViewport, X: uint16(x), Y: uint32(y)}); err == nil {
+					c.Link.URL, _ = ref.HyperlinkURI()
+				}
 			}
 		}
 		if c.Width != 0 {

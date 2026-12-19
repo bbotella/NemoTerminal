@@ -91,8 +91,28 @@ func TestViewCells(t *testing.T) {
 			if w := rows[2][5]; w.Content != "世" || w.Width != 2 || rows[2][6].Width != 0 {
 				t.Errorf("wide character cells: %+v %+v", w, rows[2][6])
 			}
+			if c := rows[3][0]; c.Link.URL != "" {
+				t.Errorf("cell without a link has %q", c.Link.URL)
+			}
 			if cur.X != 2 || cur.Y != 3 || !cur.Visible || cur.Shape != CursorBlock {
 				t.Errorf("cursor = %+v, want visible block at 2,3", cur)
+			}
+		})
+	}
+}
+
+// covers: TUI-RENDER-001
+func TestViewHyperlinks(t *testing.T) {
+	for _, eng := range viewEngines() {
+		t.Run(eng, func(t *testing.T) {
+			term := New(Options{Cols: 20, Rows: 2, Engine: eng})
+			defer term.Close()
+			term.Write([]byte("a \x1b]8;;https://example.com/x\x1b\\link\x1b]8;;\x1b\\ b"))
+			rows, _ := grab(term, false)
+			for x, want := range []string{"", "", "https://example.com/x", "https://example.com/x", "https://example.com/x", "https://example.com/x", "", ""} {
+				if got := rows[0][x].Link.URL; got != want {
+					t.Errorf("cell %d (%q) links to %q, want %q", x, rows[0][x].Content, got, want)
+				}
 			}
 		})
 	}

@@ -15,7 +15,8 @@ import (
 
 // Cell is one cell of the screen as View gives it: its text (a grapheme,
 // or "" for an empty cell and for the columns a wide character covers
-// after its first), its width, style and hyperlink. Colours are kept as
+// after its first), its width, style and hyperlink (its URL; only cvt
+// keeps the link's parameters, such as id). Colours are kept as
 // the program set them: nil for the default, an indexed colour for the
 // palette, RGB otherwise, so that whoever draws can use its own palette.
 type Cell = uv.Cell
