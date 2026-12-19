@@ -85,6 +85,32 @@ type Divider struct {
 	X, Y, Len int
 	Vertical  bool
 	Layer     int
+	// The split it divides, as session.resize_pane names it: its
+	// direction, a block on each side, and the cells it shares along its
+	// direction (from Start, Size of them, the divider's included).
+	Direction     string
+	Before, After string
+	Start, Size   int
+}
+
+// Ratio is the split ratio that puts the divider at p, a column for a
+// vertical divider and a row for a horizontal one; each side keeps at
+// least one cell.
+func (d Divider) Ratio(p int) float64 {
+	avail := d.Size - 1
+	if avail < 2 {
+		return 0.5
+	}
+	before := min(max(p-d.Start, 1), avail-1)
+	return float64(before) / float64(avail)
+}
+
+// On reports whether the cell (x, y) is on the divider.
+func (d Divider) On(x, y int) bool {
+	if d.Vertical {
+		return x == d.X && y >= d.Y && y < d.Y+d.Len
+	}
+	return y == d.Y && x >= d.X && x < d.X+d.Len
 }
 
 // Frame is the border around a floating layer, its label on top.
@@ -222,14 +248,16 @@ func (l *Layout) tile(n *clientcore.Node, r Rect, layer int, focused string) {
 		a, b := share(r.W, n.Split.Ratio)
 		l.tile(n.Split.Before, Rect{r.X, r.Y, a, r.H}, layer, focused)
 		if b > 0 {
-			l.Dividers = append(l.Dividers, Divider{X: r.X + a, Y: r.Y, Len: r.H, Vertical: true, Layer: layer})
+			l.Dividers = append(l.Dividers, Divider{X: r.X + a, Y: r.Y, Len: r.H, Vertical: true, Layer: layer,
+				Direction: n.Split.Direction, Before: n.Split.Before.FirstLeaf(), After: n.Split.After.FirstLeaf(), Start: r.X, Size: r.W})
 		}
 		l.tile(n.Split.After, Rect{r.X + a + 1, r.Y, b, r.H}, layer, focused)
 	default: // stacked
 		a, b := share(r.H, n.Split.Ratio)
 		l.tile(n.Split.Before, Rect{r.X, r.Y, r.W, a}, layer, focused)
 		if b > 0 {
-			l.Dividers = append(l.Dividers, Divider{X: r.X, Y: r.Y + a, Len: r.W, Layer: layer})
+			l.Dividers = append(l.Dividers, Divider{X: r.X, Y: r.Y + a, Len: r.W, Layer: layer,
+				Direction: n.Split.Direction, Before: n.Split.Before.FirstLeaf(), After: n.Split.After.FirstLeaf(), Start: r.Y, Size: r.H})
 		}
 		l.tile(n.Split.After, Rect{r.X, r.Y + a + 1, r.W, b}, layer, focused)
 	}

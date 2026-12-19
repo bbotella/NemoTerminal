@@ -98,6 +98,20 @@ type Drawer struct {
 	panes   map[string]*grid
 	started bool
 	cursor  cursorState
+	tabEnds []int // where each tab of the last frame ends, for TabAt
+}
+
+// TabAt returns the index of the tab drawn at column x of the tab bar in
+// the last frame, or -1.
+func (d *Drawer) TabAt(x int) int {
+	start := 0
+	for i, end := range d.tabEnds {
+		if x >= start && x < end {
+			return i
+		}
+		start = end
+	}
+	return -1
 }
 
 type cursorState struct {
@@ -451,6 +465,7 @@ func (d *Drawer) frame(s *Scene, f layout.Frame) {
 // tabBar draws the windows as tabs.
 func (d *Drawer) tabBar(s *Scene) {
 	r := s.Layout.TabBar
+	d.tabEnds = d.tabEnds[:0]
 	if r.Empty() {
 		return
 	}
@@ -481,6 +496,7 @@ func (d *Drawer) tabBar(s *Scene) {
 			mark = "•"
 		}
 		x += text(d.scratch, x, r.Y, r.X+r.W-x, " "+label+mark+" ", st)
+		d.tabEnds = append(d.tabEnds, x)
 		if x >= r.X+r.W {
 			break
 		}

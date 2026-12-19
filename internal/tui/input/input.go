@@ -19,12 +19,17 @@ import (
 // it counts as the Escape key.
 const EscDelay = 30 * time.Millisecond
 
-// PasteDelay is how long a bracketed paste may go without input before it
-// is taken as ended, its end marker lost; call EndPaste then.
-const PasteDelay = 2 * time.Second
+// PasteDelay is how long a bracketed paste may go without input before
+// what it gathered is passed on (FlushPaste), the paste staying open; and
+// PasteGiveUp how long before it is taken as ended, its end marker lost
+// (EndPaste), and what follows read as keys again.
+const (
+	PasteDelay  = 2 * time.Second
+	PasteGiveUp = 15 * time.Second
+)
 
 // MaxPaste is the most a Paste event holds; a longer paste comes as
-// several.
+// several, which a program sees as several pastes.
 const MaxPaste = 8 << 20
 
 // Kind says what an Event is.
@@ -95,6 +100,17 @@ func (r *Router) Flush() []Event { return r.events(r.dec.Flush()) }
 
 // Pasting reports whether a bracketed paste is open.
 func (r *Router) Pasting() bool { return r.pasting || r.dec.InPaste() }
+
+// FlushPaste passes on what an open paste has gathered so far, as a
+// Paste, and keeps the paste open: for a paste that stalled.
+func (r *Router) FlushPaste() []Event {
+	if !r.pasting || r.paste.Len() == 0 {
+		return nil
+	}
+	out := []Event{{Kind: Paste, Text: append([]byte(nil), r.paste.Bytes()...)}}
+	r.paste.Reset()
+	return out
+}
 
 // EndPaste ends an open paste whose end marker never came: what was
 // gathered comes out as a Paste, and what follows is read as keys.
@@ -190,20 +206,28 @@ func kitty(raw []byte) bool {
 }
 
 // PasteBytes returns the bytes for a paste into a pane: wrapped in bracketed
-// paste markers when the program asked for them, and without any marker
-// of its own inside, so the paste cannot end itself early.
+// paste markers when the program asked for them, and without any ESC, so
+// that pasted text can neither end the paste early nor send an escape
+// sequence of its own. Removing whole markers would not do: the bytes
+// around a removed marker can join into a new one.
 func PasteBytes(text []byte, bracketed bool) []byte {
-	// Removing one marker can join the bytes around it into another, so
-	// remove until none is left.
-	for bytes.Contains(text, pasteEnd) || bytes.Contains(text, pasteStart) {
-		text = bytes.ReplaceAll(text, pasteEnd, nil)
-		text = bytes.ReplaceAll(text, pasteStart, nil)
+	out := make([]byte, 0, len(text)+len(pasteStart)+len(pasteEnd))
+	if bracketed {
+		out = append(out, pasteStart...)
 	}
-	if !bracketed {
-		return text
+	for len(text) > 0 {
+		i := bytes.IndexByte(text, 0x1b)
+		if i < 0 {
+			out = append(out, text...)
+			break
+		}
+		out = append(out, text[:i]...)
+		text = text[i+1:]
 	}
-	out := append(append([]byte(nil), pasteStart...), text...)
-	return append(out, pasteEnd...)
+	if bracketed {
+		out = append(out, pasteEnd...)
+	}
+	return out
 }
 
 // Terminal modes the UI sets on the outer terminal.

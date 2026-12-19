@@ -6,6 +6,7 @@ package input
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/keymatch"
 )
@@ -77,10 +78,10 @@ func TestPaste(t *testing.T) {
 	if len(evs) != 2 || evs[0].Kind != Paste || string(evs[0].Text) != "paste" || evs[1].Kind != Key {
 		t.Fatalf("paste: %+v", evs)
 	}
-	if got := PasteBytes([]byte("a\x1b[201~b"), true); string(got) != "\x1b[200~ab\x1b[201~" {
+	if got := PasteBytes([]byte("a\x1b[201~b"), true); string(got) != "\x1b[200~a[201~b\x1b[201~" {
 		t.Errorf("bracketed paste %q", got)
 	}
-	if got := PasteBytes([]byte("a\x1b[200~b"), false); string(got) != "ab" {
+	if got := PasteBytes([]byte("a\x1b[200~b"), false); string(got) != "a[200~b" {
 		t.Errorf("plain paste %q", got)
 	}
 }
@@ -121,20 +122,39 @@ func TestPasteCannotEndItself(t *testing.T) {
 	text := []byte("a\x1b[20\x1b[201~1~b\x1b[2\x1b[200~00~c")
 	got := PasteBytes(text, true)
 	inner := got[len(pasteStart) : len(got)-len(pasteEnd)]
-	if bytes.Contains(inner, pasteEnd) || bytes.Contains(inner, pasteStart) {
-		t.Errorf("a marker is left inside the paste: %q", got)
+	if bytes.IndexByte(inner, 0x1b) >= 0 || string(inner) != "a[20[201~1~b[2[200~00~c" {
+		t.Errorf("the paste holds %q", inner)
+	}
+	if got := PasteBytes([]byte("plain\x1b[Atext"), false); string(got) != "plain[Atext" {
+		t.Errorf("unbracketed: %q", got)
+	}
+	// It takes time in proportion to the text: deeply nested pieces, 1 MiB.
+	n := 1 << 20 / 12
+	nested := append(append(bytes.Repeat([]byte("\x1b[20"), n), pasteEnd...), bytes.Repeat([]byte("1~"), n)...)
+	start := time.Now()
+	out := PasteBytes(nested, true)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("1 MiB took %v", d)
+	}
+	if bytes.IndexByte(out[len(pasteStart):len(out)-len(pasteEnd)], 0x1b) >= 0 {
+		t.Error("an ESC is left")
 	}
 }
 
 // covers: TUI-KEY-001
 func TestPasteWithoutEnd(t *testing.T) {
 	r := New(matcher(bind("ui.palette", "p")))
-	evs := r.Feed([]byte("\x1b[200~lost end"))
+	evs := r.Feed([]byte("\x1b[200~lost"))
 	if len(evs) != 0 || !r.Pasting() {
 		t.Fatalf("open paste: %+v", evs)
 	}
+	// A stall passes on what came, and the paste stays open.
+	if evs := r.FlushPaste(); len(evs) != 1 || string(evs[0].Text) != "lost" || !r.Pasting() {
+		t.Fatalf("flushed: %+v", evs)
+	}
+	r.Feed([]byte(" end"))
 	evs = r.EndPaste()
-	if len(evs) != 1 || evs[0].Kind != Paste || string(evs[0].Text) != "lost end" || r.Pasting() {
+	if len(evs) != 1 || evs[0].Kind != Paste || string(evs[0].Text) != " end" || r.Pasting() {
 		t.Fatalf("ended paste: %+v", evs)
 	}
 	// Keys work again after it.

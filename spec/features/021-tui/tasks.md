@@ -27,7 +27,10 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     mode for terminals that cannot report the default keys (TUI-KEY-003), with T14's settings
   - the harness is Go tests in `internal/tui` (a pipe for keys, a VT engine for the screen, an
     in-process server); txtar scenarios need a pty driver and come with T23
-- [ ] T11 mouse (TUI-MOUSE-001, -002)
+- [x] T11 mouse (TUI-MOUSE-001, -002)
+  - the wheel over a pane that did not ask for the mouse sends arrow keys on the alternate screen; on
+    the main screen it waits for scroll mode (T13), and so does selecting by dragging
+  - a click on another session in the sidebar waits for session switching (T12)
 
 ## Finding and scrolling
 - [ ] T12 `tui/finder` and the palette; session, window, pane and template finders

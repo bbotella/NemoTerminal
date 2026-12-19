@@ -62,6 +62,10 @@ type Options struct {
 	// Cols and Rows are the pane's size on screen; the block is asked to
 	// take it.
 	Cols, Rows int
+	// Unsized: the pane has no place on screen yet. It takes the block's
+	// own size and asks for none until Resize, so that other clients
+	// showing the block do not see it change for a pane nobody sees.
+	Unsized bool
 	// Engine names the VT engine (vt.KnownEngines); "" is the default.
 	Engine string
 	// Notify is called from the pane's goroutines when something changed.
@@ -80,6 +84,7 @@ type Pane struct {
 	term     vt.Terminal
 	cols     int
 	rows     int
+	sized    bool // the block was asked to take cols×rows (Options.Unsized)
 	state    State
 	exitCode int
 	err      error
@@ -107,7 +112,7 @@ func New(op Opener, o Options) *Pane {
 	if o.Notify == nil {
 		o.Notify = func(Change) {}
 	}
-	p := &Pane{o: o, cols: o.Cols, rows: o.Rows, input: make(chan []byte, 64), done: make(chan struct{})}
+	p := &Pane{o: o, cols: o.Cols, rows: o.Rows, sized: !o.Unsized, input: make(chan []byte, 64), done: make(chan struct{})}
 	p.term = p.newTerm(o.Cols, o.Rows)
 	go p.writeLoop()
 	p.Reopen(op)
@@ -167,10 +172,12 @@ func (p *Pane) run(op Opener, gen int) {
 			return
 		}
 		p.data = d
-		cols, rows := p.cols, p.rows
+		cols, rows, sized := p.cols, p.rows, p.sized
 		p.mu.Unlock()
 		// The block takes the pane's size (ATTACH-SIZE-001 rules apply).
-		_ = d.Resize(context.Background(), cols, rows)
+		if sized {
+			_ = d.Resize(context.Background(), cols, rows)
+		}
 		retry, err := p.read(d, gen)
 		if !retry {
 			if err != nil {
@@ -210,7 +217,9 @@ func (p *Pane) read(d *clientcore.DataConn, gen int) (retry bool, err error) {
 			}
 			old := p.term
 			p.term = t
-			if f.Cols != p.cols || f.Rows != p.rows {
+			if !p.sized {
+				p.cols, p.rows = f.Cols, f.Rows
+			} else if f.Cols != p.cols || f.Rows != p.rows {
 				// The block has another size until our RESIZE lands.
 				t.Resize(p.cols, p.rows)
 			}
@@ -300,11 +309,11 @@ func (p *Pane) Resize(cols, rows int) {
 		return
 	}
 	p.mu.Lock()
-	if p.closed || (cols == p.cols && rows == p.rows) {
+	if p.closed || (p.sized && cols == p.cols && rows == p.rows) {
 		p.mu.Unlock()
 		return
 	}
-	p.cols, p.rows = cols, rows
+	p.cols, p.rows, p.sized = cols, rows, true
 	t, d := p.term, p.data
 	p.mu.Unlock()
 	t.Resize(cols, rows)

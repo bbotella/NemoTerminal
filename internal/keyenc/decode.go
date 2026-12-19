@@ -5,6 +5,7 @@ package keyenc
 
 import (
 	"bytes"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -518,4 +519,38 @@ func kittyKey(parts []string, n int) (Token, int, bool) {
 	}
 	k.Action = action
 	return Token{Kind: TokKey, Key: k}, n, true
+}
+
+// EncodeMouse writes m as a program that asked for mouse reports reads
+// it: SGR (1006) when sgr, else the legacy form, which cannot say where
+// past column or row 223 and gives nil there.
+func EncodeMouse(m Mouse, sgr bool) []byte {
+	b := m.Button
+	if m.Shift {
+		b |= 4
+	}
+	if m.Alt {
+		b |= 8
+	}
+	if m.Ctrl {
+		b |= 16
+	}
+	if m.Motion {
+		b |= 32
+	}
+	if sgr {
+		end := byte('M')
+		if m.Release {
+			end = 'm'
+		}
+		out := fmt.Appendf(nil, "\x1b[<%d;%d;%d", b, m.X+1, m.Y+1)
+		return append(out, end)
+	}
+	if m.Release {
+		b = b&^3 | 3 // the legacy form does not say which button
+	}
+	if m.X+1 > 223 || m.Y+1 > 223 || b+32 > 255 {
+		return nil
+	}
+	return []byte{0x1b, '[', 'M', byte(32 + b), byte(33 + m.X), byte(33 + m.Y)}
 }

@@ -49,6 +49,8 @@ type Options struct {
 	Sidebar bool
 
 	keymapLoaded chan<- struct{} // tests: told each time a keymap arrives
+	// tests: input.PasteDelay and input.PasteGiveUp, when set
+	pasteDelay, pasteGiveUp time.Duration
 }
 
 // ErrSessionEnded is returned when the session shown is destroyed.
@@ -79,13 +81,16 @@ type (
 	}
 	noticeMsg   string
 	sessionsMsg []sessionItem
-	timerMsg    int
+	// timerMsg: a timer went off. One whose gen is not the timer's
+	// latest was replaced or stopped after it fired, and is ignored.
+	timerMsg struct{ kind, gen int }
 )
 
 const (
 	timerFrame = iota
 	timerEsc
 	timerPaste
+	nTimers
 	timerClock
 )
 
@@ -104,25 +109,32 @@ type UI struct {
 	router *input.Router
 	acts   []Action
 
-	st       clientcore.SessionState
-	panes    map[string]*pane.Pane
-	lay      layout.Layout
-	w, h     int
-	sidebar  bool
-	sessions []sessionItem
-	activity map[string]bool // window ID: output while not shown
-	bell     map[string]bool
-	kitty    bool
-	notice   string
-	noticeAt time.Time
-	prompt   *prompt
-	quit     bool
-	err      error
+	st        clientcore.SessionState
+	panes     map[string]*pane.Pane
+	lay       layout.Layout
+	w, h      int
+	sidebar   bool
+	sessions  []sessionItem
+	activity  map[string]bool // window ID: output while not shown
+	bell      map[string]bool
+	kitty     bool
+	notice    string
+	noticeAt  time.Time
+	prompt    *prompt
+	drag      drag
+	lastClick struct {
+		x, y, n int
+		at      time.Time
+	}
+	sideTargets []sideTarget
+	requests    chan func(context.Context, Env) error
+	quit        bool
+	err         error
 
 	pacer      draw.Pacer
-	frameTimer *time.Timer
-	escTimer   *time.Timer
-	pasteTimer *time.Timer
+	timers     [nTimers]*time.Timer
+	timerGen   [nTimers]int
+	pasteStage int // 0: the paste timer passes on what came; 1: it gives up
 
 	snapMu sync.Mutex
 	snap   struct {
@@ -137,9 +149,18 @@ func Run(ctx context.Context, o Options) error {
 	if o.Timeout <= 0 {
 		o.Timeout = 10 * time.Second
 	}
+	if o.pasteDelay <= 0 {
+		o.pasteDelay = input.PasteDelay
+	}
+	if o.pasteGiveUp <= o.pasteDelay {
+		o.pasteGiveUp = max(input.PasteGiveUp, o.pasteDelay*2)
+	}
 	u := &UI{o: o, msgs: make(chan any, 1024), acts: Actions(), panes: map[string]*pane.Pane{},
 		activity: map[string]bool{}, bell: map[string]bool{}, sidebar: o.Sidebar, w: o.Width, h: o.Height}
 	u.router = input.New(nil)
+	u.requests = make(chan func(context.Context, Env) error, 1)
+	go u.runRequests()
+	defer close(u.requests)
 	f, err := clientcore.Follow(ctx, o.Conn, o.SessionID, clientcore.FollowOptions{
 		Timeout: o.Timeout,
 		OnEvent: func(ev clientcore.Event) { u.post(eventMsg(ev)) },
@@ -158,9 +179,9 @@ func Run(ctx context.Context, o Options) error {
 	// The kitty keyboard protocol reports cmd and ctrl+shift keys
 	// (TUI-KEY-003); the query tells whether it took, and the device
 	// attributes query, which every terminal answers, ends the wait.
-	io.WriteString(o.Out, input.KittyPush+input.KittyQuery+input.SyncQuery+input.PasteOn+"\x1b[c")
+	io.WriteString(o.Out, input.KittyPush+input.KittyQuery+input.SyncQuery+input.PasteOn+input.MouseOn+"\x1b[c")
 	defer func() {
-		io.WriteString(o.Out, input.PasteOff+input.KittyPop)
+		io.WriteString(o.Out, input.MouseOff+input.PasteOff+input.KittyPop)
 		u.drawer.Stop()
 	}()
 	go u.readInput()
@@ -232,16 +253,24 @@ func (u *UI) handle(m any) {
 		// The outer terminal went away: detach.
 		u.quit = true
 	case timerMsg:
-		switch int(m) {
+		if m.gen != u.timerGen[m.kind] {
+			return
+		}
+		u.timers[m.kind] = nil
+		switch m.kind {
 		case timerFrame:
-			u.frameTimer = nil
 			u.frame()
 		case timerEsc:
-			u.escTimer = nil
 			u.input(u.router.Flush())
 		case timerPaste:
-			u.pasteTimer = nil
-			u.input(u.router.EndPaste())
+			if u.pasteStage == 0 {
+				// Stalled: pass on what came, keep the paste open.
+				u.input(u.router.FlushPaste())
+				u.pasteStage = 1
+				u.arm(timerPaste, u.o.pasteGiveUp-u.o.pasteDelay)
+			} else {
+				u.input(u.router.EndPaste())
+			}
 		}
 	case paneMsg:
 		u.paneChanged(m)
@@ -417,7 +446,7 @@ func (u *UI) input(evs []input.Event) {
 		case input.Report:
 			u.report(e.Raw)
 		case input.Mouse:
-			// T11.
+			u.mouse(e.Mouse)
 		}
 	}
 	u.dirty()
@@ -543,12 +572,14 @@ func (u *UI) reconcile() {
 				r, shown := lay.Pane(id)
 				p := u.panes[id]
 				if p == nil && u.st.Conn != nil {
-					cols, rows := 80, 24
+					// A block with no place on screen (squeezed out of a
+					// split, the terminal too small) keeps its size.
+					cols, rows, unsized := 80, 24, true
 					if shown && !r.Rect.Empty() {
-						cols, rows = r.Rect.W, r.Rect.H
+						cols, rows, unsized = r.Rect.W, r.Rect.H, false
 					}
 					id := id
-					p = pane.New(u.st.Conn, pane.Options{SessionID: u.o.SessionID, BlockID: id, Cols: cols, Rows: rows,
+					p = pane.New(u.st.Conn, pane.Options{SessionID: u.o.SessionID, BlockID: id, Cols: cols, Rows: rows, Unsized: unsized,
 						Engine: u.o.Engine, Timeout: u.o.Timeout,
 						Notify: func(ch pane.Change) { u.post(paneMsg{id, ch}) }})
 					u.panes[id] = p
@@ -605,7 +636,7 @@ func (u *UI) paneChanged(m paneMsg) {
 
 // dirty asks for a frame, drawn at once or when the pacer allows.
 func (u *UI) dirty() {
-	if u.frameTimer != nil {
+	if u.timers[timerFrame] != nil {
 		return
 	}
 	ok, wait := u.pacer.Request(time.Now())
@@ -613,23 +644,42 @@ func (u *UI) dirty() {
 		u.frame()
 		return
 	}
-	u.frameTimer = time.AfterFunc(wait, func() { u.post(timerMsg(timerFrame)) })
+	u.arm(timerFrame, wait)
 }
 
 // armEsc starts the timers that end what the input left open: a lone
 // ESC, and a paste whose end marker may never come (restarted by each
 // read while it lasts).
 func (u *UI) armEsc() {
-	if u.router.Pending() && !u.router.Pasting() && u.escTimer == nil {
-		u.escTimer = time.AfterFunc(input.EscDelay, func() { u.post(timerMsg(timerEsc)) })
-	}
-	if u.pasteTimer != nil {
-		u.pasteTimer.Stop()
-		u.pasteTimer = nil
+	if u.router.Pending() && !u.router.Pasting() {
+		if u.timers[timerEsc] == nil {
+			u.arm(timerEsc, input.EscDelay)
+		}
+	} else {
+		u.disarm(timerEsc)
 	}
 	if u.router.Pasting() {
-		u.pasteTimer = time.AfterFunc(input.PasteDelay, func() { u.post(timerMsg(timerPaste)) })
+		u.pasteStage = 0
+		u.arm(timerPaste, u.o.pasteDelay)
+	} else {
+		u.disarm(timerPaste)
 	}
+}
+
+// arm starts timer kind anew, to go off after d.
+func (u *UI) arm(kind int, d time.Duration) {
+	u.disarm(kind)
+	g := u.timerGen[kind]
+	u.timers[kind] = time.AfterFunc(d, func() { u.post(timerMsg{kind, g}) })
+}
+
+// disarm stops timer kind; if it already went off, its message is ignored.
+func (u *UI) disarm(kind int) {
+	if u.timers[kind] != nil {
+		u.timers[kind].Stop()
+		u.timers[kind] = nil
+	}
+	u.timerGen[kind]++
 }
 
 // frame draws the scene now.
@@ -713,6 +763,7 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 	if len(list) == 0 && v != nil {
 		list = []sessionItem{{SessionID: v.SessionID, Label: v.Label}}
 	}
+	u.sideTargets = u.sideTargets[:0]
 	for _, s := range list {
 		label := s.Label
 		if label == "" {
@@ -720,6 +771,7 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 		}
 		cur := v != nil && s.SessionID == v.SessionID
 		items = append(items, draw.SidebarItem{Text: label, Current: cur})
+		u.sideTargets = append(u.sideTargets, sideTarget{session: s.SessionID})
 		if !cur {
 			continue
 		}
@@ -735,6 +787,7 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 				mark = "•"
 			}
 			items = append(items, draw.SidebarItem{Text: wl, Indent: 1, Current: w.WindowID == v.ActiveWindowID, Mark: mark})
+			u.sideTargets = append(u.sideTargets, sideTarget{session: v.SessionID, window: w.WindowID})
 		}
 	}
 	return items

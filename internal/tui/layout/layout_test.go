@@ -47,8 +47,33 @@ func TestTiled(t *testing.T) {
 	if got := rects(l); len(got) != 3 || got["a"] != want["a"] || got["b"] != want["b"] || got["c"] != want["c"] {
 		t.Errorf("panes %+v, want %+v", got, want)
 	}
-	if len(l.Dividers) != 2 || l.Dividers[0] != (Divider{X: 24, Y: 1, Len: 24, Vertical: true}) || l.Dividers[1] != (Divider{X: 25, Y: 13, Len: 56}) {
+	wantDiv := []Divider{
+		{X: 24, Y: 1, Len: 24, Vertical: true, Direction: "horizontal", Before: "a", After: "b", Start: 0, Size: 81},
+		{X: 25, Y: 13, Len: 56, Direction: "vertical", Before: "b", After: "c", Start: 1, Size: 24},
+	}
+	if len(l.Dividers) != 2 || l.Dividers[0] != wantDiv[0] || l.Dividers[1] != wantDiv[1] {
 		t.Errorf("dividers %+v", l.Dividers)
+	}
+	// Dragging a divider to where it is gives a ratio that puts it there.
+	for _, d := range l.Dividers {
+		p := d.X
+		if !d.Vertical {
+			p = d.Y
+		}
+		r := d.Ratio(p)
+		if a, _ := share(d.Size, r); d.Start+a != p {
+			t.Errorf("ratio %v puts %+v at %d", r, d, d.Start+a)
+		}
+		if !d.On(d.X, d.Y) || d.On(d.X+1, d.Y+1) {
+			t.Errorf("On is wrong for %+v", d)
+		}
+	}
+	// Each side keeps a cell.
+	if r := l.Dividers[0].Ratio(-5); r != 1.0/80 {
+		t.Errorf("past the start: %v", r)
+	}
+	if r := l.Dividers[0].Ratio(500); r != 79.0/80 {
+		t.Errorf("past the end: %v", r)
 	}
 	if p, _ := l.Pane("c"); !p.Focused {
 		t.Error("c is not marked focused")

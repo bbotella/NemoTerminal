@@ -36,6 +36,12 @@ type harness struct {
 
 func startUI(t *testing.T, argv ...string) *harness {
 	t.Helper()
+	return startUIWith(t, Options{}, argv...)
+}
+
+// startUIWith starts the UI with the unexported options of o.
+func startUIWith(t *testing.T, o Options, argv ...string) *harness {
+	t.Helper()
 	h := &harness{t: t, ep: testServer(t), stop: make(chan struct{}), resize: make(chan [2]int, 1), done: make(chan error, 1), keymap: make(chan struct{}, 4)}
 	h.c = testDial(t, h.ep, "test")
 	layout := map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": argv}}}
@@ -54,7 +60,8 @@ func startUI(t *testing.T, argv ...string) *harness {
 	go func() {
 		h.done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: h.screen,
 			Width: 110, Height: 30, Resize: h.resize, Stop: h.stop, Env: []string{"TERM=xterm-256color"},
-			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: h.keymap})
+			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: h.keymap,
+			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp})
 	}()
 	t.Cleanup(func() {
 		select {
@@ -265,4 +272,26 @@ func TestUIResize(t *testing.T) {
 	h.screen.Resize(110, 30)
 	h.resize <- [2]int{110, 30}
 	h.waitText(" work ")
+}
+
+// covers: TUI-KEY-001
+func TestUIPasteStalls(t *testing.T) {
+	h := startUIWith(t, Options{pasteDelay: 150 * time.Millisecond, pasteGiveUp: 600 * time.Millisecond},
+		"/bin/sh", "-c", `printf '\033[?2004hready\r\n'; stty -icanon -echo; exec cat -v`)
+	h.waitText("ready")
+	// A paste that stalls: what came reaches the program, still a paste,
+	// and so does the rest.
+	h.send("\x1b[200~first")
+	h.waitText("^[[200~first^[[201~")
+	h.send("second\r\x1b[201~")
+	h.waitText("^[[200~second")
+	if strings.Contains(h.text(), "^[[201~^[[201~") {
+		t.Error("a stray end marker reached the program")
+	}
+	// A paste whose end never comes is given up, and keys work again.
+	h.send("\x1b[200~lost")
+	h.waitText("^[[200~lost^[[201~")
+	time.Sleep(700 * time.Millisecond)
+	h.send("k")
+	h.waitText("^[[201~k")
 }

@@ -112,8 +112,13 @@ type watched struct {
 
 func open(t *testing.T, c *clientcore.Conn, sid, bid string, cols, rows int) *watched {
 	t.Helper()
+	return openWith(t, c, pane.Options{SessionID: sid, BlockID: bid, Cols: cols, Rows: rows})
+}
+
+func openWith(t *testing.T, c *clientcore.Conn, o pane.Options) *watched {
+	t.Helper()
 	w := &watched{poke: make(chan struct{}, 1)}
-	w.Pane = pane.New(c, pane.Options{SessionID: sid, BlockID: bid, Cols: cols, Rows: rows, Notify: func(ch pane.Change) {
+	o.Notify = func(ch pane.Change) {
 		w.mu.Lock()
 		w.changes = append(w.changes, ch)
 		w.mu.Unlock()
@@ -121,7 +126,8 @@ func open(t *testing.T, c *clientcore.Conn, sid, bid string, cols, rows int) *wa
 		case w.poke <- struct{}{}:
 		default:
 		}
-	}})
+	}
+	w.Pane = pane.New(c, o)
 	t.Cleanup(w.Close)
 	return w
 }
@@ -227,6 +233,37 @@ func TestPaneResize(t *testing.T) {
 		t.Errorf("%d rows after the resize", rows)
 	}
 	p.until(t, "the block to follow", func() bool { c, r := size(); return c == 52 && r == 11 })
+}
+
+// A pane with no place on screen leaves the block's size alone until it
+// gets one.
+//
+// covers: TUI-RENDER-003
+func TestPaneUnsized(t *testing.T) {
+	ep := startServer(t)
+	c := dial(t, ep)
+	sid, bid := block(t, c, "/bin/cat")
+	size := func() (int, int) {
+		var sz struct {
+			Columns int `json:"columns"`
+			Rows    int `json:"rows"`
+		}
+		call(t, c, "block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "size"}, &sz)
+		return sz.Columns, sz.Rows
+	}
+	first := open(t, c, sid, bid, 40, 8)
+	first.until(t, "the block to take 40x8", func() bool { c, r := size(); return c == 40 && r == 8 })
+	first.Close()
+	p := openWith(t, c, pane.Options{SessionID: sid, BlockID: bid, Cols: 80, Rows: 24, Unsized: true})
+	p.until(t, "the stream", func() bool { st, _, _ := p.State(); return st == pane.Live })
+	p.until(t, "the pane to take the block's size", func() bool { c, r := p.Size(); return c == 40 && r == 8 })
+	if c, r := size(); c != 40 || r != 8 {
+		t.Errorf("an unsized pane resized the block to %dx%d", c, r)
+	}
+	// Placed at the size it already has, it still asks the block for it.
+	p.Resize(40, 8)
+	p.Resize(30, 6)
+	p.until(t, "the block to follow", func() bool { c, r := size(); return c == 30 && r == 6 })
 }
 
 // A stream that cannot be opened leaves the pane Lost, with the reason.

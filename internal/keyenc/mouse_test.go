@@ -64,3 +64,31 @@ func TestDecodeSGRMouseEdges(t *testing.T) {
 		t.Errorf("split report: %s", describe(toks))
 	}
 }
+
+// covers: TUI-MOUSE-002
+func TestEncodeMouse(t *testing.T) {
+	cases := []struct {
+		m        Mouse
+		sgr, old string
+	}{
+		{Mouse{Button: 0, X: 4, Y: 2}, "\x1b[<0;5;3M", "\x1b[M %#"},
+		{Mouse{Button: 0, X: 4, Y: 2, Release: true}, "\x1b[<0;5;3m", "\x1b[M#%#"},
+		{Mouse{Button: 2, X: 0, Y: 0, Shift: true, Ctrl: true}, "\x1b[<22;1;1M", "\x1b[M6!!"},
+		{Mouse{Button: 0, X: 1, Y: 1, Motion: true}, "\x1b[<32;2;2M", "\x1b[M@\"\""},
+		{Mouse{Button: 65, X: 9, Y: 9}, "\x1b[<65;10;10M", "\x1b[Ma**"},
+		{Mouse{Button: 0, X: 300, Y: 1}, "\x1b[<0;301;2M", ""},
+	}
+	for _, c := range cases {
+		if got := string(EncodeMouse(c.m, true)); got != c.sgr {
+			t.Errorf("%+v SGR: %q, want %q", c.m, got, c.sgr)
+		}
+		if got := string(EncodeMouse(c.m, false)); got != c.old {
+			t.Errorf("%+v legacy: %q, want %q", c.m, got, c.old)
+		}
+		// What is encoded decodes back.
+		var d Decoder
+		if toks := d.Feed(EncodeMouse(c.m, true)); len(toks) != 1 || toks[0].Mouse != c.m {
+			t.Errorf("%+v: decodes as %s", c.m, describe(toks))
+		}
+	}
+}
