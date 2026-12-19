@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
@@ -64,7 +65,8 @@ func checkClientConfig(w io.Writer, p string, asJSON bool) error {
 	} else {
 		fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\n", p, yesNo(c.Exists), len(c.Bindings), len(c.Removals))
 		for _, s := range c.Printed {
-			fmt.Fprintf(w, "print: %s\n", s)
+			// Quoted, so control bytes in it cannot reach the terminal.
+			fmt.Fprintf(w, "print: %s\n", strings.Trim(strconv.Quote(s), "\""))
 		}
 	}
 	if err != nil {

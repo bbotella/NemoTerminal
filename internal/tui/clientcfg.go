@@ -95,11 +95,11 @@ func (u *UI) applyConfig(c *config.Config, err error) {
 	}
 	u.reconcile()
 	u.refetchKeymap()
+	msg := u.text("message.config_loaded", "path", u.o.ConfigPath)
 	if n := len(c.Printed); n > 0 {
-		u.say(c.Printed[n-1])
-	} else {
-		u.say(u.text("message.config_loaded", "path", u.o.ConfigPath))
+		msg += " · " + c.Printed[n-1]
 	}
+	u.say(msg)
 }
 
 // refetchKeymap declares the bindings again, after they changed.

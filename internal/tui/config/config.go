@@ -133,7 +133,11 @@ func Parse(name string, src []byte) (*Config, error) {
 			parts[i] = L.ToStringMeta(L.Get(i + 1)).String()
 		}
 		if len(c.Printed) < 100 {
-			c.Printed = append(c.Printed, strings.Join(parts, "\t"))
+			s := strings.Join(parts, "\t")
+			if len(s) > 1024 {
+				s = strings.ToValidUTF8(s[:1024], "") + "…"
+			}
+			c.Printed = append(c.Printed, s)
 		}
 		return 0
 	}))

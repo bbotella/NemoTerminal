@@ -323,18 +323,22 @@ func (p *Pane) Resize(cols, rows int) {
 		return
 	}
 	p.cols, p.rows, p.sized = cols, rows, true
-	t, d := p.term, p.data
+	t := p.term
 	p.mu.Unlock()
 	t.Resize(cols, rows)
-	if d != nil {
-		p.mu.Lock()
-		p.resizeNext = &resizeReq{d, cols, rows}
-		start := !p.resizing
+	// The stream and the size are read again: a new stream may have opened
+	// meanwhile, or another resize come, and the queue must hold the
+	// current ones.
+	p.mu.Lock()
+	start := false
+	if d := p.data; d != nil && !p.closed {
+		p.resizeNext = &resizeReq{d, p.cols, p.rows}
+		start = !p.resizing
 		p.resizing = true
-		p.mu.Unlock()
-		if start {
-			go p.sendResizes()
-		}
+	}
+	p.mu.Unlock()
+	if start {
+		go p.sendResizes()
 	}
 	p.changed()
 }

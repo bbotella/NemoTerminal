@@ -306,4 +306,9 @@ func TestConfigClient(t *testing.T) {
 	if code, out, _ := nemo(t, "config", "check", "--client", p); code != 0 || !strings.Contains(out, "bindings: 1\nremovals: 1") {
 		t.Errorf("bindings: %d %q", code, out)
 	}
+	// What the file prints is listed, quoted so its control bytes stay out.
+	writeFile(t, p, "print('hi', 1) print('\\27[2Jx')\n")
+	if code, out, _ := nemo(t, "config", "check", "--client", p); code != 0 || !strings.Contains(out, "print: hi\\t1\nprint: \\x1b[2Jx\n") {
+		t.Errorf("print: %d %q", code, out)
+	}
 }
