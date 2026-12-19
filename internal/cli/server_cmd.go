@@ -102,7 +102,9 @@ func newServerRunCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run",
 		Short: "Run the server in the foreground",
-		Args:  cobra.NoArgs,
+		Long: "Run the server in the foreground.\n\n" +
+			"Its Go code runs on at most four threads at a time; set GOMAXPROCS in its environment to choose another number.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			capProcs()
 			if listen == "" {

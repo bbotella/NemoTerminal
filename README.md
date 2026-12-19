@@ -198,26 +198,28 @@ rex.set("terminal.program", "nemo")
 
 Measured on an Apple M1 Ultra against Rex 1.0.1, median of three runs, for both builds (the plain
 `go build`, whose engine is cvt, and `-tags ghostty`, whose engine is libghostty-vt); CPU and memory are
-the server process's:
+the server process's. Another job shared the machine during part of the full run, so the rows it may
+have touched were measured again on their own:
 
 | | Rex | nemo (cvt) | nemo (libghostty-vt) |
 |---|---|---|---|
-| Startup | 42 ms | 28 ms | 25 ms |
+| Startup | 55 ms | 29 ms | 29 ms |
 | Idle memory | 41 MiB | 18 MiB | 19 MiB |
-| Control call, one at a time (p50) | 127 µs | 51 µs | 51 µs |
+| Control call, one at a time (p50) | 130 µs | 47 µs | 48 µs |
+| Control calls from 16 connections at once | 44,800/s | 51,400/s | 52,400/s |
 | Create a session (p50) | 17 ms | 3.8 ms | 3.8 ms |
-| `ls` from the CLI (p50) | 26 ms | 9.4 ms | 9.4 ms |
-| Key echo, typed / back to back (p50) | 1.34 / 0.39 ms | 0.71 / 0.21 ms | 0.77 / 0.25 ms |
+| `ls` from the CLI (p50) | 26 ms | 9.5 ms | 9.2 ms |
+| Key echo, typed / back to back (p50) | 1.20 / 0.44 ms | 0.76 / 0.30 ms | 0.69 / 0.29 ms |
 | CPU to print 3M short lines | 2.9 s | 1.5 s | 0.7 s |
-| CPU to print 86 MiB of base64 | 1.3 s | 2.7 s | 1.1 s |
-| 32 panes printing at once: CPU, peak memory | 119 s, 2.1 GiB | 63 s, 265 MiB | 58 s, 2.1 GiB |
-| 20 panes with full scrollback: CPU, peak memory | 200 s, 1.3 GiB | 108 s, 388 MiB | 89 s, 1.3 GiB |
-| `cp` of a 256 MiB file, up / down | 779 / 1,241 MiB/s | 1,878 / 1,827 MiB/s | 1,849 / 2,057 MiB/s |
+| CPU to print 86 MiB of base64 | 1.4 s | 2.6 s | 1.1 s |
+| 32 panes printing at once: CPU, peak memory | 116 s, 2.1 GiB | 28 s, 260 MiB | 26 s, 2.0 GiB |
+| 20 panes with full scrollback: CPU, peak memory | 197 s, 1.3 GiB | 61 s, 408 MiB | 53 s, 1.3 GiB |
+| `cp` of a 256 MiB file, up / down | 770 / 1,462 MiB/s | 1,920 / 1,987 MiB/s | 1,842 / 1,838 MiB/s |
 | `cp` of 2,000 small files | 13 s | 0.27 s | 0.26 s |
-| `forward`, bulk, up / down | 1,536 / 2,050 MiB/s | 2,139 / 2,208 MiB/s | 2,271 / 2,069 MiB/s |
+| `forward`, bulk, up / down | 1,552 / 2,041 MiB/s | 2,119 / 2,217 MiB/s | 2,081 / 2,234 MiB/s |
 
-Rex keeps more throughput with many clients calling at once (44,000 calls/s against 39,000 with 16
-connections). The cvt engine parses dense output, such as base64, more slowly than Rex. With the
+With 16 connections calling at once, the slowest calls (p99) take about as long on both, 1.2 ms. The cvt
+engine parses dense output, such as base64, more slowly than Rex. With the
 libghostty-vt engine, macOS charges about what Rex is charged for a full scrollback, and the server keeps
 compressing it for up to 30 s after output stops (0.4 s of CPU). The harness is
 [`tools/bench`](tools/bench); it starts each server isolated from your own.

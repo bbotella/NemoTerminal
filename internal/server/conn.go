@@ -348,7 +348,11 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 // respondNow sends a response from the request loop. When nothing waits
 // to go out on ws it writes the response itself, sparing writeLoop a
 // wakeup per request; otherwise the response joins the queue behind what
-// is there, keeping the order (SRV-DISPATCH-002).
+// is there, keeping the order (SRV-DISPATCH-002). A direct write is not
+// counted against the queue limits: a client that sends requests and never
+// reads blocks this loop until the write times out and the connection is
+// cut, instead of being dropped as too slow (SRV-DISPATCH-003). Either way
+// it is disconnected, and its requests stop being served meanwhile.
 func (c *conn) respondNow(ws *websocket.Conn, id string, watermark int64, payload any, perr *proto.Error) {
 	b := encodeResponse(id, watermark, payload, perr)
 	c.mu.Lock()
