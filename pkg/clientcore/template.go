@@ -64,6 +64,9 @@ type TemplateNode struct {
 	Cwd     string            `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	Label   string            `json:"label,omitempty"`
+	// Shell: Command is a command line run by sh -c, into which
+	// arguments go quoted.
+	Shell bool `json:"shell,omitempty"`
 }
 
 // IsSplit reports whether the node is a split.
@@ -253,7 +256,7 @@ func parseNode(v any, where string) (TemplateNode, error) {
 	var n TemplateNode
 	switch x := v.(type) {
 	case string:
-		n.Command = shellCommand(x)
+		n.Command, n.Shell = shellCommand(x), true
 		return n, nil
 	case []any:
 		return n, fmt.Errorf("%s: a split needs split = \"right\" or \"down\"", where)
@@ -307,7 +310,7 @@ func parseNode(v any, where string) (TemplateNode, error) {
 			case "command":
 				switch c := e.(type) {
 				case string:
-					n.Command = shellCommand(c)
+					n.Command, n.Shell = shellCommand(c), true
 				case []any:
 					for _, a := range c {
 						s, ok := a.(string)
@@ -359,8 +362,9 @@ func shellCommand(s string) []string { return []string{"/bin/sh", "-c", s} }
 
 var placeholder = regexp.MustCompile(`\{\{|\}\}|\{([^{}]*)\}`)
 
-// fill replaces {name} with args[name] and {{ }} with braces.
-func fill(s string, args map[string]string) (string, error) {
+// fill replaces {name} with args[name] and {{ }} with braces; with quote,
+// each value is quoted for sh, so it stays one word whatever it holds.
+func fill(s string, args map[string]string, quote bool) (string, error) {
 	var bad error
 	out := placeholder.ReplaceAllStringFunc(s, func(m string) string {
 		switch m {
@@ -374,19 +378,23 @@ func fill(s string, args map[string]string) (string, error) {
 		if !ok && bad == nil {
 			bad = fmt.Errorf("{%s} is not one of the template's arguments", name)
 		}
+		if quote {
+			return shellQuote(v)
+		}
 		return v
 	})
 	return out, bad
 }
 
-// eachText calls f on each text field that may hold arguments.
-func (t *Template) eachText(f func(*string) error) error {
-	if err := f(&t.Label); err != nil {
+// eachText calls f on each text field that may hold arguments; shell is
+// set for a command line sh runs.
+func (t *Template) eachText(f func(s *string, shell bool) error) error {
+	if err := f(&t.Label, false); err != nil {
 		return err
 	}
 	for i := range t.Windows {
 		w := &t.Windows[i]
-		if err := f(&w.Label); err != nil {
+		if err := f(&w.Label, false); err != nil {
 			return err
 		}
 		if err := w.Layout.eachText(f); err != nil {
@@ -396,25 +404,25 @@ func (t *Template) eachText(f func(*string) error) error {
 	return nil
 }
 
-func (n *TemplateNode) eachText(f func(*string) error) error {
+func (n *TemplateNode) eachText(f func(s *string, shell bool) error) error {
 	for i := range n.Children {
 		if err := n.Children[i].eachText(f); err != nil {
 			return err
 		}
 	}
 	for i := range n.Command {
-		if err := f(&n.Command[i]); err != nil {
+		if err := f(&n.Command[i], n.Shell && i == len(n.Command)-1); err != nil {
 			return err
 		}
 	}
-	if err := f(&n.Cwd); err != nil {
+	if err := f(&n.Cwd, false); err != nil {
 		return err
 	}
-	if err := f(&n.Label); err != nil {
+	if err := f(&n.Label, false); err != nil {
 		return err
 	}
 	for k, v := range n.Env {
-		if err := f(&v); err != nil {
+		if err := f(&v, false); err != nil {
 			return err
 		}
 		n.Env[k] = v
@@ -429,7 +437,7 @@ func (t Template) checkPlaceholders() error {
 		args[a.Name] = ""
 	}
 	c := t.clone()
-	return c.eachText(func(s *string) error { _, err := fill(*s, args); return err })
+	return c.eachText(func(s *string, shell bool) error { _, err := fill(*s, args, shell); return err })
 }
 
 func (t Template) clone() Template {
@@ -472,8 +480,8 @@ func (t Template) Expand(given map[string]string) (Template, error) {
 		}
 	}
 	c := t.clone()
-	err := c.eachText(func(s *string) error {
-		v, err := fill(*s, args)
+	err := c.eachText(func(s *string, shell bool) error {
+		v, err := fill(*s, args, shell)
 		*s = v
 		return err
 	})

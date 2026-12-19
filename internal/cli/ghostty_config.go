@@ -61,7 +61,7 @@ func ghosttyConfig(w, errw io.Writer, cfgPath, bin string, all bool) error {
 	if err != nil {
 		return err
 	}
-	var bound map[string]string // ghostty trigger -> its action
+	var bound map[string]*ghosttyBound
 	if !all {
 		if bin == "" {
 			bin = findGhostty()
@@ -78,15 +78,20 @@ func ghosttyConfig(w, errw io.Writer, cfgPath, bin string, all bool) error {
 	fmt.Fprintln(w, "# Written by nemo ghostty config; they apply to every Ghostty window.")
 	n := 0
 	for _, k := range keys {
-		if !all && bound[k.trigger] == "" {
+		b := bound[k.trigger]
+		if !all && b == nil {
 			continue
 		}
-		if !all {
-			fmt.Fprintf(w, "# %s: Ghostty's %s\n", k.actions, bound[k.trigger])
+		spellings := []string{k.trigger}
+		if b != nil {
+			fmt.Fprintf(w, "# %s: Ghostty's %s\n", k.actions, b.action)
+			spellings = b.spellings
 		} else {
 			fmt.Fprintf(w, "# %s\n", k.actions)
 		}
-		fmt.Fprintf(w, "keybind = %s=unbind\n", k.trigger)
+		for _, sp := range spellings {
+			fmt.Fprintf(w, "keybind = %s=unbind\n", sp)
+		}
 		n++
 	}
 	if n == 0 {
@@ -203,27 +208,35 @@ var ghosttyMods = map[string]string{
 var ghosttyModOrder = []string{"ctrl", "alt", "shift", "super"}
 
 // parseGhosttyKeybind reads one "keybind = TRIGGER=ACTION" line of
-// ghostty +list-keybinds into a trigger as ghosttyTrigger writes it.
+// ghostty +list-keybinds into a trigger as ghosttyTrigger writes it, and
+// the trigger as Ghostty spelled it (without flags such as global:), which
+// is what unbinds it: Ghostty keeps super+digit_1 and super+1 apart.
 // Sequences, and lines that are not single keys, are skipped.
-func parseGhosttyKeybind(line string) (trigger, action string, ok bool) {
+func parseGhosttyKeybind(line string) (trigger, spelling, action string, ok bool) {
 	rest, found := strings.CutPrefix(strings.TrimSpace(line), "keybind")
 	if !found {
-		return "", "", false
+		return "", "", "", false
 	}
 	rest = strings.TrimSpace(rest)
 	rest, found = strings.CutPrefix(rest, "=")
 	if !found {
-		return "", "", false
+		return "", "", "", false
 	}
 	rest = strings.TrimSpace(rest)
-	// Prefixes such as global: or physical: do not change the key.
+	// Flags such as global: do not change the key; physical: names a
+	// physical key, which stays in the spelling.
+	physical := ""
 	for {
 		p, r, cut := strings.Cut(rest, ":")
 		if !cut || strings.ContainsAny(p, "+=>") || !slices.Contains([]string{"global", "all", "unconsumed", "performable", "physical"}, p) {
 			break
 		}
+		if p == "physical" {
+			physical = "physical:"
+		}
 		rest = r
 	}
+	start := rest
 	have := map[string]bool{}
 	for {
 		tok, r, cut := strings.Cut(rest, "+")
@@ -242,26 +255,54 @@ func parseGhosttyKeybind(line string) (trigger, action string, ok bool) {
 	} else {
 		k, r, cut := strings.Cut(rest, "=")
 		if !cut || k == "" || strings.Contains(k, ">") {
-			return "", "", false
+			return "", "", "", false
 		}
 		key, rest = k, r
 	}
-	key = strings.ToLower(key)
-	if d, isDigit := strings.CutPrefix(key, "digit_"); isDigit {
-		key = d
-	}
+	spelling = physical + start[:len(start)-len(rest)-1]
+	key = physicalKey(strings.ToLower(key))
 	var parts []string
 	for _, m := range ghosttyModOrder {
 		if have[m] {
 			parts = append(parts, m)
 		}
 	}
-	return strings.Join(append(parts, key), "+"), strings.TrimSpace(rest), true
+	return strings.Join(append(parts, key), "+"), spelling, strings.TrimSpace(rest), true
 }
 
-// ghosttyBindings asks bin for the bindings in effect, trigger to action;
-// keys Ghostty leaves to the program (unbind, ignore) are left out.
-func ghosttyBindings(bin string) (map[string]string, error) {
+// Physical key names (Ghostty's and the W3C codes older versions took)
+// for keys that have a character.
+var physicalKeys = map[string]string{
+	"minus": "-", "equal": "=", "bracket_left": "[", "bracketleft": "[", "bracket_right": "]",
+	"bracketright": "]", "backslash": "\\", "semicolon": ";", "quote": "'", "comma": ",",
+	"period": ".", "slash": "/", "backquote": "`",
+}
+
+// physicalKey turns a physical key name (digit_1, key_a, KeyA, Digit1,
+// bracket_left) into the character the UI's keys use; other names are
+// returned as they are.
+func physicalKey(k string) string {
+	for _, p := range []string{"digit_", "digit", "key_", "key"} {
+		if r, cut := strings.CutPrefix(k, p); cut && len(r) == 1 && (p[0] == 'd') == (r[0] >= '0' && r[0] <= '9') {
+			return r
+		}
+	}
+	if c, ok := physicalKeys[k]; ok {
+		return c
+	}
+	return k
+}
+
+// ghosttyBound is what Ghostty binds to one key: the action, and every
+// spelling it is bound under.
+type ghosttyBound struct {
+	action    string
+	spellings []string
+}
+
+// ghosttyBindings asks bin for the bindings in effect, by trigger; keys
+// Ghostty leaves to the program (unbind, ignore) are left out.
+func ghosttyBindings(bin string) (map[string]*ghosttyBound, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var out, errb bytes.Buffer
@@ -273,15 +314,20 @@ func ghosttyBindings(bin string) (map[string]string, error) {
 		}
 		return nil, err
 	}
-	m := map[string]string{}
+	m := map[string]*ghosttyBound{}
 	sc := bufio.NewScanner(&out)
 	for sc.Scan() {
-		t, a, ok := parseGhosttyKeybind(sc.Text())
+		t, sp, a, ok := parseGhosttyKeybind(sc.Text())
 		if !ok || a == "unbind" || a == "ignore" {
 			continue
 		}
-		if _, seen := m[t]; !seen {
-			m[t] = a
+		b := m[t]
+		if b == nil {
+			b = &ghosttyBound{action: a}
+			m[t] = b
+		}
+		if !slices.Contains(b.spellings, sp) {
+			b.spellings = append(b.spellings, sp)
 		}
 	}
 	if len(m) == 0 {

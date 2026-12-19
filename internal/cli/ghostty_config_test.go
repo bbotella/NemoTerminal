@@ -11,25 +11,28 @@ import (
 )
 
 func TestParseGhosttyKeybind(t *testing.T) {
-	for in, want := range map[string][2]string{
-		"keybind = super+t=new_tab":                        {"super+t", "new_tab"},
-		"keybind = super+shift+p=toggle_command_palette":   {"shift+super+p", "toggle_command_palette"},
-		"keybind = super+==increase_font_size:1":           {"super+=", "increase_font_size:1"},
-		"keybind = super++=increase_font_size:1":           {"super++", "increase_font_size:1"},
-		"keybind = super+digit_1=goto_tab:1":               {"super+1", "goto_tab:1"},
-		"keybind = global:cmd+opt+arrow_up=goto_split:up":  {"alt+super+arrow_up", "goto_split:up"},
-		"keybind = super+shift+[=previous_tab":             {"shift+super+[", "previous_tab"},
-		"keybind = ctrl+tab=next_tab":                      {"ctrl+tab", "next_tab"},
-		"keybind = super+,=open_config:os_open":            {"super+,", "open_config:os_open"},
-		"keybind = physical:control+shift+KeyA=select_all": {"ctrl+shift+keya", "select_all"},
+	for in, want := range map[string][3]string{
+		"keybind = super+t=new_tab":                        {"super+t", "super+t", "new_tab"},
+		"keybind = super+shift+p=toggle_command_palette":   {"shift+super+p", "super+shift+p", "toggle_command_palette"},
+		"keybind = super+==increase_font_size:1":           {"super+=", "super+=", "increase_font_size:1"},
+		"keybind = super++=increase_font_size:1":           {"super++", "super++", "increase_font_size:1"},
+		"keybind = super+digit_1=goto_tab:1":               {"super+1", "super+digit_1", "goto_tab:1"},
+		"keybind = global:cmd+opt+arrow_up=goto_split:up":  {"alt+super+arrow_up", "cmd+opt+arrow_up", "goto_split:up"},
+		"keybind = super+shift+[=previous_tab":             {"shift+super+[", "super+shift+[", "previous_tab"},
+		"keybind = ctrl+tab=next_tab":                      {"ctrl+tab", "ctrl+tab", "next_tab"},
+		"keybind = super+,=open_config:os_open":            {"super+,", "super+,", "open_config:os_open"},
+		"keybind = physical:control+shift+KeyA=select_all": {"ctrl+shift+a", "physical:control+shift+KeyA", "select_all"},
+		"keybind = super+key_w=close_surface":              {"super+w", "super+key_w", "close_surface"},
+		"keybind = super+shift+bracket_left=previous_tab":  {"shift+super+[", "super+shift+bracket_left", "previous_tab"},
+		"keybind = super+keypad_1=x":                       {"super+keypad_1", "super+keypad_1", "x"},
 	} {
-		tr, a, ok := parseGhosttyKeybind(in)
-		if !ok || tr != want[0] || a != want[1] {
-			t.Errorf("%q: %q %q %v, want %q %q", in, tr, a, ok, want[0], want[1])
+		tr, sp, a, ok := parseGhosttyKeybind(in)
+		if !ok || tr != want[0] || sp != want[1] || a != want[2] {
+			t.Errorf("%q: %q %q %q %v, want %q", in, tr, sp, a, ok, want)
 		}
 	}
 	for _, in := range []string{"", "font-size = 12", "keybind = ctrl+a>n=new_window", "keybind ctrl+a"} {
-		if tr, _, ok := parseGhosttyKeybind(in); ok {
+		if tr, _, _, ok := parseGhosttyKeybind(in); ok {
 			t.Errorf("%q: read as %q", in, tr)
 		}
 	}
@@ -77,6 +80,9 @@ keybind = super+c=copy_to_clipboard
 keybind = ctrl+tab=next_tab
 keybind = super+d=unbind
 keybind = super+k=clear_screen
+keybind = super+digit_1=goto_tab:1
+keybind = super+1=goto_tab:1
+keybind = physical:super+KeyW=close_surface
 `)
 	// Only what both bind: Ghostty's super+c and super+k are not the UI's,
 	// and super+d is already left to the program.
@@ -89,9 +95,14 @@ keybind = super+k=clear_screen
 # ui.next_tab: Ghostty's next_tab
 keybind = ctrl+tab=unbind
 # ui.palette: Ghostty's toggle_command_palette
-keybind = shift+super+p=unbind
+keybind = super+shift+p=unbind
+# ui.goto_tab: Ghostty's goto_tab:1
+keybind = super+digit_1=unbind
+keybind = super+1=unbind
 # ui.new_tab: Ghostty's new_tab
 keybind = super+t=unbind
+# ui.close_pane: Ghostty's close_surface
+keybind = physical:super+KeyW=unbind
 `
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)

@@ -552,7 +552,8 @@ func Template(defaults []keymatch.Binding, actions []ActionDoc) string {
 -- string alone as its command; {} is a shell. A split is split = "right"
 -- or "down", an optional ratio for two, and its panes in order. {name} in
 -- a field is an argument: give its default in args, or list its name to
--- ask for it. Templates in init.lua (rex.template{...}) are offered too;
+-- ask for it (in a command string its value goes in quoted, as one word).
+-- Templates in init.lua (rex.template{...}) are offered too;
 -- one here wins over a server one of the same name.
 --
 --   ui.template{

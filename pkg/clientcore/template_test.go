@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -256,5 +257,31 @@ func TestApplyToSession(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// An argument goes into a command line quoted: one word, whatever it
+// holds; elsewhere it goes in as it is.
+//
+// covers: TUI-TPL-001
+func TestTemplateShellQuoting(t *testing.T) {
+	tpl, err := ParseTemplate(decl(t, `{"name":"q","args":{"dir":"."},"layout":{"command":"ls {dir} && echo {{x}}","cwd":"{dir}","label":"{dir}"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := tpl.Expand(map[string]string{"dir": "a b'; rm -rf x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := e.Windows[0].Layout
+	if want := `ls 'a b'\''; rm -rf x' && echo {x}`; n.Command[2] != want {
+		t.Errorf("command %q, want %q", n.Command[2], want)
+	}
+	if n.Cwd != "a b'; rm -rf x" || n.Label != n.Cwd {
+		t.Errorf("cwd %q label %q", n.Cwd, n.Label)
+	}
+	out, err := exec.Command(n.Command[0], n.Command[1], "printf '%s|' "+strings.TrimPrefix(n.Command[2][:strings.Index(n.Command[2], " &&")], "ls ")).Output()
+	if err != nil || string(out) != "a b'; rm -rf x|" {
+		t.Errorf("sh reads it as %q (%v)", out, err)
 	}
 }
