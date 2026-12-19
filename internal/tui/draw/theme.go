@@ -18,6 +18,34 @@ type Theme struct {
 	Status                                   uv.Style
 	Sidebar, SidebarCurrent, SidebarSelected uv.Style
 	Mark, Message                            uv.Style
+	Borders                                  Borders
+}
+
+// Borders are the characters borders and dividers are drawn with.
+type Borders struct {
+	H, V                    string // horizontal, vertical
+	TopLeft, TopRight       string
+	BottomLeft, BottomRight string
+	Cross                   string // ┼
+	TeeRight, TeeLeft       string // ├ ┤
+	TeeDown, TeeUp          string // ┬ ┴
+}
+
+// BorderSets are the sets settings.border names.
+var BorderSets = map[string]Borders{
+	"rounded": {"─", "│", "╭", "╮", "╰", "╯", "┼", "├", "┤", "┬", "┴"},
+	"single":  {"─", "│", "┌", "┐", "└", "┘", "┼", "├", "┤", "┬", "┴"},
+	"double":  {"═", "║", "╔", "╗", "╚", "╝", "╬", "╠", "╣", "╦", "╩"},
+	"heavy":   {"━", "┃", "┏", "┓", "┗", "┛", "╋", "┣", "┫", "┳", "┻"},
+	"ascii":   {"-", "|", "+", "+", "+", "+", "+", "+", "+", "+", "+"},
+}
+
+// or gives the rounded set for a zero Borders.
+func (b Borders) or() Borders {
+	if b.H == "" {
+		return BorderSets["rounded"]
+	}
+	return b
 }
 
 // DefaultTheme is the theme without configuration.
@@ -36,5 +64,6 @@ func DefaultTheme() Theme {
 		SidebarSelected: uv.Style{Fg: ansi.Black, Bg: ansi.White},
 		Mark:            uv.Style{Fg: ansi.Yellow},
 		Message:         uv.Style{Attrs: uv.AttrBold},
+		Borders:         BorderSets["rounded"],
 	}
 }

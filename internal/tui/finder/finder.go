@@ -31,7 +31,9 @@ type Item struct {
 
 // Finder picks one of its items.
 type Finder struct {
-	Title   string
+	Title string
+	// Style is how it looks; DefaultStyle when left zero.
+	Style   *Style
 	items   []Item
 	boost   []int
 	query   []rune
@@ -220,15 +222,20 @@ func wordStart(rs []rune, i int) bool {
 	return false
 }
 
-// Styles of the finder.
-var (
-	boxStyle    = uv.Style{}
-	borderStyle = uv.Style{Fg: ansi.Green}
-	detailStyle = uv.Style{Fg: ansi.BrightBlack}
-	hitStyle    = uv.Style{Fg: ansi.Green, Attrs: uv.AttrBold}
-	selStyle    = uv.Style{Fg: ansi.Black, Bg: ansi.White}
-	selHitStyle = uv.Style{Fg: ansi.Black, Bg: ansi.White, Attrs: uv.AttrBold}
-)
+// Style is how a finder looks.
+type Style struct {
+	Box, Border, Detail, Match, Selected, SelectedMatch uv.Style
+	Borders                                             draw.Borders
+}
+
+// DefaultStyle is a finder's look with no configuration.
+var DefaultStyle = Style{
+	Border:        uv.Style{Fg: ansi.Green},
+	Detail:        uv.Style{Fg: ansi.BrightBlack},
+	Match:         uv.Style{Fg: ansi.Green, Attrs: uv.AttrBold},
+	Selected:      uv.Style{Fg: ansi.Black, Bg: ansi.White},
+	SelectedMatch: uv.Style{Fg: ansi.Black, Bg: ansi.White, Attrs: uv.AttrBold},
+}
 
 // Draw draws the finder as a box in the upper middle of screen.
 func (f *Finder) Draw(buf *uv.Buffer, screen layout.Rect) {
@@ -238,7 +245,12 @@ func (f *Finder) Draw(buf *uv.Buffer, screen layout.Rect) {
 		return
 	}
 	box := layout.Rect{X: screen.X + (screen.W-w)/2, Y: screen.Y + max((screen.H-h)/4, 1), W: w, H: h}
-	draw.Box(buf, box, f.Title, boxStyle, borderStyle)
+	st := &DefaultStyle
+	if f.Style != nil {
+		st = f.Style
+	}
+	boxStyle, hitStyle, detailStyle, selStyle, selHitStyle := st.Box, st.Match, st.Detail, st.Selected, st.SelectedMatch
+	draw.Box(buf, box, f.Title, boxStyle, st.Border, st.Borders)
 	in := layout.Rect{X: box.X + 2, Y: box.Y + 1, W: box.W - 4, H: box.H - 2}
 	// The query, with the count against the right edge.
 	count := itoa(len(f.matches)) + "/" + itoa(len(f.items))

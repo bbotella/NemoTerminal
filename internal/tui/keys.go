@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/tui/config"
 
 	"github.com/bbotella/NemoTerminal/internal/keymatch"
 )
@@ -76,11 +77,11 @@ func defaultBindings() []keymatch.Binding {
 	in("ui.cursor_left", "", "h", "left")
 	in("ui.cursor_right", "", "l", "right")
 	in("ui.cursor_line_start", "", "0")
-	in("ui.cursor_line_end", "", "$")
+	in("ui.cursor_line_end", "", "shift+4")
 	in("ui.cursor_word_next", "", "w")
 	in("ui.cursor_word_previous", "", "b")
 	in("ui.search_forward", "", "/")
-	in("ui.search_backward", "", "?")
+	in("ui.search_backward", "", "shift+/")
 	in("ui.search_next", "", "n")
 	in("ui.search_previous", "", "shift+n")
 	in("ui.select", "", "v")
@@ -112,13 +113,14 @@ type keymapAction struct {
 type keymapLayer struct {
 	Name     string             `json:"name"`
 	Bindings []keymatch.Binding `json:"bindings"`
+	Removals []config.Removal   `json:"removals,omitempty"`
 }
 
 // KeymapRequest is the client.keymap request that declares the UI's
 // actions and default bindings (TUI-KEY-002, -003) and asks for the
-// server's actions too. overrides are the client configuration's
-// bindings, above init.lua's (TUI-CFG-001); nil for none.
-func KeymapRequest(acts []Action, overrides []keymatch.Binding) map[string]any {
+// server's actions too. o are the client configuration's bindings and
+// removals, above init.lua's (TUI-CFG-004).
+func KeymapRequest(acts []Action, o Overrides) map[string]any {
 	ka := make([]keymapAction, 0, len(acts))
 	for _, a := range acts {
 		ka = append(ka, keymapAction{Name: a.Name, Title: a.Title, Description: a.Description, Category: a.Category, Args: a.Args})
@@ -128,8 +130,12 @@ func KeymapRequest(acts []Action, overrides []keymatch.Binding) map[string]any {
 		"defaults":       []keymapLayer{{Name: DefaultsLayer, Bindings: defaultBindings()}},
 		"server_actions": "all",
 	}
-	if len(overrides) > 0 {
-		req["overrides"] = []keymapLayer{{Name: "client.lua", Bindings: overrides}}
+	if len(o.Bindings) > 0 || len(o.Removals) > 0 {
+		b := o.Bindings
+		if b == nil {
+			b = []keymatch.Binding{}
+		}
+		req["overrides"] = []keymapLayer{{Name: config.FileName, Bindings: b, Removals: o.Removals}}
 	}
 	return req
 }
@@ -170,7 +176,7 @@ type Caller interface {
 // FetchKeymap declares the UI's actions and bindings and returns the
 // keymap with a matcher for it. The matcher takes the UI's actions, the
 // server's and the two every key-taking client performs.
-func FetchKeymap(ctx context.Context, c Caller, acts []Action, overrides []keymatch.Binding) (Keymap, *keymatch.Matcher, error) {
+func FetchKeymap(ctx context.Context, c Caller, acts []Action, overrides Overrides) (Keymap, *keymatch.Matcher, error) {
 	var km Keymap
 	if err := c.Call(ctx, "client.keymap", KeymapRequest(acts, overrides), &km); err != nil {
 		return km, nil, err

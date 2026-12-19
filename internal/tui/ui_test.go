@@ -61,7 +61,7 @@ func startUIWith(t *testing.T, o Options, argv ...string) *harness {
 		h.done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: h.screen,
 			Width: 110, Height: 30, Resize: h.resize, Stop: h.stop, Env: []string{"TERM=xterm-256color"},
 			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: h.keymap,
-			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp})
+			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp, ConfigPath: o.ConfigPath})
 	}()
 	t.Cleanup(func() {
 		select {

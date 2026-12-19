@@ -47,6 +47,10 @@ type sideTarget struct{ session, window string }
 
 // mouse acts on a mouse report (TUI-MOUSE-001, -002).
 func (u *UI) mouse(m keyenc.Mouse) {
+	if !u.cfg.Settings.Mouse {
+		u.drag = drag{}
+		return
+	}
 	switch u.drag.kind {
 	case dragProgram:
 		u.toProgram(u.drag.pane, m, true)
@@ -176,7 +180,11 @@ func (u *UI) wheel(id string, up bool) {
 			u.leaveScroll()
 			return
 		}
-		s.scrollBy(map[bool]int{true: -3, false: 3}[up])
+		n := u.cfg.Settings.WheelLines
+		if up {
+			n = -n
+		}
+		s.scrollBy(n)
 		u.dirty()
 		return
 	}
@@ -185,7 +193,7 @@ func (u *UI) wheel(id string, up bool) {
 	}
 	u.enterScroll(func() {
 		if s := u.scroll; s != nil {
-			s.scrollBy(-3)
+			s.scrollBy(-u.cfg.Settings.WheelLines)
 		}
 	})
 }

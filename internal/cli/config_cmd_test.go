@@ -265,3 +265,45 @@ rex.set("resume.trust.codex.env.Z", "keep")
 		t.Errorf("reload diagnostics %v", diags)
 	}
 }
+
+// covers: TUI-CFG-001 TUI-CFG-003
+func TestConfigClient(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NEMO_CONFIG_DIR", dir)
+	p := filepath.Join(dir, "client.lua")
+	// No file: the defaults, which check accepts.
+	if code, out, errOut := nemo(t, "config", "check", "--client"); code != 0 || !strings.Contains(out, "exists: no") {
+		t.Fatalf("no file: %d %q %q", code, out, errOut)
+	}
+	code, out, errOut := nemo(t, "config", "client")
+	if code != 0 || !strings.Contains(out, "wrote "+p) {
+		t.Fatalf("config client: %d %q %q", code, out, errOut)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || !strings.Contains(string(b), "-- settings.sidebar = true") || !strings.Contains(string(b), `-- bind["ctrl+shift+p"] = "ui.palette"`) {
+		t.Fatalf("the file: %v\n%.400s", err, b)
+	}
+	// An existing file is kept without --force.
+	if code, _, errOut := nemo(t, "config", "client"); code == 0 || !strings.Contains(errOut, "exists") {
+		t.Errorf("over a file: %d %q", code, errOut)
+	}
+	if code, _, _ := nemo(t, "config", "client", "--force"); code != 0 {
+		t.Error("--force")
+	}
+	if code, out, _ := nemo(t, "config", "client", "--print"); code != 0 || out != string(b) {
+		t.Error("--print differs from the file")
+	}
+	if code, out, _ := nemo(t, "config", "check", "--client"); code != 0 || !strings.Contains(out, "exists: yes") {
+		t.Errorf("check the template: %d %q", code, out)
+	}
+	// A mistake fails the check, naming the line.
+	writeFile(t, p, "settings.sidebar = false\nbind['ctrl+shift+e'] = 'ui.palette'\nsettings.mouse = 3\n")
+	code, out, _ = nemo(t, "config", "check", "--client", "--json")
+	if code == 0 || !strings.Contains(out, `"error": "client.lua:3: settings.mouse takes true or false, not 3"`) {
+		t.Errorf("a mistake: %d %s", code, out)
+	}
+	writeFile(t, p, "bind['ctrl+shift+e'] = 'ui.palette'\nbind['ctrl+shift+q'] = false\n")
+	if code, out, _ := nemo(t, "config", "check", "--client", p); code != 0 || !strings.Contains(out, "bindings: 1\nremovals: 1") {
+		t.Errorf("bindings: %d %q", code, out)
+	}
+}

@@ -208,8 +208,8 @@ fresh; it is never an error.
 ### TUI-CFG-001: The client configuration file
 Verification: unit
 Everything about the client is set in one plain text file on the machine the UI runs on, which any editor
-can change: `client.lua` in nemo's configuration directory (`~/.config/nemo/` by default, or
-`NEMO_CONFIG_DIR`). It holds the UI's key bindings and modes, colours and theme, border and separator
+can change: `client.lua` in nemo's configuration directory (`NEMO_CONFIG_DIR`, else
+`$XDG_CONFIG_HOME/nemo/`, else `~/.config/nemo/`). It holds the UI's key bindings and modes, colours and theme, border and separator
 characters, the tab bar's and status bar's place and contents, the text formats (TUI-CFG-002), refresh
 interval, minimum size, mouse and scroll behaviour, the palette's ranking, client templates and client
 plugins. It is Lua, like init.lua, so it can compute values, but a file of plain assignments is enough.

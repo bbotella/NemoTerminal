@@ -22,26 +22,27 @@ func TextWidth(s string) int { return textWidth(s) }
 // Fill paints r with blanks in st.
 func Fill(buf *uv.Buffer, r layout.Rect, st uv.Style) { fill(buf, r, st) }
 
-// Box fills r and draws a rounded border around its edge in border, the
-// title in its top edge.
-func Box(buf *uv.Buffer, r layout.Rect, title string, st, border uv.Style) {
+// Box fills r and draws a border around its edge in border, with the
+// characters of b (rounded when zero), the title in its top edge.
+func Box(buf *uv.Buffer, r layout.Rect, title string, st, border uv.Style, b Borders) {
 	if r.W < 2 || r.H < 2 {
 		return
 	}
+	b = b.or()
 	fill(buf, r, st)
 	set := func(x, y int, s string) { buf.SetCell(x, y, &uv.Cell{Content: s, Width: 1, Style: border}) }
 	for x := r.X + 1; x < r.X+r.W-1; x++ {
-		set(x, r.Y, "─")
-		set(x, r.Y+r.H-1, "─")
+		set(x, r.Y, b.H)
+		set(x, r.Y+r.H-1, b.H)
 	}
 	for y := r.Y + 1; y < r.Y+r.H-1; y++ {
-		set(r.X, y, "│")
-		set(r.X+r.W-1, y, "│")
+		set(r.X, y, b.V)
+		set(r.X+r.W-1, y, b.V)
 	}
-	set(r.X, r.Y, "╭")
-	set(r.X+r.W-1, r.Y, "╮")
-	set(r.X, r.Y+r.H-1, "╰")
-	set(r.X+r.W-1, r.Y+r.H-1, "╯")
+	set(r.X, r.Y, b.TopLeft)
+	set(r.X+r.W-1, r.Y, b.TopRight)
+	set(r.X, r.Y+r.H-1, b.BottomLeft)
+	set(r.X+r.W-1, r.Y+r.H-1, b.BottomRight)
 	if title != "" && r.W > 4 {
 		text(buf, r.X+2, r.Y, r.W-4, " "+title+" ", border)
 	}

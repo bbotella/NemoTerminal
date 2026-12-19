@@ -13,7 +13,6 @@ import (
 	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bbotella/NemoTerminal/internal/tui/input"
 	"github.com/bbotella/NemoTerminal/internal/vt"
@@ -26,11 +25,12 @@ import (
 // the mode ends, and is marked meanwhile. Its keys are bindings in the
 // keymap mode "scroll".
 
+// maxOSC52 is the longest clipboard write (base64 bytes) sent to the
+// outer terminal; many drop longer ones.
+var maxOSC52 = 100000
+
 // ScrollMode is the keymap mode scroll mode's keys are bound in.
 const ScrollMode = "scroll"
-
-// historyLines is the most rows of history the mode keeps.
-const historyLines = 200000
 
 // pos is a place in the history: a row, counted from the oldest, and a
 // column.
@@ -53,6 +53,7 @@ type scrollState struct {
 	top        int // the first row shown
 	cur        pos // the keyboard cursor
 	sel        *selection
+	look       scrollLook
 	query      string
 	back       bool // the search goes backwards
 	found      *pos // the match moved to, its first column
@@ -82,11 +83,11 @@ func (u *UI) enterScroll(then func()) {
 		return
 	}
 	if p.Modes().AltScreen {
-		u.say("this pane shows the alternate screen, which has no scrollback")
+		u.say(u.text("message.alt_screen"))
 		return
 	}
 	cols, rows := p.Size()
-	s := &scrollState{pane: id, cols: cols, rows: rows, dirty: true}
+	s := &scrollState{pane: id, cols: cols, rows: rows, dirty: true, look: u.scrollLook()}
 	if then != nil {
 		s.onLoad = append(s.onLoad, then)
 	}
@@ -99,20 +100,30 @@ func (u *UI) enterScroll(then func()) {
 		u.leaveScroll()
 		return
 	}
+	opts := vt.Options{Cols: cols, Rows: rows, ScrollbackLines: u.cfg.Settings.ScrollbackLines, Engine: u.o.Engine}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
 		content, err := fetchHistory(ctx, uiEnv{u}, sid, id)
+		// Parsing a long history takes a while: here, not on the loop.
+		var eng vt.Terminal
+		if err == nil {
+			eng = vt.New(opts)
+			eng.Write(content)
+		}
 		u.post(func() {
 			if u.scroll != s {
+				if eng != nil {
+					eng.Close()
+				}
 				return
 			}
 			if err != nil {
-				u.say("could not read the pane's history: " + err.Error())
+				u.say(u.text("message.history_error", "error", err.Error()))
 				u.leaveScroll()
 				return
 			}
-			u.loadScroll(s, content)
+			u.loadScroll(s, eng)
 		})
 	}()
 	u.dirty()
@@ -157,9 +168,8 @@ func fetchHistory(ctx context.Context, e Env, sid, id string) ([]byte, error) {
 	return out, nil
 }
 
-func (u *UI) loadScroll(s *scrollState, content []byte) {
-	s.eng = vt.New(vt.Options{Cols: s.cols, Rows: s.rows, ScrollbackLines: historyLines, Engine: u.o.Engine})
-	s.eng.Write(content)
+func (u *UI) loadScroll(s *scrollState, eng vt.Terminal) {
+	s.eng = eng
 	s.sc = vt.ScrollerOf(s.eng)
 	s.lines = s.sc.Lines()
 	s.top = max(s.lines-s.rows, 0)
@@ -525,13 +535,31 @@ func (u *UI) copySelection(stay bool) {
 	}
 	text := s.selectionText()
 	if text == "" {
-		u.say("nothing is selected")
+		u.say(u.text("message.nothing_selected"))
 		return
 	}
 	u.clip = text
-	io.WriteString(u.o.Out, "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(text))+"\x07")
 	n := len([]rune(text))
-	u.say(fmt.Sprintf("copied %d character%s", n, map[bool]string{true: "", false: "s"}[n == 1]))
+	if u.cfg.Settings.CopyToClipboard {
+		if base64.StdEncoding.EncodedLen(len(text)) > maxOSC52 {
+			// Terminals drop clipboard writes this long: keep it for
+			// ui.paste and say so.
+			u.say(u.text("message.copied_local", "count", fmt.Sprint(n)))
+			if !stay {
+				u.leaveScroll()
+			} else {
+				s.dirty = true
+				u.dirty()
+			}
+			return
+		}
+		io.WriteString(u.o.Out, "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(text))+"\x07")
+	}
+	if n == 1 {
+		u.say(u.text("message.copied_one"))
+	} else {
+		u.say(u.text("message.copied", "count", fmt.Sprint(n)))
+	}
 	if stay {
 		s.dirty = true
 		u.dirty()
@@ -543,7 +571,7 @@ func (u *UI) copySelection(stay bool) {
 // pasteClip pastes the UI's own buffer into the focused pane.
 func (u *UI) pasteClip() {
 	if u.clip == "" {
-		u.say("nothing has been copied")
+		u.say(u.text("message.nothing_copied"))
 		return
 	}
 	if p := u.panes[u.focused()]; p != nil {
@@ -553,12 +581,23 @@ func (u *UI) pasteClip() {
 
 // ---- drawing ---------------------------------------------------------------
 
-var (
-	selStyle   = uv.Style{Attrs: uv.AttrReverse}
-	matchStyle = uv.Style{Fg: ansi.Black, Bg: ansi.Yellow}
-	foundStyle = uv.Style{Fg: ansi.Black, Bg: ansi.BrightYellow, Attrs: uv.AttrBold}
-	posStyle   = uv.Style{Fg: ansi.Black, Bg: ansi.Yellow}
-)
+// scrollLook is how scroll mode marks what it shows.
+type scrollLook struct {
+	match, found, position uv.Style
+	label                  func(offset, total int, newOutput bool) string
+}
+
+func (u *UI) scrollLook() scrollLook {
+	t := u.cfg.Theme
+	return scrollLook{match: t["scroll_match"], found: t["scroll_current_match"], position: t["scroll_position"],
+		label: func(offset, total int, newOutput bool) string {
+			name := "scroll.position"
+			if newOutput {
+				name = "scroll.new_output"
+			}
+			return u.text(name, "offset", fmt.Sprint(offset), "total", fmt.Sprint(total))
+		}}
+}
 
 // View draws the frozen history, as a pane would (draw.Source).
 func (s *scrollState) View(all bool, f func(y int, row []vt.Cell)) vt.Cursor {
@@ -596,9 +635,9 @@ func (s *scrollState) mark(line int, row []vt.Cell) {
 		text, cols := cellsTextCols(row)
 		n := len([]rune(s.query))
 		for i := matchIn(text, s.query, 0, false); i >= 0; i = matchIn(text, s.query, i+1, false) {
-			st := matchStyle
+			st := s.look.match
 			if s.found != nil && s.found.line == line && s.found.col == cols[i] {
-				st = foundStyle
+				st = s.look.found
 			}
 			for k := i; k < i+n && k < len(cols); k++ {
 				row[cols[k]].Style = st
@@ -625,15 +664,13 @@ func (s *scrollState) mark(line int, row []vt.Cell) {
 // position writes where the view is, against the top right corner: rows
 // from the bottom and how many there are, and + when output came since.
 func (s *scrollState) position(row []vt.Cell) {
-	label := fmt.Sprintf("[%d/%d]", max(s.lines-s.rows, 0)-s.top, max(s.lines-s.rows, 0))
-	if s.newOutput {
-		label = "+" + label
-	}
-	if len(label) > len(row) {
+	total := max(s.lines-s.rows, 0)
+	label := []rune(s.look.label(total-s.top, total, s.newOutput))
+	if len(label) > len(row) || len(label) == 0 {
 		return
 	}
 	for i, r := range label {
-		row[len(row)-len(label)+i] = uv.Cell{Content: string(r), Width: 1, Style: posStyle}
+		row[len(row)-len(label)+i] = uv.Cell{Content: string(r), Width: 1, Style: s.look.position}
 	}
 }
 
@@ -717,14 +754,14 @@ func (u *UI) scrollAction(name string, args json.RawMessage) bool {
 	case "ui.search_forward", "ui.search_backward":
 		back := name == "ui.search_backward"
 		in(func(s *scrollState) {
-			title := map[bool]string{false: "Search down", true: "Search up"}[back]
+			title := u.text(map[bool]string{false: "prompt.search_down", true: "prompt.search_up"}[back])
 			u.askText(title, s.query, func(q string) {
 				if u.scroll != s || q == "" {
 					return
 				}
 				s.query, s.back = q, back
 				if !s.search(false) {
-					u.say("not found: " + q)
+					u.say(u.text("message.not_found", "query", q))
 				}
 				s.dirty = true
 				u.dirty()
@@ -733,7 +770,7 @@ func (u *UI) scrollAction(name string, args json.RawMessage) bool {
 	case "ui.search_next", "ui.search_previous":
 		only(func(s *scrollState) {
 			if s.query != "" && !s.search(name == "ui.search_previous") {
-				u.say("not found: " + s.query)
+				u.say(u.text("message.not_found", "query", s.query))
 			}
 		})
 	case "ui.select":
@@ -767,7 +804,8 @@ func (u *UI) scrollAction(name string, args json.RawMessage) bool {
 // askText shows a prompt; done gets the answer on the loop, at once.
 func (u *UI) askText(title, initial string, done func(string)) {
 	u.finder = nil
-	u.prompt = &prompt{title: title, text: []rune(initial), fresh: initial != "", onLoop: done}
+	u.prompt = u.newPrompt(title, initial)
+	u.prompt.onLoop = done
 	u.router.SetMatching(false)
 	u.dirty()
 }

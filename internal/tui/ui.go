@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/tui/config"
 	"io"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/charmbracelet/colorprofile"
-	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/bbotella/NemoTerminal/internal/keymatch"
 	"github.com/bbotella/NemoTerminal/internal/tui/draw"
@@ -45,8 +45,11 @@ type Options struct {
 	Profile colorprofile.Profile // Unknown (zero): detected
 	Timeout time.Duration        // per request; default 10 s
 	// Sidebar shows the session sidebar (when the terminal is wide
-	// enough).
+	// enough), unless the client configuration turns it off.
 	Sidebar bool
+	// ConfigPath is the client configuration, client.lua (TUI-CFG-001);
+	// "" for none, the defaults.
+	ConfigPath string
 
 	keymapLoaded chan<- struct{} // tests: told each time a keymap arrives
 	// tests: input.PasteDelay and input.PasteGiveUp, when set
@@ -143,13 +146,16 @@ type UI struct {
 
 	finder     *openFinder
 	keymap     Keymap
-	recent     []string     // actions run from the palette, latest first
-	sideFocus  bool         // the keys are in the sidebar
-	sideSel    int          // its selected row; -1: the current window
-	holding    int          // actions running that the keys wait for (hold)
-	scroll     *scrollState // scroll mode, when on
-	clip       string       // what was copied last (ui.paste)
-	pendingSel drag         // a selection drag that ended before the history came
+	recent     []string       // actions run from the palette, latest first
+	sideFocus  bool           // the keys are in the sidebar
+	sideSel    int            // its selected row; -1: the current window
+	holding    int            // actions running that the keys wait for (hold)
+	cfg        *config.Config // the client configuration
+	cfgStamp   fileStamp      // the file as it was last loaded
+	mouseOn    bool           // the outer terminal sends mouse reports
+	scroll     *scrollState   // scroll mode, when on
+	clip       string         // what was copied last (ui.paste)
+	pendingSel drag           // a selection drag that ended before the history came
 	held       []input.Event
 
 	snapMu sync.Mutex
@@ -188,7 +194,10 @@ func Run(ctx context.Context, o Options) error {
 	u.f = f
 	u.st = f.State()
 	u.setSnap()
-	u.drawer = draw.New(o.Out, o.Width, o.Height, draw.Options{Env: o.Env, Profile: o.Profile})
+	u.loadConfig()
+	u.sidebar = o.Sidebar && u.cfg.Settings.Sidebar
+	u.pacer.Interval = time.Duration(u.cfg.Settings.RefreshInterval) * time.Millisecond
+	u.drawer = draw.New(o.Out, o.Width, o.Height, draw.Options{Env: o.Env, Profile: o.Profile, Theme: u.theme()})
 	if err := u.drawer.Start(); err != nil {
 		f.Close()
 		return err
@@ -196,11 +205,16 @@ func Run(ctx context.Context, o Options) error {
 	// The kitty keyboard protocol reports cmd and ctrl+shift keys
 	// (TUI-KEY-003); the query tells whether it took, and the device
 	// attributes query, which every terminal answers, ends the wait.
-	io.WriteString(o.Out, input.KittyPush+input.KittyQuery+input.SyncQuery+input.PasteOn+input.MouseOn+"\x1b[c")
+	io.WriteString(o.Out, input.KittyPush+input.KittyQuery+input.SyncQuery+input.PasteOn+"\x1b[c")
+	u.setMouse(u.cfg.Settings.Mouse)
 	defer func() {
-		io.WriteString(o.Out, input.MouseOff+input.PasteOff+input.KittyPop)
+		u.setMouse(false)
+		io.WriteString(o.Out, input.PasteOff+input.KittyPop)
 		u.drawer.Stop()
 	}()
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go u.watchConfig(watchCtx)
 	go u.readInput()
 	go u.followUpdates()
 	u.afterConnect(u.st)
@@ -225,6 +239,7 @@ func Run(ctx context.Context, o Options) error {
 			u.handle(m)
 		}
 	}
+	u.leaveScroll()
 	for _, p := range u.panes {
 		p.Close()
 	}
@@ -325,6 +340,9 @@ func (u *UI) handle(m any) {
 		u.event(clientcore.Event(m))
 	case keymapMsg:
 		u.keymap = m.km
+		if old := u.router.Matcher(); old != nil {
+			m.m.KeepModes(old) // a reload keeps scroll mode on
+		}
 		u.router.SetMatcher(m.m)
 		if u.finder != nil || u.prompt != nil || u.sideFocus {
 			u.router.SetMatching(false)
@@ -342,7 +360,8 @@ func (u *UI) handle(m any) {
 	case localMsg:
 		u.local(m.name, m.args)
 	case promptMsg:
-		u.prompt = &prompt{title: m.title, text: []rune(m.initial), done: m.done, fresh: m.initial != ""}
+		u.prompt = u.newPrompt(m.title, m.initial)
+		u.prompt.done = m.done
 		u.router.SetMatching(false)
 		u.dirty()
 	case noticeMsg:
@@ -360,10 +379,11 @@ func (u *UI) afterConnect(st clientcore.SessionState) {
 	if c == nil {
 		return
 	}
+	overrides := u.overrides()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
-		if km, m, err := FetchKeymap(ctx, c, u.acts, nil); err == nil {
+		if km, m, err := FetchKeymap(ctx, c, u.acts, overrides); err == nil {
 			u.post(keymapMsg{km, m})
 		} else {
 			u.post(noticeMsg("could not read the keymap: " + err.Error()))
@@ -515,7 +535,7 @@ func (u *UI) report(raw []byte) {
 	}
 	if len(raw) > 3 && raw[0] == 0x1b && raw[1] == '[' && raw[2] == '?' && raw[len(raw)-1] == 'c' && !u.kitty {
 		// Device attributes came first: no kitty keyboard protocol.
-		u.say("this terminal does not report cmd and ctrl+shift keys: the default bindings need the kitty keyboard protocol")
+		u.say(u.text("message.no_kitty"))
 	}
 }
 
@@ -598,6 +618,15 @@ func (u *UI) local(name string, args json.RawMessage) {
 		return
 	}
 	switch name {
+	case "ui.reload_config":
+		u.reloadConfig()
+		u.dirty()
+		return
+	case "ui.send_prefix":
+		u.sendPrefix()
+		return
+	}
+	switch name {
 	case "ui.detach":
 		u.quit = true
 	case "ui.toggle_sidebar":
@@ -627,7 +656,7 @@ func (u *UI) local(name string, args json.RawMessage) {
 	case "ui.switch_session":
 		u.switchSessionNamed(args)
 	default:
-		u.say(name + " is not available yet")
+		u.say(u.text("message.not_available", "action", name))
 	}
 	u.dirty()
 }
@@ -661,7 +690,10 @@ func (u *UI) setSnap() {
 }
 
 func (u *UI) layoutOptions() layout.Options {
-	return layout.Options{Width: u.w, Height: u.h, Sidebar: u.sidebar}
+	s := &u.cfg.Settings
+	return layout.Options{Width: u.w, Height: u.h, Sidebar: u.sidebar, SidebarWidth: s.SidebarWidth,
+		SidebarMinWidth: s.SidebarMinWidth, SidebarRight: s.SidebarSide == "right", NoTabBar: !s.TabBar,
+		NoStatusBar: !s.StatusBar, MinWidth: s.MinWidth, MinHeight: s.MinHeight}
 }
 
 // reconcile lays the session out again and keeps one pane per block of
@@ -756,6 +788,9 @@ func (u *UI) paneChanged(m paneMsg) {
 
 // dirty asks for a frame, drawn at once or when the pacer allows.
 func (u *UI) dirty() {
+	if u.drawer == nil {
+		return // not started yet; the first frame comes once it is
+	}
 	if u.timers[timerFrame] != nil {
 		return
 	}
@@ -822,7 +857,7 @@ func (u *UI) scene() *draw.Scene {
 	}
 	v := u.st.View
 	if v == nil {
-		s.Message = "connecting…"
+		s.Message = u.text("message.connecting")
 		return s
 	}
 	for i, w := range v.Windows {
@@ -830,18 +865,21 @@ func (u *UI) scene() *draw.Scene {
 		if label == "" {
 			label = fmt.Sprint(i + 1)
 		}
+		label = u.text("tab", "label", label, "index", fmt.Sprint(i+1))
 		s.Tabs = append(s.Tabs, draw.Tab{Label: label, Active: w.WindowID == v.ActiveWindowID,
 			Activity: u.activity[w.WindowID], Bell: u.bell[w.WindowID], Zoomed: w.ZoomedBlockID != ""})
 		if w.WindowID == v.ActiveWindowID {
 			for _, l := range w.Layers {
 				if l.Kind == "floating" {
-					s.LayerLabels[l.LayerID] = u.blockLabel(l, l.Layout.FirstLeaf())
+					s.LayerLabels[l.LayerID] = u.text("layer", "label", u.blockLabel(l, l.Layout.FirstLeaf()))
 				}
 			}
 		}
 	}
-	if len(u.lay.Panes) == 0 && !u.lay.TooSmall {
-		s.Message = "this window has no pane"
+	if u.lay.TooSmall {
+		s.Message = u.text("message.too_small")
+	} else if len(u.lay.Panes) == 0 {
+		s.Message = u.text("message.no_pane")
 	}
 	// Status bar: the session and the focused pane on the left; a notice,
 	// the connection and the time on the right.
@@ -849,28 +887,30 @@ func (u *UI) scene() *draw.Scene {
 	if label == "" {
 		label = shortID(v.SessionID)
 	}
-	s.StatusLeft = []draw.Segment{{Text: " " + label + " ", Style: uv.Style{Attrs: uv.AttrBold}}}
+	s.StatusLeft = []draw.Segment{{Text: u.text("status.session", "session", label), Style: u.cfg.Theme["status_session"]}}
 	if id := u.focused(); id != "" {
 		t := ""
 		if p := u.panes[id]; p != nil {
 			t = p.Title()
-			if st, code, _ := p.State(); st == pane.Exited {
-				t += fmt.Sprintf(" [exited %d]", code)
-			}
 		}
 		if t == "" {
 			t = u.blockLabelByID(id)
 		}
-		s.StatusLeft = append(s.StatusLeft, draw.Segment{Text: " " + t})
+		if p := u.panes[id]; p != nil {
+			if st, code, _ := p.State(); st == pane.Exited {
+				t = u.text("status.exited", "title", t, "code", fmt.Sprint(code))
+			}
+		}
+		s.StatusLeft = append(s.StatusLeft, draw.Segment{Text: u.text("status.pane", "title", t)})
 	}
 	var right string
 	switch {
 	case u.st.Status == clientcore.Reconnecting:
-		right = "reconnecting… "
+		right = u.text("status.reconnecting")
 	case u.notice != "" && time.Since(u.noticeAt) < 10*time.Second:
-		right = u.notice + "  "
+		right = u.text("status.notice", "notice", u.notice)
 	}
-	s.StatusRight = []draw.Segment{{Text: right}, {Text: time.Now().Format("15:04") + " "}}
+	s.StatusRight = []draw.Segment{{Text: right}, {Text: u.text("status.time")}}
 	s.Sidebar = u.sidebarItems()
 	s.SidebarFocus = u.sideFocus
 	if u.finder != nil {
@@ -897,7 +937,7 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 			label = shortID(s.SessionID)
 		}
 		cur := v != nil && s.SessionID == v.SessionID
-		items = append(items, draw.SidebarItem{Text: label, Current: cur})
+		items = append(items, draw.SidebarItem{Text: u.text("sidebar.session", "label", label), Current: cur})
 		u.sideTargets = append(u.sideTargets, sideTarget{session: s.SessionID})
 		if !cur {
 			continue
@@ -913,7 +953,7 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 			} else if u.activity[w.WindowID] {
 				mark = "•"
 			}
-			items = append(items, draw.SidebarItem{Text: wl, Indent: 1, Current: w.WindowID == v.ActiveWindowID, Mark: mark})
+			items = append(items, draw.SidebarItem{Text: u.text("sidebar.window", "label", wl, "index", fmt.Sprint(i+1)), Indent: 1, Current: w.WindowID == v.ActiveWindowID, Mark: mark})
 			u.sideTargets = append(u.sideTargets, sideTarget{session: v.SessionID, window: w.WindowID})
 		}
 	}
@@ -1014,6 +1054,8 @@ func (e uiEnv) Focused() string {
 func (e uiEnv) Prompt(title, initial string, done func(string)) {
 	e.u.post(promptMsg{title, initial, done})
 }
+
+func (e uiEnv) Text(name string, vals ...string) string { return e.u.text(name, vals...) }
 
 func (e uiEnv) Local(name string, args json.RawMessage) error {
 	e.u.post(localMsg{name, args})

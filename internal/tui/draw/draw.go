@@ -177,6 +177,12 @@ func (d *Drawer) Resize(w, h int) {
 	d.r.Erase()
 }
 
+// SetTheme changes how the UI's parts look; the next frame is drawn whole.
+func (d *Drawer) SetTheme(t Theme) {
+	d.o.Theme = t
+	d.Redraw()
+}
+
 // Redraw draws the next frame whole, as after the screen was disturbed.
 func (d *Drawer) Redraw() {
 	d.buf = uv.NewRenderBuffer(d.w, d.h)
@@ -387,7 +393,7 @@ func (d *Drawer) dividers(s *Scene, layer int) {
 		if !focus.Empty() && onRing(focus, x, y) {
 			st = t.FocusBorder
 		}
-		d.scratch.SetCell(x, y, &uv.Cell{Content: junction(up, down, left, right), Width: 1, Style: st})
+		d.scratch.SetCell(x, y, &uv.Cell{Content: junction(t.Borders.or(), up, down, left, right), Width: 1, Style: st})
 	}
 }
 
@@ -399,25 +405,25 @@ func onRing(r layout.Rect, x, y int) bool {
 
 // junction picks the box-drawing character for a divider cell from which
 // neighbours are dividers too.
-func junction(up, down, left, right bool) string {
+func junction(b Borders, up, down, left, right bool) string {
 	v, h := up || down, left || right
 	switch {
 	case up && down && left && right:
-		return "┼"
+		return b.Cross
 	case up && down && right:
-		return "├"
+		return b.TeeRight
 	case up && down && left:
-		return "┤"
+		return b.TeeLeft
 	case left && right && down:
-		return "┬"
+		return b.TeeDown
 	case left && right && up:
-		return "┴"
+		return b.TeeUp
 	case v && !h:
-		return "│"
+		return b.V
 	case h && !v:
-		return "─"
+		return b.H
 	}
-	return "│"
+	return b.V
 }
 
 // frame draws a floating layer's border and label.
@@ -433,19 +439,20 @@ func (d *Drawer) frame(s *Scene, f layout.Frame) {
 			d.scratch.SetCell(x, y, &uv.Cell{Content: ch, Width: 1, Style: st})
 		}
 	}
+	b := t.Borders.or()
 	x1, y1 := r.X+r.W-1, r.Y+r.H-1
 	for x := r.X + 1; x < x1; x++ {
-		set(x, r.Y, "─")
-		set(x, y1, "─")
+		set(x, r.Y, b.H)
+		set(x, y1, b.H)
 	}
 	for y := r.Y + 1; y < y1; y++ {
-		set(r.X, y, "│")
-		set(x1, y, "│")
+		set(r.X, y, b.V)
+		set(x1, y, b.V)
 	}
-	set(r.X, r.Y, "╭")
-	set(x1, r.Y, "╮")
-	set(r.X, y1, "╰")
-	set(x1, y1, "╯")
+	set(r.X, r.Y, b.TopLeft)
+	set(x1, r.Y, b.TopRight)
+	set(r.X, y1, b.BottomLeft)
+	set(x1, y1, b.BottomRight)
 	if label := s.LayerLabels[f.LayerID]; label != "" && r.W > 6 {
 		w := min(r.W-4, clip.X+clip.W-(r.X+2))
 		if w > 2 && r.Y >= clip.Y {

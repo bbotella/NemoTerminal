@@ -17,6 +17,7 @@ import (
 // prompt asks for one line of text over the screen: Enter takes it,
 // Escape cancels.
 type prompt struct {
+	style uv.Style // the box; text not yet typed over shows the other way
 	title string
 	text  []rune
 	done  func(string) // run off the loop with the answer (it may call the server)
@@ -90,7 +91,7 @@ func (p *prompt) Draw(buf *uv.Buffer, screen layout.Rect) {
 		return
 	}
 	x, y := screen.X+(screen.W-w)/2, screen.Y+screen.H/2-1
-	st := uv.Style{Attrs: uv.AttrReverse}
+	st := p.style
 	put := func(cx, cy int, s string) {
 		for _, r := range s {
 			rw := ansi.StringWidth(string(r))
@@ -116,10 +117,10 @@ func (p *prompt) Draw(buf *uv.Buffer, screen layout.Rect) {
 	}
 	put(x+1, y+1, "> ")
 	if p.fresh {
-		st = uv.Style{}
+		st.Attrs ^= uv.AttrReverse
 	}
 	put(x+3, y+1, text)
-	st = uv.Style{Attrs: uv.AttrReverse}
+	st = p.style
 	if !p.fresh {
 		put(x+3+ansi.StringWidth(text), y+1, "▏")
 	}

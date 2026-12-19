@@ -30,6 +30,9 @@ type Env interface {
 	// Prompt asks the user for a line of text, starting from initial, and
 	// calls done with it unless the user cancels.
 	Prompt(title, initial string, done func(string))
+	// Text is a format of the client configuration, filled from vals
+	// (name, value pairs; TUI-CFG-002).
+	Text(name string, vals ...string) string
 	// Local runs an action that only the UI's own state is part of
 	// (detach, the sidebar, the palette, finders, scroll mode).
 	Local(name string, args json.RawMessage) error
@@ -185,7 +188,7 @@ func Actions() []Action {
 					return set(ctx, *a.Label)
 				}
 				// The answer comes after this action has returned.
-				e.Prompt("Rename tab", w.Label, func(s string) { later(func(ctx context.Context) error { return set(ctx, s) }) })
+				e.Prompt(e.Text("prompt.rename_tab"), w.Label, func(s string) { later(func(ctx context.Context) error { return set(ctx, s) }) })
 				return nil
 			}},
 		{Name: "ui.move_tab_left", Title: "Move tab left", Description: "Move the active window one place to the left.", Category: "Tabs",
@@ -305,6 +308,8 @@ func Actions() []Action {
 		local("ui.toggle_sidebar", "Toggle sidebar", "Show or hide the session sidebar.", "UI", nil),
 		local("ui.focus_sidebar", "Focus sidebar", "Move the keys into the session sidebar.", "UI", nil),
 		local("ui.redraw", "Redraw", "Draw the whole screen again.", "UI", nil),
+		local("ui.reload_config", "Reload the configuration", "Load client.lua again.", "UI", nil),
+		local("ui.send_prefix", "Send the prefix key", "Send settings.prefix to the focused pane, as pressing it twice does.", "UI", nil),
 		local("ui.scroll_mode", "Scroll mode", "Freeze the focused pane and move through its scrollback.", "Scroll", nil),
 		local("ui.scroll_exit", "Leave scroll mode", "Go back to the live screen.", "Scroll", nil),
 		local("ui.scroll_up", "Scroll up", "Move up through the scrollback, entering scroll mode.", "Scroll", object(map[string]any{"lines": map[string]any{"type": "integer", "minimum": 1, "description": "how many rows; 1 when left out"}})),

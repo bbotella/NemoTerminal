@@ -175,6 +175,8 @@ var errDetached = errors.New("detached")
 // leaveTerminal undoes what a program shown by attach -b may have set in
 // the user's terminal: the input modes (keys, mouse, focus, paste), the
 // alternate screen (1047, which does nothing off it; 1049 would move the
-// cursor to wherever it was last saved), a hidden cursor and the colours.
+// cursor to wherever it was last saved, so after a program that used 1049
+// the prompt comes back where the cursor last was on the main screen), the
+// application keypad (ESC >), a hidden cursor and the colours.
 const leaveTerminal = "\x1b[?1l\x1b[?9l\x1b[?66l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l" +
-	"\x1b[?1015l\x1b[?1016l\x1b[?2004l\x1b[?1047l\x1b[?25h\x1b[0m\r\n"
+	"\x1b[?1015l\x1b[?1016l\x1b[?2004l\x1b[?1047l\x1b>\x1b[?25h\x1b[0m\r\n"

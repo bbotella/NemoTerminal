@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/bbotella/NemoTerminal/internal/tui/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,15 +93,16 @@ func (e *liveEnv) Focused() string {
 	w, _ := v.Window(v.ActiveWindowID)
 	return w.Focused
 }
-func (e *liveEnv) Prompt(string, string, func(string)) {}
-func (e *liveEnv) Local(string, json.RawMessage) error { return nil }
+func (e *liveEnv) Text(name string, _ ...string) string { return config.DefaultFormats()[name] }
+func (e *liveEnv) Prompt(string, string, func(string))  {}
+func (e *liveEnv) Local(string, json.RawMessage) error  { return nil }
 
 // covers: TUI-KEY-002 TUI-KEY-003
 func TestDeclaredToServer(t *testing.T) {
 	ep := testServer(t)
 	c := testDial(t, ep, "nemo-ui")
 	ctx := context.Background()
-	km, m, err := FetchKeymap(ctx, c, Actions(), nil)
+	km, m, err := FetchKeymap(ctx, c, Actions(), Overrides{})
 	if err != nil {
 		t.Fatal(err)
 	}

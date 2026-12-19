@@ -237,3 +237,23 @@ func TestSearchMoves(t *testing.T) {
 		t.Error("found what is not there")
 	}
 }
+
+// A copy too long for the outer terminal's clipboard stays for ui.paste.
+//
+// covers: TUI-COPY-001
+func TestScrollCopyTooLong(t *testing.T) {
+	old := maxOSC52
+	maxOSC52 = 8
+	t.Cleanup(func() { maxOSC52 = old })
+	h := startUI(t, "/bin/sh", "-c", history)
+	h.waitText("end")
+	h.send(kitty('h'))
+	h.waitFor("scroll mode", func(string) bool { _, ok := h.position(); return ok })
+	h.send("g")
+	h.waitText("alpha")
+	h.send("Vjy")
+	h.waitText("too many for the terminal's clipboard")
+	h.waitFor("the live screen", func(string) bool { _, ok := h.position(); return !ok })
+	h.send(kitty('y'))
+	h.waitFor("the paste", func(s string) bool { return strings.Count(s, "alpha") >= 1 && strings.Contains(s, "beta") })
+}

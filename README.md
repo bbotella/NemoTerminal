@@ -44,7 +44,12 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   focuses, resizes splits and moves floating panes, and reaches programs that ask for it (hold Shift to
   keep it for the UI). Scrolling up with the wheel, or ctrl+shift+h, freezes a pane on its history:
   move with vi-like keys, search with `/` and `?`, select with `v`, `V` or ctrl+v (or by dragging) and
-  copy with `y`, to the system clipboard (OSC 52) and for ctrl+shift+y. `nemo attach -b PANE` shows a single pane instead. Still in progress: see
+  copy with `y`, to the system clipboard (OSC 52) and for ctrl+shift+y. Everything the UI shows and
+  every key it takes is set in one plain file, `~/.config/nemo/client.lua` (settings, colours, border
+  characters, text formats, key bindings, and a prefix key for terminals that cannot report cmd and
+  ctrl+shift keys): `nemo config client` writes it with every default commented out, `nemo config
+  check --client` checks it, and the UI loads it again when it is saved. `nemo attach -b PANE` shows a
+  single pane instead. Still in progress: see
   `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
   copy files to and from it with `nemo cp`, and forward ports and sockets either way with `nemo forward`.

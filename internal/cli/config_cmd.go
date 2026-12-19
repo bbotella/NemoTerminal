@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	tuiconfig "github.com/bbotella/NemoTerminal/internal/tui/config"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/resume/rules"
+	"github.com/bbotella/NemoTerminal/internal/tui"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
 )
@@ -24,8 +27,87 @@ var errConfig = errors.New("the configuration has errors")
 
 func newConfigCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "config", Short: "Work with nemo's config file"}
-	cmd.AddCommand(newConfigCheckCmd(g), newConfigReloadCmd(g))
+	cmd.AddCommand(newConfigCheckCmd(g), newConfigReloadCmd(g), newConfigClientCmd())
 	return cmd
+}
+
+// clientConfigPath is where the terminal UI's client.lua is
+// (TUI-CFG-001).
+func clientConfigPath() string {
+	home, _ := os.UserHomeDir()
+	return tuiconfig.DefaultPath(os.Getenv, home)
+}
+
+// checkClientConfig loads client.lua, as the terminal UI would, and
+// reports it (TUI-CFG-003).
+func checkClientConfig(w io.Writer, p string, asJSON bool) error {
+	c, err := tuiconfig.Load(p)
+	if asJSON {
+		out := struct {
+			Path     string `json:"path"`
+			Exists   bool   `json:"exists"`
+			Bindings int    `json:"bindings"`
+			Removals int    `json:"removals"`
+			Error    string `json:"error,omitempty"`
+		}{Path: p}
+		if err != nil {
+			out.Error = err.Error()
+		} else {
+			out.Exists, out.Bindings, out.Removals = c.Exists, len(c.Bindings), len(c.Removals)
+		}
+		if perr := printJSON(w, out); perr != nil {
+			return perr
+		}
+	} else if err != nil {
+		fmt.Fprintf(w, "path: %s\nerror: %v\n", p, err)
+	} else {
+		fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\n", p, yesNo(c.Exists), len(c.Bindings), len(c.Removals))
+	}
+	if err != nil {
+		return errConfig
+	}
+	return nil
+}
+
+// newConfigClientCmd writes a client.lua listing every setting with its
+// default, commented out (TUI-CFG-001).
+func newConfigClientCmd() *cobra.Command {
+	var toStdout, force bool
+	c := &cobra.Command{
+		Use:   "client [PATH]",
+		Short: "Write a client.lua for the terminal UI, every setting commented out",
+		Long: `Write the terminal UI's configuration file, client.lua, listing every
+setting, colour, text format and default key binding with its default
+value, each commented out. Without PATH it goes where nemo attach reads it
+($NEMO_CONFIG_DIR, else $XDG_CONFIG_HOME/nemo, else ~/.config/nemo). An
+existing file is kept unless --force is given.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			text := tui.ConfigTemplate()
+			if toStdout {
+				_, err := io.WriteString(cmd.OutOrStdout(), text)
+				return err
+			}
+			p := clientConfigPath()
+			if len(args) == 1 {
+				p = args[0]
+			}
+			if _, err := os.Stat(p); err == nil && !force {
+				return fmt.Errorf("%s exists; --force replaces it, --print writes the template to stdout", p)
+			}
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", p)
+			return nil
+		},
+	}
+	c.Flags().BoolVar(&toStdout, "print", false, "write the template to stdout instead")
+	c.Flags().BoolVar(&force, "force", false, "replace an existing file")
+	return c
 }
 
 func yesNo(b bool) string {
@@ -44,12 +126,19 @@ func printDiagnostics(w io.Writer, ds []nlua.Diagnostic) {
 // newConfigCheckCmd loads a config file locally and reports what it found
 // (CFG-CLI-001).
 func newConfigCheckCmd(g *globals) *cobra.Command {
-	var asJSON bool
+	var asJSON, client bool
 	c := &cobra.Command{
 		Use:   "check [PATH]",
 		Short: "Parse a config file locally and summarise what it defines",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if client {
+				p := clientConfigPath()
+				if len(args) == 1 {
+					p = args[0]
+				}
+				return checkClientConfig(cmd.OutOrStdout(), p, asJSON)
+			}
 			p := defaultConfigPath()
 			if len(args) == 1 {
 				p = args[0]
@@ -123,6 +212,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "output the result as JSON")
+	c.Flags().BoolVar(&client, "client", false, "check the terminal UI's client.lua instead of init.lua")
 	return c
 }
 

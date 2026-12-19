@@ -82,7 +82,8 @@ func attachUI(cmd *cobra.Command, g *globals, sess string) error {
 		}
 	}()
 	err = tui.Run(ctx, tui.Options{Conn: c, SessionID: sid, In: in, Out: out, Width: w, Height: h,
-		Resize: resize, Stop: stop, Env: os.Environ(), Timeout: g.timeout, Sidebar: true})
+		Resize: resize, Stop: stop, Env: os.Environ(), Timeout: g.timeout, Sidebar: true,
+		ConfigPath: clientConfigPath()})
 	term.Restore(int(in.Fd()), old)
 	if errors.Is(err, tui.ErrSessionEnded) {
 		fmt.Fprintln(cmd.OutOrStdout(), "[the session ended]")

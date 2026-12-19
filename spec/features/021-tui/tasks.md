@@ -49,8 +49,17 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   - copying joins rows with newlines; soft-wrapped rows are not joined back yet
 
 ## Configuration and coming back
-- [ ] T14 `tui/config`: `client.lua`, settings, bindings, formats, reload, `config check --client`,
+- [x] T14 `tui/config`: `client.lua`, settings, bindings, formats, reload, `config check --client`,
   `config client` (TUI-CFG-001..004)
+  - the file writes to four checked tables (`settings`, `theme`, `formats`, `bind`) or calls
+    `ui.set`, `ui.theme`, `ui.format`, `ui.bind`, `ui.unbind`; `ui.on`, `ui.segment`, `ui.overlay`,
+    `ui.call` and `ui.template` come with plugins and templates (T17, T19-T21)
+  - the binding notation moved from `internal/lua` to `pkg/clientcore` (`ParseBinding`) so the UI
+    shares it; shifted symbols are written as the key with shift (`shift+4`), as in init.lua, so the
+    scroll defaults `$` and `?` became `shift+4` and `shift+/`
+  - the prefix mode (TUI-KEY-003) is `settings.prefix`: prefix then the default's key without cmd or
+    ctrl+shift; the prefix twice sends it (`ui.send_prefix`)
+  - action titles can be renamed (`formats["action.NAME"]`); descriptions stay nemo's
 - [ ] T15 `tui/state`: reopening where it was (TUI-STATE-001, -002)
 - [ ] T16 `nemo ghostty config`: the lines that free Ghostty's keys for the UI (TUI-KEY-003)
 

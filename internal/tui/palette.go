@@ -24,10 +24,8 @@ type openFinder struct {
 	done func(finder.Item)
 }
 
-// maxRecent is how many recently run actions the palette remembers.
-const maxRecent = 30
-
 func (u *UI) showFinder(f *finder.Finder, done func(finder.Item)) {
+	f.Style = u.finderStyle()
 	u.prompt = nil
 	u.finder = &openFinder{f: f, done: done}
 	u.router.SetMatching(false)
@@ -113,6 +111,9 @@ func (u *UI) palette() {
 		if title == "" {
 			title = name
 		}
+		if t, ok := u.cfg.Formats["action."+name]; ok {
+			title = t
+		}
 		e.title = title
 		items = append(items, finder.Item{Title: title, Detail: desc, Keywords: name + " " + cat + " " + words,
 			Hint: strings.Join(keys[name], " · "), Value: e})
@@ -133,7 +134,7 @@ func (u *UI) palette() {
 		rank[n] = len(u.recent) - i
 	}
 	boost := func(i int) int { return rank[items[i].Value.(paletteEntry).name] }
-	u.showFinder(finder.New("Actions", items, boost), func(it finder.Item) {
+	u.showFinder(finder.New(u.text("finder.palette"), items, boost), func(it finder.Item) {
 		e := it.Value.(paletteEntry)
 		u.used(e.name)
 		u.askArgs(e.title, e.schema, func(args json.RawMessage) { u.runEntry(e, args) })
@@ -144,7 +145,7 @@ func (u *UI) palette() {
 func (u *UI) used(name string) {
 	out := []string{name}
 	for _, n := range u.recent {
-		if n != name && len(out) < maxRecent {
+		if n != name && len(out) < u.cfg.Settings.PaletteRecent {
 			out = append(out, n)
 		}
 	}
@@ -192,19 +193,20 @@ func (u *UI) askArgs(title string, schema json.RawMessage, done func(json.RawMes
 		}
 		name := s.Required[i]
 		p := s.Properties[name]
-		label := title + ": " + name
+		what := name
 		if p.Description != "" {
-			label = title + ": " + p.Description
+			what = p.Description
 		}
-		u.prompt = &prompt{title: label, onLoop: func(text string) {
+		u.prompt = u.newPrompt(u.text("prompt.argument", "action", title, "name", what), "")
+		u.prompt.onLoop = func(text string) {
 			v, err := argValue(p.Type, text)
 			if err != nil {
-				u.say(name + ": " + err.Error())
+				u.say(u.text("message.bad_argument", "name", name, "error", err.Error()))
 				return
 			}
 			args[name] = v
 			ask(i + 1)
-		}}
+		}
 		u.router.SetMatching(false)
 		u.dirty()
 	}
@@ -256,7 +258,7 @@ func (u *UI) findWindow() {
 		}
 		items = append(items, finder.Item{Title: label, Detail: fmt.Sprint(i + 1), Hint: hint, Value: w.WindowID})
 	}
-	u.showFinder(finder.New("Tabs", items, nil), func(it finder.Item) {
+	u.showFinder(finder.New(u.text("finder.tabs"), items, nil), func(it finder.Item) {
 		u.showWindow(it.Value.(string), "")
 	})
 }
@@ -295,7 +297,7 @@ func (u *UI) findPane() {
 			}
 		}
 	}
-	u.showFinder(finder.New("Panes", items, nil), func(it finder.Item) {
+	u.showFinder(finder.New(u.text("finder.panes"), items, nil), func(it finder.Item) {
 		t := it.Value.(target)
 		u.showWindow(t.window, t.block)
 	})
@@ -353,7 +355,7 @@ func (u *UI) findSession() {
 		}
 		sort.SliceStable(items, func(i, j int) bool { return items[i].Title < items[j].Title })
 		u.post(func() {
-			u.showFinder(finder.New("Sessions", items, func(i int) int {
+			u.showFinder(finder.New(u.text("finder.sessions"), items, func(i int) int {
 				if items[i].Value == cur {
 					return -1 // the one shown last
 				}
@@ -384,7 +386,7 @@ func (u *UI) switchSessionNamed(args json.RawMessage) {
 		Session string `json:"session"`
 	}
 	if json.Unmarshal(args, &a) != nil || a.Session == "" {
-		u.say("ui.switch_session needs a session")
+		u.say(u.text("message.needs_session"))
 		return
 	}
 	for _, s := range u.sessions {
@@ -397,7 +399,7 @@ func (u *UI) switchSessionNamed(args json.RawMessage) {
 		u.switchSession(a.Session)
 		return
 	}
-	u.say("no session " + a.Session)
+	u.say(u.text("message.no_session", "session", a.Session))
 }
 
 // sessionChanged starts over on the session the follower moved to.

@@ -6,6 +6,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"github.com/bbotella/NemoTerminal/internal/tui/config"
 	"strings"
 	"testing"
 
@@ -33,6 +34,7 @@ func (f *fakeEnv) Prompt(t, i string, d func(string)) {
 	f.prompts = append(f.prompts, t+"|"+i)
 	d("typed")
 }
+func (f *fakeEnv) Text(name string, _ ...string) string { return config.DefaultFormats()[name] }
 func (f *fakeEnv) Local(n string, _ json.RawMessage) error {
 	f.locals = append(f.locals, n)
 	return nil
