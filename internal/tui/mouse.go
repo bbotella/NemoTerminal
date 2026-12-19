@@ -19,6 +19,7 @@ const (
 	dragProgram          // reports go to the program in a pane
 	dragDivider          // resizing a split
 	dragLayer            // moving a floating layer by its title
+	dragSelect           // selecting text in a pane (scroll mode)
 )
 
 type drag struct {
@@ -30,6 +31,12 @@ type drag struct {
 	bounds []float64      // dragLayer: the layer's bounds when taken
 	dx, dy int            // dragLayer: where the title was taken, from its corner
 	lx, ly int            // dragLayer: the corner last asked for
+	// dragSelect: the kind of selection, where the button went down and
+	// where it is now (pane cells), and whether it moved.
+	selKind string
+	ax, ay  int
+	hx, hy  int
+	moved   bool
 }
 
 // doubleClick is how close in time two clicks on one cell must be to be a
@@ -71,6 +78,9 @@ func (u *UI) mouse(m keyenc.Mouse) {
 			return
 		}
 		u.moveLayer(m.X-u.drag.dx, m.Y-u.drag.dy)
+		return
+	case dragSelect:
+		u.selectDrag(m)
 		return
 	}
 	if m.Release || m.Motion {
@@ -123,7 +133,12 @@ func (u *UI) paneClick(p layout.Pane, m keyenc.Mouse) {
 	}
 	if m.Wheel() {
 		// A full-screen program that did not ask for the mouse reads the
-		// wheel as arrow keys; scrolling the shell's history is T13's.
+		// wheel as arrow keys; on the main screen it scrolls the history.
+		if !mo.AltScreen && (m.Button == 64 || m.Button == 65) {
+			u.focus(p.BlockID)
+			u.wheel(p.BlockID, m.Button == 64)
+			return
+		}
 		if mo.AltScreen && (m.Button == 64 || m.Button == 65) {
 			key := map[bool]string{true: "\x1b[A", false: "\x1b[B"}[m.Button == 64]
 			if mo.CursorKeys {
@@ -134,9 +149,130 @@ func (u *UI) paneClick(p layout.Pane, m keyenc.Mouse) {
 		return
 	}
 	if m.Button == 0 {
-		u.clickCount(m)
+		clicks := u.clickCount(m)
 		u.focus(p.BlockID)
+		kind := map[int]string{1: "char", 2: "word"}[clicks]
+		if kind == "" {
+			kind = "line"
+		}
+		u.drag = drag{kind: dragSelect, pane: p.BlockID, selKind: kind,
+			ax: m.X - p.Rect.X, ay: m.Y - p.Rect.Y, hx: m.X - p.Rect.X, hy: m.Y - p.Rect.Y}
+		if clicks > 1 {
+			// A double or triple click selects at once.
+			u.drag.moved = true
+			u.applySelection()
+		}
 	}
+}
+
+// wheel scrolls pane id's history three rows, entering scroll mode on the
+// way up and leaving it at the bottom.
+func (u *UI) wheel(id string, up bool) {
+	if s := u.scroll; s != nil && s.pane == id {
+		if s.eng == nil {
+			return
+		}
+		if !up && s.atBottom() {
+			u.leaveScroll()
+			return
+		}
+		s.scrollBy(map[bool]int{true: -3, false: 3}[up])
+		u.dirty()
+		return
+	}
+	if !up || id != u.focused() {
+		return
+	}
+	u.enterScroll(func() {
+		if s := u.scroll; s != nil {
+			s.scrollBy(-3)
+		}
+	})
+}
+
+// selectDrag follows the button held down in a pane: moving it selects
+// (entering scroll mode), releasing it copies what was selected.
+func (u *UI) selectDrag(m keyenc.Mouse) {
+	d := &u.drag
+	r, ok := u.lay.Pane(d.pane)
+	if !ok {
+		u.drag = drag{}
+		return
+	}
+	d.hx = min(max(m.X-r.Rect.X, 0), r.Rect.W-1)
+	d.hy = m.Y - r.Rect.Y
+	if m.Motion && (d.hx != d.ax || d.hy != d.ay) {
+		d.moved = true
+	}
+	if d.moved {
+		u.applySelection()
+	}
+	if !m.Release {
+		return
+	}
+	moved, last := d.moved, *d
+	u.drag = drag{}
+	if !moved {
+		// A plain click in scroll mode drops the selection and puts the
+		// cursor there.
+		if s := u.scroll; s != nil && s.eng != nil {
+			s.sel = nil
+			s.moveCursor(pos{s.top + d.hy, d.hx})
+		}
+		return
+	}
+	if s := u.scroll; s != nil && s.eng != nil {
+		u.copySelection(true)
+	} else if s != nil {
+		// The history is still coming: select and copy once it is in.
+		u.pendingSel = last
+		s.copyOnLoad = true
+	}
+}
+
+// applySelection makes the selection the drag describes, entering scroll
+// mode first when the pane is live.
+func (u *UI) applySelection() {
+	if s := u.scroll; s != nil {
+		if s.eng != nil {
+			u.setSelection(u.drag)
+		}
+		return // the history comes; the selection follows once it is in
+	}
+	if u.drag.pane != u.focused() {
+		return
+	}
+	u.enterScroll(func() {
+		// Once loaded the view is at the bottom: the screen the drag
+		// started on. The drag may have ended meanwhile.
+		d := u.drag
+		if d.kind != dragSelect {
+			d = u.pendingSel
+		}
+		u.setSelection(d)
+	})
+}
+
+// setSelection makes d's selection in scroll mode.
+func (u *UI) setSelection(d drag) {
+	s := u.scroll
+	if s == nil || s.eng == nil || d.kind != dragSelect {
+		return
+	}
+	// Dragging past the top or bottom edge scrolls.
+	if d.hy < 0 {
+		s.scrollBy(-1)
+	} else if d.hy >= s.rows {
+		s.scrollBy(1)
+	}
+	hy := min(max(d.hy, 0), s.rows-1)
+	if s.sel == nil || s.sel.kind != d.selKind {
+		s.sel = &selection{kind: d.selKind, anchor: pos{s.top + d.ay, d.ax}}
+	}
+	s.sel.head = pos{s.top + hy, d.hx}
+	s.cur = s.sel.head
+	s.dirty = true
+	u.dirty()
 }
 
 // toProgram passes m to the program in pane id, placed in the pane, as

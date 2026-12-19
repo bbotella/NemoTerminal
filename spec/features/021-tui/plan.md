@@ -37,8 +37,8 @@ Server-side pieces (`rex.template`, server plugins, `nemo plugin`) live in `inte
   the cells for cvt.
 - **Scrollback.** The data stream's snapshot carries only the screen (DATA-TERM-002). Entering scroll
   mode fetches the pane's history once with `block.method format` (vt, paged by `max_bytes`) into a
-  second engine sized to the pane, and keeps feeding it live output while the mode lasts. Panes that are
-  never scrolled cost no history transfer.
+  second engine sized to the pane and freezes the view on it; output that arrives meanwhile is marked
+  and shows when the mode ends. Panes that are never scrolled cost no history transfer.
 - **The session.** A follower in `pkg/clientcore` keeps the latest `session.view` and the block list,
   refetching on `session_view_changed` and the tree events, and reconnects with the reconnect token
   (TUI-OPEN-003). The UI uses it; the Ghostty bridge, which today follows with its own loop and

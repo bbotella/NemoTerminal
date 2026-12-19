@@ -218,3 +218,68 @@ func keys(m map[int][]Cell) []int {
 	}
 	return out
 }
+
+// covers: TUI-SCROLL-001
+func TestScroller(t *testing.T) {
+	for _, e := range KnownEngines {
+		t.Run(e, func(t *testing.T) {
+			term := New(Options{Cols: 12, Rows: 4, ScrollbackLines: 100, Engine: e})
+			defer term.Close()
+			for i := 1; i <= 10; i++ {
+				fmt.Fprintf(term, "line %d\r\n", i)
+			}
+			term.Write([]byte("$ "))
+			s := ScrollerOf(term)
+			// Seven rows went into the scrollback; the screen holds 8, 9,
+			// 10 and the prompt.
+			if n := s.Lines(); n != 11 {
+				t.Fatalf("Lines = %d, want 11", n)
+			}
+			read := func(top, h int) []string {
+				var out []string
+				s.ViewAt(top, h, func(y int, row []Cell) {
+					if y != len(out) || len(row) != 12 {
+						t.Fatalf("row %d of %d cells, after %d rows", y, len(row), len(out))
+					}
+					var b strings.Builder
+					for _, c := range row {
+						if c.Width > 0 {
+							b.WriteString(c.Content)
+						}
+					}
+					out = append(out, strings.TrimRight(b.String(), " "))
+				})
+				return out
+			}
+			if got := read(0, 3); strings.Join(got, "|") != "line 1|line 2|line 3" {
+				t.Errorf("the top: %q", got)
+			}
+			if got := read(6, 4); strings.Join(got, "|") != "line 7|line 8|line 9|line 10" {
+				t.Errorf("across the edge: %q", got)
+			}
+			if got := read(9, 5); strings.Join(got, "|") != "line 10|$" {
+				t.Errorf("past the end: %q", got)
+			}
+			// The live view is untouched: it still shows the screen.
+			var first string
+			ViewOf(term).View(true, func(y int, row []Cell) {
+				if y == 0 {
+					first = strings.TrimRight(cellText(row), " ")
+				}
+			})
+			if first != "line 8" {
+				t.Errorf("View after ViewAt starts with %q", first)
+			}
+		})
+	}
+}
+
+func cellText(row []Cell) string {
+	var b strings.Builder
+	for _, c := range row {
+		if c.Width > 0 {
+			b.WriteString(c.Content)
+		}
+	}
+	return b.String()
+}

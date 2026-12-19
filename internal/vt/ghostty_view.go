@@ -181,3 +181,68 @@ func styleColor(c libghostty.StyleColor) color.Color {
 	}
 	return nil
 }
+
+// Lines implements Scroller for the libghostty-vt engine.
+func (g *ghosttyTerm) Lines() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return 0
+	}
+	n, _ := g.t.TotalRows()
+	return int(n)
+}
+
+// ViewAt implements Scroller for the libghostty-vt engine: it reads the
+// rows through a render state of its own, with the viewport scrolled to
+// top, and scrolls it back to the bottom after.
+func (g *ghosttyTerm) ViewAt(top, h int, f func(y int, row []Cell)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return
+	}
+	v := &g.scrollView
+	if v.rs == nil {
+		rs, err := libghostty.NewRenderState()
+		if err != nil {
+			return
+		}
+		ri, err := libghostty.NewRenderStateRowIterator()
+		if err != nil {
+			rs.Close()
+			return
+		}
+		rc, err := libghostty.NewRenderStateRowCells()
+		if err != nil {
+			ri.Close()
+			rs.Close()
+			return
+		}
+		v.rs, v.ri, v.rc = rs, ri, rc
+	}
+	v.t = g.t
+	rows, _ := g.t.Rows()
+	total, _ := g.t.TotalRows()
+	// The viewport shows rows from its top: past the last full screen,
+	// read from the last screen's top and skip.
+	start := min(max(top, 0), max(int(total)-int(rows), 0))
+	skip := max(top, 0) - start
+	if err := g.t.ScrollViewportRow(uint(start)); err != nil {
+		return
+	}
+	defer g.t.ScrollViewportBottom()
+	if err := v.rs.Update(g.t); err != nil {
+		return
+	}
+	if err := v.rs.RowIterator(v.ri); err != nil {
+		return
+	}
+	for y := 0; v.ri.Next() && y-skip < h; y++ {
+		if y < skip {
+			continue
+		}
+		v.readRow(y)
+		f(y-skip, v.row)
+	}
+}

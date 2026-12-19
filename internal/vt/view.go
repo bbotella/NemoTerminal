@@ -96,3 +96,72 @@ func (t *cvtTerm) View(all bool, f func(y int, row []Cell)) Cursor {
 	}
 	return cur
 }
+
+// Scroller reads a terminal's rows, the scrollback's and then the
+// screen's, as one list, the oldest first. Every engine implements it.
+type Scroller interface {
+	// Lines is how many rows there are: the scrollback's (none on the
+	// alternate screen), then the screen's.
+	Lines() int
+	// ViewAt calls f for up to h rows from row top, y counting from 0.
+	// row has one cell per column and is only valid during the call. It
+	// does not change what View reports as changed.
+	ViewAt(top, h int, f func(y int, row []Cell))
+}
+
+// ScrollerOf returns t's Scroller.
+func ScrollerOf(t Terminal) Scroller { return t.(Scroller) }
+
+// Lines implements Scroller for the cvt engine.
+func (t *cvtTerm) Lines() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := t.e.Height()
+	if !t.e.IsAltScreen() {
+		n += t.e.Scrollback().Snapshot().Len()
+	}
+	return n
+}
+
+// ViewAt implements Scroller for the cvt engine.
+func (t *cvtTerm) ViewAt(top, h int, f func(y int, row []Cell)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w, sh := t.e.Width(), t.e.Height()
+	var sb *cvt.ScrollbackSnapshot
+	first := 0
+	if !t.e.IsAltScreen() {
+		sb = t.e.Scrollback().Snapshot()
+		first = sb.Len()
+	}
+	row := make([]Cell, w)
+	var line uv.Line
+	for y := 0; y < h; y++ {
+		i := top + y
+		if i < 0 || i >= first+sh {
+			break
+		}
+		for x := range row {
+			row[x] = uv.EmptyCell
+		}
+		if i < first {
+			line = sb.AppendLine(line[:0], i)
+			for x := 0; x < w && x < len(line); x++ {
+				row[x] = line[x]
+				if cvt.IsWrittenSpace(&row[x]) {
+					row[x].Link = uv.Link{}
+				}
+			}
+		} else {
+			for x := 0; x < w; x++ {
+				if c := t.e.CellAt(x, i-first); c != nil {
+					row[x] = *c
+					if cvt.IsWrittenSpace(c) {
+						row[x].Link = uv.Link{}
+					}
+				}
+			}
+		}
+		f(y, row)
+	}
+}

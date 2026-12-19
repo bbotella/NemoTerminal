@@ -42,7 +42,9 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   one is an action you can rebind. ctrl+shift+p (or shift+cmd+p) opens a palette that finds and runs any
   action; ctrl+shift+s, ctrl+shift+o and ctrl+shift+j find a session, a tab or a pane. The mouse
   focuses, resizes splits and moves floating panes, and reaches programs that ask for it (hold Shift to
-  keep it for the UI). `nemo attach -b PANE` shows a single pane instead. Still in progress: see
+  keep it for the UI). Scrolling up with the wheel, or ctrl+shift+h, freezes a pane on its history:
+  move with vi-like keys, search with `/` and `?`, select with `v`, `V` or ctrl+v (or by dragging) and
+  copy with `y`, to the system clipboard (OSC 52) and for ctrl+shift+y. `nemo attach -b PANE` shows a single pane instead. Still in progress: see
   `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
   copy files to and from it with `nemo cp`, and forward ports and sockets either way with `nemo forward`.

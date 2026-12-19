@@ -19,7 +19,10 @@ import (
 type prompt struct {
 	title string
 	text  []rune
-	done  func(string)
+	done  func(string) // run off the loop with the answer (it may call the server)
+	// onLoop, instead of done, runs on the loop as Enter is read, so that
+	// the keys typed after it act on what it did.
+	onLoop func(string)
 	// fresh: the text is the starting one, shown selected, so that typing
 	// replaces it and Backspace clears it.
 	fresh bool
@@ -30,7 +33,11 @@ func (u *UI) promptInput(e input.Event) {
 	finish := func(ok bool) {
 		u.prompt = nil
 		u.router.SetMatching(true)
-		if ok && p.done != nil {
+		switch {
+		case !ok:
+		case p.onLoop != nil:
+			p.onLoop(string(p.text))
+		case p.done != nil:
 			go p.done(string(p.text))
 		}
 	}

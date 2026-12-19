@@ -52,10 +52,11 @@ type ghosttyTerm struct {
 	// parses some of them itself (7501 is its program status protocol) and
 	// reports only unknown ones, so Write finds the raw strings with
 	// VTWriteUntil instead and hands each finished one to its handler.
-	osc    map[int]func([]byte)
-	inOSC  bool
-	oscBuf []byte
-	view   ghosttyView // View's render state
+	osc        map[int]func([]byte)
+	inOSC      bool
+	oscBuf     []byte
+	view       ghosttyView // View's render state
+	scrollView ghosttyView // ViewAt's, apart from View's dirty rows
 }
 
 // maxOSCBytes bounds the OSC string Write keeps for a handler; a longer one
@@ -635,6 +636,7 @@ func (g *ghosttyTerm) Close() error {
 		g.closed = true
 		close(g.stop)
 		g.view.close()
+		g.scrollView.close()
 		g.t.Close()
 	}
 	g.mu.Unlock()

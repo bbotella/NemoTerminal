@@ -81,17 +81,26 @@ func TestActionTable(t *testing.T) {
 			t.Errorf("default binding %v names no action", b)
 		}
 		k := strings.Join(b.Keys, " ")
-		if prev, ok := keys[k]; ok {
-			t.Errorf("%q bound to %s and %s", k, prev, b.Action)
+		mk := b.Mode + ":" + k
+		if prev, ok := keys[mk]; ok {
+			t.Errorf("%q bound to %s and %s", mk, prev, b.Action)
 		}
-		keys[k] = b.Action
-		// No prefix key: every default uses cmd or ctrl+shift.
-		if !strings.Contains(k, "cmd+") && !strings.HasPrefix(k, "ctrl+shift+") && !strings.HasPrefix(k, "ctrl+alt+shift+") && k != "ctrl+tab" {
+		keys[mk] = b.Action
+		if b.Mode != "" {
+			if b.Mode != ScrollMode {
+				t.Errorf("default %q in unknown mode %q", k, b.Mode)
+			}
+			continue // a mode the UI enters takes plain keys
+		}
+		// No prefix key: every default uses cmd or ctrl+shift, but for a
+		// few that programs rarely read.
+		if !strings.Contains(k, "cmd+") && !strings.HasPrefix(k, "ctrl+shift+") && !strings.HasPrefix(k, "ctrl+alt+shift+") &&
+			k != "ctrl+tab" && k != "shift+pageup" {
 			t.Errorf("default %q could reach a program", k)
 		}
 	}
 	for _, k := range []string{"shift+cmd+p", "ctrl+shift+p"} {
-		if keys[k] != "ui.palette" {
+		if keys[":"+k] != "ui.palette" {
 			t.Errorf("%s is %q, want the palette", k, keys[k])
 		}
 	}

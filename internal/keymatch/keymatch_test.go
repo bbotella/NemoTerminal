@@ -147,3 +147,37 @@ func TestModes(t *testing.T) {
 		t.Errorf("modes after reload: %q", got)
 	}
 }
+
+// covers: TUI-SCROLL-001
+func TestEnterModeByClient(t *testing.T) {
+	km := Keymap{
+		Bindings: []Binding{
+			bind("", "root.j", "", "j"),
+			bind("scroll", "scroll.down", "", "j"),
+			bind("scroll", "scroll.exit", "", "q"),
+		},
+		Modes: []Mode{{Name: "scroll", Exclusive: true}},
+	}
+	m := New(km, func(string) bool { return true })
+	if r := m.Key(key("j")); r.Binding.Action != "root.j" {
+		t.Fatalf("before: %+v", r)
+	}
+	m.EnterMode("scroll")
+	if !m.InMode("scroll") {
+		t.Fatal("not in the mode")
+	}
+	if r := m.Key(key("j")); r.Binding.Action != "scroll.down" {
+		t.Errorf("in the mode: %+v", r)
+	}
+	if r := m.Key(key("x")); r.Kind != Consumed {
+		t.Errorf("an unbound key in an exclusive mode: %+v", r)
+	}
+	m.ExitMode("scroll")
+	m.ExitMode("scroll") // not active: nothing
+	if m.InMode("scroll") {
+		t.Fatal("still in the mode")
+	}
+	if r := m.Key(key("j")); r.Binding.Action != "root.j" {
+		t.Errorf("after: %+v", r)
+	}
+}

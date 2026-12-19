@@ -127,6 +127,35 @@ func (m *Matcher) Modes() []string {
 	return out
 }
 
+// EnterMode activates mode name for the client's own reasons, as
+// client.mode.enter does for a key.
+func (m *Matcher) EnterMode(name string) {
+	m.active = append(m.active, active{name: name})
+	if _, ok := m.modes[name]; !ok {
+		m.modes[name] = Mode{Name: name}
+	}
+}
+
+// ExitMode ends the latest activation of mode name, if it is active.
+func (m *Matcher) ExitMode(name string) {
+	for i := len(m.active) - 1; i >= 0; i-- {
+		if m.active[i].name == name {
+			m.active = append(m.active[:i], m.active[i+1:]...)
+			return
+		}
+	}
+}
+
+// InMode reports whether mode name is active.
+func (m *Matcher) InMode(name string) bool {
+	for _, a := range m.active {
+		if a.name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // Pending returns the keys of an unfinished sequence.
 func (m *Matcher) Pending() []string { return append([]string(nil), m.prefix...) }
 

@@ -40,7 +40,13 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     sessions (`clientcore.Follower.Switch`) and the sidebar's keys
   - the template finder comes with templates (T17), the host finder with T22, plugin finders with
     T20
-- [ ] T13 scroll mode, search, selection and copy (TUI-SCROLL-001, -002, TUI-COPY-001)
+- [x] T13 scroll mode, search, selection and copy (TUI-SCROLL-001, -002, TUI-COPY-001)
+  - the history is fetched once and frozen; output that arrives meanwhile is marked (+) and shows
+    when the mode ends, rather than being fed in (the plan's first idea): the server's history and
+    the live stream cannot be joined without the risk of rows shown twice
+  - scroll mode's keys are bindings in the keymap mode `scroll` (exclusive), so every one can be
+    rebound; `vt.Scroller` reads history rows on both engines
+  - copying joins rows with newlines; soft-wrapped rows are not joined back yet
 
 ## Configuration and coming back
 - [ ] T14 `tui/config`: `client.lua`, settings, bindings, formats, reload, `config check --client`,

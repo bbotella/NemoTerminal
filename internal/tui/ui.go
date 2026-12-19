@@ -141,13 +141,16 @@ type UI struct {
 	timerGen   [nTimers]int
 	pasteStage int // 0: the paste timer passes on what came; 1: it gives up
 
-	finder    *openFinder
-	keymap    Keymap
-	recent    []string // actions run from the palette, latest first
-	sideFocus bool     // the keys are in the sidebar
-	sideSel   int      // its selected row; -1: the current window
-	holding   int      // actions running that the keys wait for (hold)
-	held      []input.Event
+	finder     *openFinder
+	keymap     Keymap
+	recent     []string     // actions run from the palette, latest first
+	sideFocus  bool         // the keys are in the sidebar
+	sideSel    int          // its selected row; -1: the current window
+	holding    int          // actions running that the keys wait for (hold)
+	scroll     *scrollState // scroll mode, when on
+	clip       string       // what was copied last (ui.paste)
+	pendingSel drag         // a selection drag that ended before the history came
+	held       []input.Event
 
 	snapMu sync.Mutex
 	snap   struct {
@@ -475,10 +478,14 @@ func (u *UI) input(evs []input.Event) {
 		}
 		switch e.Kind {
 		case input.Key:
+			if u.scroll != nil {
+				break // the mode's keys are bindings; others do nothing
+			}
 			if p := u.panes[u.focused()]; p != nil {
 				p.Input(e.PaneBytes())
 			}
 		case input.Paste:
+			u.leaveScroll()
 			if p := u.panes[u.focused()]; p != nil {
 				p.Input(input.PasteBytes(e.Text, p.Modes().BracketedPaste))
 			}
@@ -491,6 +498,7 @@ func (u *UI) input(evs []input.Event) {
 		case input.Mouse:
 			u.mouse(e.Mouse)
 		}
+		u.checkScroll()
 	}
 	u.dirty()
 }
@@ -585,6 +593,10 @@ func (u *UI) release(all bool) {
 
 // local runs the actions that only the UI's own state is part of.
 func (u *UI) local(name string, args json.RawMessage) {
+	if u.scrollAction(name, args) {
+		u.dirty()
+		return
+	}
 	switch name {
 	case "ui.detach":
 		u.quit = true
@@ -706,6 +718,7 @@ func (u *UI) reconcile() {
 	}
 	delete(u.activity, v.ActiveWindowID)
 	delete(u.bell, v.ActiveWindowID)
+	u.checkScroll()
 }
 
 // windowOf returns the window holding block id.
@@ -729,6 +742,9 @@ func (u *UI) paneChanged(m paneMsg) {
 	case pane.Screen:
 		if !shown && w != "" {
 			u.activity[w] = true
+		}
+		if s := u.scroll; s != nil && s.pane == m.id && s.eng != nil && !s.newOutput {
+			s.newOutput, s.dirty = true, true
 		}
 	case pane.Bell:
 		if !shown && w != "" {
@@ -800,6 +816,9 @@ func (u *UI) scene() *draw.Scene {
 	s := &draw.Scene{Layout: u.lay, Panes: map[string]draw.Source{}, Focused: u.focused(), LayerLabels: map[string]string{}}
 	for id, p := range u.panes {
 		s.Panes[id] = p
+	}
+	if sc := u.scroll; sc != nil && sc.eng != nil {
+		s.Panes[sc.pane] = sc
 	}
 	v := u.st.View
 	if v == nil {

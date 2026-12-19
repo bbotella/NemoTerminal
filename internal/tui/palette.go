@@ -196,17 +196,14 @@ func (u *UI) askArgs(title string, schema json.RawMessage, done func(json.RawMes
 		if p.Description != "" {
 			label = title + ": " + p.Description
 		}
-		u.prompt = &prompt{title: label, done: func(text string) {
-			// The answer comes off the loop; back onto it.
-			u.post(func() {
-				v, err := argValue(p.Type, text)
-				if err != nil {
-					u.say(name + ": " + err.Error())
-					return
-				}
-				args[name] = v
-				ask(i + 1)
-			})
+		u.prompt = &prompt{title: label, onLoop: func(text string) {
+			v, err := argValue(p.Type, text)
+			if err != nil {
+				u.say(name + ": " + err.Error())
+				return
+			}
+			args[name] = v
+			ask(i + 1)
 		}}
 		u.router.SetMatching(false)
 		u.dirty()
@@ -413,4 +410,5 @@ func (u *UI) sessionChanged() {
 	u.activity, u.bell = map[string]bool{}, map[string]bool{}
 	u.drag = drag{}
 	u.sideSel = -1
+	u.leaveScroll()
 }

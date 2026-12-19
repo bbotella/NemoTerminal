@@ -18,6 +18,9 @@ Other changes:
   (focus, tabs, the sidebar, resizing splits, moving floating panes, and reports for programs that ask,
   Shift keeping a click for the UI). Pasted text loses its ESC bytes, so it cannot end a bracketed
   paste or send sequences of its own.
+- In the terminal UI: scroll mode over a pane's history (the wheel, ctrl+shift+h), with search,
+  selection by character, word, line or block, by keys or by dragging, and copying to the clipboard
+  (OSC 52) and to ctrl+shift+y. Its keys are bindings in the keymap mode `scroll`.
 - A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
   reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as
   an editor, used to send it keys and clicks the program did not expect.

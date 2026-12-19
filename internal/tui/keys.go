@@ -52,6 +52,43 @@ func defaultBindings() []keymatch.Binding {
 	add("ui.undo_close", "shift+cmd+t", "ctrl+shift+u")
 	add("ui.toggle_sidebar", "cmd+b", "ctrl+shift+b")
 	add("ui.focus_sidebar", "shift+cmd+b")
+	add("ui.scroll_mode", "shift+cmd+h", "ctrl+shift+h")
+	add("ui.scroll_page_up", "shift+pageup")
+	add("ui.paste", "shift+cmd+y", "ctrl+shift+y")
+	// Scroll mode's keys.
+	in := func(action, args string, keys ...string) {
+		for _, k := range keys {
+			bd := keymatch.Binding{Keys: []string{k}, Action: action, Mode: ScrollMode}
+			if args != "" {
+				bd.Args = json.RawMessage(args)
+			}
+			b = append(b, bd)
+		}
+	}
+	in("ui.scroll_up", "", "k", "up")
+	in("ui.scroll_down", "", "j", "down")
+	in("ui.scroll_page_up", `{"pages":0.5}`, "ctrl+u")
+	in("ui.scroll_page_down", `{"pages":0.5}`, "ctrl+d")
+	in("ui.scroll_page_up", "", "pageup", "ctrl+b", "shift+pageup")
+	in("ui.scroll_page_down", "", "pagedown", "ctrl+f", "space", "shift+pagedown")
+	in("ui.scroll_top", "", "g", "home")
+	in("ui.scroll_bottom", "", "shift+g", "end")
+	in("ui.cursor_left", "", "h", "left")
+	in("ui.cursor_right", "", "l", "right")
+	in("ui.cursor_line_start", "", "0")
+	in("ui.cursor_line_end", "", "$")
+	in("ui.cursor_word_next", "", "w")
+	in("ui.cursor_word_previous", "", "b")
+	in("ui.search_forward", "", "/")
+	in("ui.search_backward", "", "?")
+	in("ui.search_next", "", "n")
+	in("ui.search_previous", "", "shift+n")
+	in("ui.select", "", "v")
+	in("ui.select", `{"kind":"word"}`, "shift+w")
+	in("ui.select", `{"kind":"line"}`, "shift+v")
+	in("ui.select", `{"kind":"block"}`, "ctrl+v")
+	in("ui.copy", "", "y", "enter")
+	in("ui.scroll_exit", "", "escape", "q")
 	add("ui.detach", "ctrl+shift+q")
 	add("ui.redraw", "ctrl+shift+l")
 	for i := 1; i <= 9; i++ {
@@ -144,6 +181,17 @@ func FetchKeymap(ctx context.Context, c Caller, acts []Action, overrides []keyma
 	}
 	for _, a := range km.Entries {
 		can[a.Name] = true
+	}
+	// Scroll mode takes every key while it is on: one it does not bind
+	// does nothing rather than reach the program.
+	found := false
+	for i := range km.Modes {
+		if km.Modes[i].Name == ScrollMode {
+			km.Modes[i].Exclusive, found = true, true
+		}
+	}
+	if !found {
+		km.Modes = append(km.Modes, keymatch.Mode{Name: ScrollMode, Exclusive: true})
 	}
 	return km, keymatch.New(km.Keymap, func(a string) bool { return can[a] }), nil
 }
