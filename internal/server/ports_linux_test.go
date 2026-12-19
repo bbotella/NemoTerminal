@@ -40,8 +40,47 @@ func TestStatState(t *testing.T) {
 	}
 }
 
-// A process that has ended but is not yet reaped is seen as ended, and the
-// scan does not call itself partial for it.
+// The descriptor read: a refusal is tried once more (a process in the middle
+// of exec refuses for a moment), and a process that is gone or has ended
+// leaves nothing out.
+//
+// covers: TERM-PORTS-001
+func TestReadFDsRetry(t *testing.T) {
+	one := []os.DirEntry{nil}
+	cases := []struct {
+		name   string
+		errs   []error // what each read returns, then success
+		ended  bool
+		wantOK bool
+		wantN  int // entries returned
+		reads  int
+	}{
+		{"first read works", nil, false, true, 1, 1},
+		{"refused once, then works", []error{os.ErrPermission}, false, true, 1, 2},
+		{"refused twice", []error{os.ErrPermission, os.ErrPermission}, false, false, 0, 2},
+		{"refused, process ended", []error{os.ErrPermission, os.ErrPermission}, true, true, 0, 1},
+		{"gone", []error{os.ErrNotExist}, false, true, 0, 1},
+	}
+	for _, c := range cases {
+		reads := 0
+		read := func(string) ([]os.DirEntry, error) {
+			reads++
+			if reads <= len(c.errs) {
+				return nil, c.errs[reads-1]
+			}
+			return one, nil
+		}
+		ents, ok := readFDsWith("/proc/1/fd", read, func() bool { return c.ended })
+		if ok != c.wantOK || len(ents) != c.wantN || reads != c.reads {
+			t.Errorf("%s: ok %v, %d entries, %d reads; want %v, %d, %d", c.name, ok, len(ents), reads, c.wantOK, c.wantN, c.reads)
+		}
+	}
+}
+
+// End to end: a process that has ended but is not yet reaped is seen as
+// ended, and the scan does not call itself partial for it. (Recent kernels
+// show a zombie's descriptors as an empty list, so this passes there
+// without the ended test; TestReadFDsRetry covers that path.)
 //
 // covers: TERM-PORTS-001
 func TestListListenersZombie(t *testing.T) {

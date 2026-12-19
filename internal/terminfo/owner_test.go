@@ -369,3 +369,11 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+func TestSSHTimeoutEnv(t *testing.T) {
+	for in, want := range map[string]time.Duration{"": DefaultSSHTimeout, "30s": 30 * time.Second, "bogus": DefaultSSHTimeout, "-1s": DefaultSSHTimeout, "0": DefaultSSHTimeout} {
+		if got := sshTimeout(in); got != want {
+			t.Errorf("sshTimeout(%q) = %v, want %v", in, got, want)
+		}
+	}
+}

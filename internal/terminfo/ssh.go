@@ -51,8 +51,17 @@ type SSHState struct {
 const DefaultSSHTimeout = 2 * time.Second
 
 // SSHTimeout is the limit in use. Only tests change it, so that a loaded
-// machine running real ssh does not make them fail.
-var SSHTimeout = DefaultSSHTimeout
+// machine running real ssh does not make them fail: in process by setting
+// it, and in the CLI scenarios, which run nemo as its own process, with
+// NEMO_TEST_SSH_TIMEOUT (a Go duration).
+var SSHTimeout = sshTimeout(os.Getenv("NEMO_TEST_SSH_TIMEOUT"))
+
+func sshTimeout(s string) time.Duration {
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		return d
+	}
+	return DefaultSSHTimeout
+}
 
 // ticTimeout bounds a tic run.
 const ticTimeout = 10 * time.Second

@@ -8,6 +8,8 @@
 [!exec:/usr/bin/ssh] skip 'no ssh'
 chmod 755 bin/ssh
 env PATH=$WORK/bin:$PATH
+# Real ssh is slow under the load of the whole test suite: a longer limit.
+env NEMO_TEST_SSH_TIMEOUT=30s
 
 cli terminfo show
 stdout '^xterm-rex\|'

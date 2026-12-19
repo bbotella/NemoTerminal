@@ -57,12 +57,18 @@ func processTable() ([]procEntry, error) {
 // a process in the middle of exec refuses for a moment; ok is false when it
 // fails again.
 func readFDs(pid int, dir string) (ents []os.DirEntry, ok bool) {
+	return readFDsWith(dir, os.ReadDir, func() bool { return procEnded(pid) })
+}
+
+// readFDsWith is readFDs with the directory read and the ended test given,
+// so that tests can make them fail.
+func readFDsWith(dir string, readDir func(string) ([]os.DirEntry, error), ended func() bool) ([]os.DirEntry, bool) {
 	for try := 0; ; try++ {
-		ents, err := os.ReadDir(dir)
+		ents, err := readDir(dir)
 		if err == nil {
 			return ents, true
 		}
-		if os.IsNotExist(err) || procEnded(pid) {
+		if os.IsNotExist(err) || ended() {
 			return nil, true
 		}
 		if try == 1 {
