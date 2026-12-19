@@ -248,7 +248,9 @@ A template describes a tab or a whole session: its windows, each window's splits
 pane's command, working directory, environment and label. Templates may take arguments (for example a
 project directory) that their fields use. Templates are declared in the client file, for this UI on every
 server, or in init.lua (`rex.template{…}`), for every client of that server. The finder shows both,
-marking which is which; a client template wins over a server one of the same name.
+marking which is which; a client template wins over a server one of the same name. The server lists
+its templates with `nemo.template.list`, and Lua run against it (actions, `nemo do -e`) opens them with
+`rex.template.new_session(NAME, ARGS, LABEL)` and `rex.template.new_tab(NAME, ARGS, SESSION)`.
 
 ### TUI-TPL-002: Creating from a template
 Verification: conformance

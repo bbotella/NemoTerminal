@@ -33,6 +33,8 @@ type Env interface {
 	// Text is a format of the client configuration, filled from vals
 	// (name, value pairs; TUI-CFG-002).
 	Text(name string, vals ...string) string
+	// Templates are the client file's templates (TUI-TPL-001).
+	Templates() []clientcore.Template
 	// Local runs an action that only the UI's own state is part of
 	// (detach, the sidebar, the palette, finders, scroll mode).
 	Local(name string, args json.RawMessage) error
@@ -137,14 +139,28 @@ func layerOf(w clientcore.ViewWindow, id string) (clientcore.ViewLayer, bool) {
 	return clientcore.ViewLayer{}, false
 }
 
+// templateSchema is the arguments of the template actions.
+func templateSchema(session bool) map[string]any {
+	props := map[string]any{
+		"template": str("the template's name; the finder offers them when left out"),
+		"args":     map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the template's arguments; those it needs and lacks are asked for"},
+	}
+	if session {
+		props["label"] = str("the session's label, instead of the template's")
+	}
+	return object(props)
+}
+
 // Actions lists every ui.* action, by name.
 func Actions() []Action {
 	acts := []Action{
 		// Windows, shown as tabs.
-		{Name: "ui.new_tab", Title: "New tab", Description: "Open a window with a shell and show it.", Category: "Tabs",
-			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
-				return e.Call(ctx, "session.new_window", map[string]any{"session_id": e.SessionID(), "layout": map[string]any{"block": shellBlock}, "focus": true}, nil)
-			}},
+		{Name: "ui.new_tab", Title: "New tab", Description: "Open a window and show it: the default template's first tab, else a shell.", Category: "Tabs",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error { return openDefault(ctx, e, false) }},
+		{Name: "ui.new_session", Title: "New session", Description: "Make a session and show it: from the default template, else with a shell.", Category: "Sessions",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error { return openDefault(ctx, e, true) }},
+		local("ui.new_tab_from", "New tab from template", "Open a template's tabs in this session; without a name, pick it.", "Tabs", templateSchema(false)),
+		local("ui.new_session_from", "New session from template", "Make a session from a template and show it; without a name, pick it.", "Sessions", templateSchema(true)),
 		{Name: "ui.close_tab", Title: "Close tab", Description: "Close the active window and its panes (ui.undo_close brings it back).", Category: "Tabs",
 			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
 				w, err := activeWindow(e)

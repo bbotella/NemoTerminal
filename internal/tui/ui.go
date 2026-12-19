@@ -57,6 +57,7 @@ type Options struct {
 	State     *state.File
 
 	keymapLoaded chan<- struct{} // tests: told each time a keymap arrives
+	initLua      string          // tests: the test server's init.lua
 	// tests: input.PasteDelay and input.PasteGiveUp, when set
 	pasteDelay, pasteGiveUp time.Duration
 }
@@ -170,10 +171,11 @@ type UI struct {
 
 	snapMu sync.Mutex
 	snap   struct {
-		conn    *clientcore.Conn
-		view    *clientcore.View
-		focused string
-		sid     string
+		conn      *clientcore.Conn
+		view      *clientcore.View
+		focused   string
+		sid       string
+		templates []clientcore.Template // the client file's
 	}
 }
 
@@ -205,6 +207,7 @@ func Run(ctx context.Context, o Options) error {
 	u.st = f.State()
 	u.setSnap()
 	u.loadConfig()
+	u.setSnap()
 	u.sidebar = o.Sidebar && u.cfg.Settings.Sidebar
 	if u.o.State == nil {
 		u.o.State = &state.File{}
@@ -685,6 +688,8 @@ func (u *UI) local(name string, args json.RawMessage) {
 		u.findPane()
 	case "ui.switch_session":
 		u.switchSessionNamed(args)
+	case "ui.new_tab_from", "ui.new_session_from":
+		u.templateAction(name, args)
 	default:
 		u.say(u.text("message.not_available", "action", name))
 	}
@@ -712,6 +717,9 @@ func (u *UI) setSnap() {
 	u.snapMu.Lock()
 	defer u.snapMu.Unlock()
 	u.snap.conn, u.snap.view, u.snap.sid = u.st.Conn, u.st.View, u.o.SessionID
+	if u.cfg != nil {
+		u.snap.templates = u.cfg.Templates
+	}
 	u.snap.focused = ""
 	if v := u.st.View; v != nil {
 		w, _ := v.Window(v.ActiveWindowID)
@@ -1086,6 +1094,12 @@ func (e uiEnv) Prompt(title, initial string, done func(string)) {
 }
 
 func (e uiEnv) Text(name string, vals ...string) string { return e.u.text(name, vals...) }
+
+func (e uiEnv) Templates() []clientcore.Template {
+	e.u.snapMu.Lock()
+	defer e.u.snapMu.Unlock()
+	return e.u.snap.templates
+}
 
 func (e uiEnv) Local(name string, args json.RawMessage) error {
 	e.u.post(localMsg{name, args})

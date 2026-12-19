@@ -51,6 +51,8 @@ type Config struct {
 	// Removals the bindings below it that it takes away (TUI-CFG-004).
 	Bindings []keymatch.Binding
 	Removals []Removal
+	// Templates are the file's ui.template declarations (TUI-TPL-001).
+	Templates []clientcore.Template
 	// Printed holds what the file passed to print, one entry a call: the UI
 	// shows the last, nemo config check --client lists them all.
 	Printed []string
@@ -254,6 +256,7 @@ func (l *loader) install() {
 	fn("format", func(L *lua.LState) error { return l.setFormat(L.CheckString(1), L.Get(2)) })
 	fn("bind", func(L *lua.LState) error { return l.bind(L.CheckString(1), L.CheckString(2), L.Get(3)) })
 	fn("unbind", func(L *lua.LState) error { return l.unbind(L.CheckString(1), L.OptString(2, "")) })
+	fn("template", func(L *lua.LState) error { return l.template(L.Get(1)) })
 	L.SetGlobal("ui", ui)
 }
 
@@ -539,6 +542,27 @@ func Template(defaults []keymatch.Binding, actions []ActionDoc) string {
 		w("--   %-28s %s\n", a.Name, a.Title)
 	}
 	w("-- \"nemo config actions\" lists the server's.\n")
+	w(`
+-- Templates -----------------------------------------------------------------
+--
+-- A template lays out a tab (layout = ...) or a whole session (windows =
+-- { ... }), for ui.new_tab_from, ui.new_session_from and ui.apply_template.
+-- One named "default" is what new tabs and sessions get. A pane is a table
+-- of command (a list, or a string run by sh), cwd, env and label, or a
+-- string alone as its command; {} is a shell. A split is split = "right"
+-- or "down", an optional ratio for two, and its panes in order. {name} in
+-- a field is an argument: give its default in args, or list its name to
+-- ask for it. Templates in init.lua (rex.template{...}) are offered too;
+-- one here wins over a server one of the same name.
+--
+--   ui.template{
+--     name = "dev", description = "Editor, build and shell",
+--     args = { dir = "/home/me/code" },
+--     layout = { split = "right", ratio = 0.6,
+--       { command = { "nvim", "." }, cwd = "{dir}", label = "editor" },
+--       { split = "down", { command = "make watch", cwd = "{dir}" }, { cwd = "{dir}" } } },
+--   }
+`)
 	return b.String()
 }
 
@@ -583,4 +607,49 @@ func wrap(s, prefix string) string {
 	}
 	lines = append(lines, line)
 	return strings.Join(lines, "\n"+prefix)
+}
+
+// template is ui.template{name=, description=, args=, label=, layout= |
+// windows=}: a template for this UI on every server (TUI-TPL-001).
+func (l *loader) template(v lua.LValue) error {
+	t, err := clientcore.ParseTemplate(templateValue(v))
+	if err != nil {
+		return err
+	}
+	for i, old := range l.c.Templates {
+		if old.Name == t.Name {
+			l.c.Templates = append(l.c.Templates[:i], l.c.Templates[i+1:]...)
+			break
+		}
+	}
+	l.c.Templates = append(l.c.Templates, t)
+	return nil
+}
+
+// templateValue converts a declaration as init.lua's side does
+// (LUA-JSON-001): a table keyed 1..n alone is a list, any other table,
+// the empty one too, an object whose numeric keys become "1", "2"...
+func templateValue(v lua.LValue) any {
+	switch v := v.(type) {
+	case lua.LBool:
+		return bool(v)
+	case lua.LNumber:
+		return float64(v)
+	case lua.LString:
+		return string(v)
+	case *lua.LTable:
+		n, count := v.MaxN(), 0
+		v.ForEach(func(lua.LValue, lua.LValue) { count++ })
+		if n > 0 && n == count {
+			list := make([]any, 0, n)
+			for i := 1; i <= n; i++ {
+				list = append(list, templateValue(v.RawGetInt(i)))
+			}
+			return list
+		}
+		m := map[string]any{}
+		v.ForEach(func(k, val lua.LValue) { m[k.String()] = templateValue(val) })
+		return m
+	}
+	return nil
 }

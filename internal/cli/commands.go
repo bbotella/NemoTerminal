@@ -331,7 +331,8 @@ func absPath(p string) (string, error) {
 
 func newNewCmd(g *globals) *cobra.Command {
 	var asJSON bool
-	var winLabel string
+	var winLabel, tplName string
+	var tplArgs []string
 	var tl terminalLaunch
 	c := &cobra.Command{
 		Use: "new [LABEL] [-- COMMAND...]", Short: "Create a session",
@@ -345,6 +346,17 @@ func newNewCmd(g *globals) *cobra.Command {
 				argv = args[n:]
 			} else if len(args) > 0 {
 				label, argv = args[0], nil
+			}
+			if tplName != "" {
+				if len(argv) > 0 || winLabel != "" {
+					return exitErr(exitUsage, errors.New("--template lays out the whole session: give no command and no --window"))
+				}
+				return g.run(cmd, true, func(ctx context.Context, c *clientcore.Conn) error {
+					return newFromTemplate(ctx, cmd.OutOrStdout(), c, tplName, tplArgs, label, asJSON)
+				})
+			}
+			if len(tplArgs) > 0 {
+				return exitErr(exitUsage, errors.New("--arg goes with --template"))
 			}
 			if err := tl.check(argv); err != nil {
 				return err
@@ -377,6 +389,8 @@ func newNewCmd(g *globals) *cobra.Command {
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
 	c.Flags().StringVar(&winLabel, "window", "", "label the first window LABEL")
+	c.Flags().StringVar(&tplName, "template", "", "lay the session out as template NAME says (client.lua's, else the server's)")
+	c.Flags().StringArrayVar(&tplArgs, "arg", nil, "give the template's argument as KEY=VALUE (repeatable)")
 	tl.flags(c, false, false)
 	return c
 }

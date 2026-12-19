@@ -36,6 +36,12 @@ func TestMain(m *testing.M) {
 
 func testServer(t *testing.T) clientcore.Endpoint {
 	t.Helper()
+	return testServerWith(t, "")
+}
+
+// testServerWith starts a server whose init.lua is initLua ("" for none).
+func testServerWith(t *testing.T, initLua string) clientcore.Endpoint {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "nt-")
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +49,14 @@ func testServer(t *testing.T) clientcore.Endpoint {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("HOME", dir)
 	t.Setenv("SHELL", "/bin/sh")
-	srv, err := server.New(server.Config{Listen: filepath.Join(dir, "s.sock"), StateDir: filepath.Join(dir, "state"), Version: "test"})
+	cfgPath := ""
+	if initLua != "" {
+		cfgPath = filepath.Join(dir, "init.lua")
+		if err := os.WriteFile(cfgPath, []byte(initLua), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv, err := server.New(server.Config{Listen: filepath.Join(dir, "s.sock"), StateDir: filepath.Join(dir, "state"), Version: "test", ConfigPath: cfgPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +108,7 @@ func (e *liveEnv) Focused() string {
 }
 func (e *liveEnv) Text(name string, _ ...string) string { return config.DefaultFormats()[name] }
 func (e *liveEnv) Prompt(string, string, func(string))  {}
+func (e *liveEnv) Templates() []clientcore.Template     { return nil }
 func (e *liveEnv) Local(string, json.RawMessage) error  { return nil }
 
 // covers: TUI-KEY-002 TUI-KEY-003

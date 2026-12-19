@@ -233,3 +233,36 @@ func TestPrintCollects(t *testing.T) {
 		t.Errorf("Printed = %q, want %q", c.Printed, want)
 	}
 }
+
+// covers: TUI-TPL-001
+func TestUITemplate(t *testing.T) {
+	c, err := Parse("client.lua", []byte(`
+ui.template{ name = "dev", args = { dir = "/src" }, layout = { split = "right", { cwd = "{dir}", label = "ed" }, {} } }
+ui.template{ name = "dev", layout = "htop" }
+ui.template{ name = "proj", windows = { { label = "a", layout = {} }, "top" } }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Templates) != 2 || c.Templates[0].Name != "dev" || c.Templates[0].Windows[0].Layout.Command[2] != "htop" ||
+		!c.Templates[1].Session || len(c.Templates[1].Windows) != 2 {
+		t.Errorf("templates %+v", c.Templates)
+	}
+	if _, err := Parse("client.lua", []byte("\nui.template{ name = \"x\", layout = { split = \"up\", {}, {} } }\n")); err == nil ||
+		!strings.Contains(err.Error(), "client.lua:2:") || !strings.Contains(err.Error(), `split is "right" or "down"`) {
+		t.Errorf("a mistake: %v", err)
+	}
+	// The example in the written file parses once uncommented.
+	tmpl := Template(nil, nil)
+	i := strings.Index(tmpl, "--   ui.template{")
+	var src []string
+	for _, l := range strings.Split(tmpl[i:], "\n") {
+		if !strings.HasPrefix(l, "--   ") {
+			break
+		}
+		src = append(src, strings.TrimPrefix(l, "--   "))
+	}
+	if c, err := Parse("client.lua", []byte(strings.Join(src, "\n"))); err != nil || len(c.Templates) != 1 {
+		t.Errorf("the example: %v", err)
+	}
+}

@@ -121,6 +121,16 @@ func uiSession(ctx context.Context, c *clientcore.Conn, flag, last string) (stri
 		return "", err
 	}
 	if len(list.Sessions) == 0 {
+		// The default template, when there is one that needs no argument
+		// (TUI-TPL-002); a client.lua with a mistake is left for the UI to
+		// report.
+		if all, err := templates(ctx, c); err == nil {
+			if t, ok := clientcore.FindTemplate(all, tui.DefaultTemplate); ok && len(t.Missing(nil)) == 0 {
+				if e, err := t.Expand(nil); err == nil {
+					return clientcore.CreateSession(ctx, c, e, "")
+				}
+			}
+		}
 		var out struct {
 			SessionID string `json:"session_id"`
 		}

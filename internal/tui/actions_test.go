@@ -35,6 +35,7 @@ func (f *fakeEnv) Prompt(t, i string, d func(string)) {
 	d("typed")
 }
 func (f *fakeEnv) Text(name string, _ ...string) string { return config.DefaultFormats()[name] }
+func (f *fakeEnv) Templates() []clientcore.Template     { return nil }
 func (f *fakeEnv) Local(n string, _ json.RawMessage) error {
 	f.locals = append(f.locals, n)
 	return nil

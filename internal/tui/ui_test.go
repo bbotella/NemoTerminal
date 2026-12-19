@@ -42,7 +42,7 @@ func startUI(t *testing.T, argv ...string) *harness {
 // startUIWith starts the UI with the unexported options of o.
 func startUIWith(t *testing.T, o Options, argv ...string) *harness {
 	t.Helper()
-	h := &harness{t: t, ep: testServer(t), resize: make(chan [2]int, 1)}
+	h := &harness{t: t, ep: testServerWith(t, o.initLua), resize: make(chan [2]int, 1)}
 	h.c = testDial(t, h.ep, "test")
 	layout := map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": argv}}}
 	var cr struct {

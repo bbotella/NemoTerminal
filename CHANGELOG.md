@@ -34,6 +34,12 @@ Other changes:
   you; `settings.save_clip = false` leaves the copy buffer out. After a crash (not a closed terminal,
   which detaches cleanly) the UI also offers the server its reconnect token, taking back its client
   while the server still holds it.
+- Templates: a tab or a whole session laid out in advance (splits and ratios, each pane's command,
+  directory, environment and label, with `{arguments}`), declared in `client.lua` (`ui.template{…}`)
+  or in init.lua (`rex.template{…}`, for every client of the server). In the terminal UI,
+  `ui.new_tab_from` and `ui.new_session_from` pick one in a finder and ask for its arguments; a
+  template named `default` is what new tabs and sessions get (new: `ui.new_session`, ctrl+shift+n).
+  From the CLI: `nemo new --template NAME --arg KEY=VALUE`, and `rex.template.new_session` in Lua.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

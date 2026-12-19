@@ -18,6 +18,8 @@ import (
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
 // Binding is one rex.bind call that is still in force.
@@ -115,6 +117,9 @@ type Config struct {
 	// Hosts are the rex.host declarations, in file order; the server checks
 	// them and reports their problems with the host list (HOSTS-DECL-001).
 	Hosts []HostDecl
+	// Templates are the rex.template declarations, valid ones only, in file
+	// order (TUI-TPL-001).
+	Templates []clientcore.Template
 
 	dir      string
 	opts     LoadOptions

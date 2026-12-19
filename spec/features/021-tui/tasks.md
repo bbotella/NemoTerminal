@@ -81,8 +81,23 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     through the kitty protocol, which the UI turns on.
 
 ## Templates
-- [ ] T17 templates in `client.lua` and `rex.template` on the server; new tab and session from a
+- [x] T17 templates in `client.lua` and `rex.template` on the server; new tab and session from a
   template; `nemo new --template` (TUI-TPL-001, -002)
+  - One model in `pkg/clientcore/template.go`: ParseTemplate reads the Lua declaration (as JSON-like
+    values: a mixed table is an object keyed "1", "2"...), Expand fills `{arg}`, Layout writes the
+    session.create / new_window layout (more than two panes in a split share evenly, by nesting),
+    CreateSession and NewTabs make the calls, MergeTemplates puts client over server.
+  - A tab template is `layout = NODE`; a session template `windows = { … }`. A pane is a table
+    (command as a list or a string run by `/bin/sh -c`, cwd, env, label) or a string alone; `{}` is
+    the login shell. Arguments: `args = { dir = "default", "required_name", x = { default=, description= } }`.
+    Every `{name}` must be a declared argument, checked when the file loads.
+  - Server: `nemo.template.list` (nemo-only, outside help.all); `rex.template{…}` declares,
+    `rex.template.list/new_session/new_tab` work wherever API calls do.
+  - UI: `ui.new_tab_from`, `ui.new_session_from` (finder when unnamed, a prompt per missing argument),
+    `ui.new_tab` and the new `ui.new_session` (shift+cmd+n, ctrl+shift+n) use `default` when there is
+    one (a new tab takes its first tab only), else a shell. Rex servers: client templates only.
+  - CLI: `nemo new --template NAME [--arg K=V]...`; `nemo attach` on a server with no session starts
+    from `default` when it needs no argument. A template's label names the session made from it.
 - [ ] T18 applying a template to a tab or session (TUI-TPL-003)
 
 ## Plugins

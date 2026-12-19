@@ -81,6 +81,7 @@ func (u *UI) applyConfig(c *config.Config, err error) {
 	}
 	old := u.cfg
 	u.cfg = c
+	u.setSnap()
 	if old.Settings.Sidebar != c.Settings.Sidebar {
 		u.sidebar = u.o.Sidebar && c.Settings.Sidebar
 	}

@@ -239,6 +239,7 @@ func (r *runtime) install() {
 	rex.RawSetString("ui", ui)
 	rex.RawSetString("exec", r.execTable())
 	rex.RawSetString("layout", layoutTable(L))
+	rex.RawSetString("template", r.templateTable())
 	rex.RawSetString("json", jsonTable(L))
 	rex.RawSetString("match", matchTable(L))
 	if r.kind == kindScript {

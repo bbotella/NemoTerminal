@@ -91,7 +91,9 @@ Verification: diff
 Verification: conformance
 `help.all` (and `GET /api/help`) MUST list every method nemo implements, with the input and output schemas
 from `spec/api/methods/`. Methods listed in `spec/api/` that nemo does not yet implement MUST answer
-`not_supported`/501 rather than `method_not_found`, so that clients can tell the difference.
+`not_supported`/501 rather than `method_not_found`, so that clients can tell the difference. Methods named
+`nemo.*` are nemo's own (`nemo.template.list`, TUI-TPL-001); they are left out of `help.all`, which
+describes the reference's API, and a client that gets `method_not_found` for one is talking to Rex.
 
 ### SRV-LIFE-001: Stopping
 Verification: conformance

@@ -77,6 +77,9 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 	}
 	h, ok := methods[method]
 	if !ok {
+		h, ok = nemoMethods[method]
+	}
+	if !ok {
 		if out, perr, ok := s.creatorMethod(c, method, payload); ok {
 			return out, perr
 		}
