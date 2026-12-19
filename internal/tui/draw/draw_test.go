@@ -272,3 +272,36 @@ func TestPacer(t *testing.T) {
 		t.Error("frame due after the interval held back")
 	}
 }
+
+// Labels come from programs and plugins: nothing in them reaches the
+// outer terminal as a control.
+//
+// covers: TUI-RENDER-001 TUI-LAYOUT-001
+func TestLabelsCleaned(t *testing.T) {
+	d, sc := setup(t, 110, 8)
+	l := layout.Compute(twoPanes(), layout.Options{Width: 110, Height: 8, Sidebar: true})
+	a := newFake(40, 6, "keep me")
+	a.rows[1][0] = vt.Cell{Content: "\x9b", Width: 1}
+	sc.out.Reset()
+	d.Frame(&Scene{Layout: l, Panes: map[string]Source{"a": a},
+		Tabs:        []Tab{{Label: "x\x9b2Jy", Active: true}, {Label: "t\x07\x1b[31mz"}},
+		StatusLeft:  []Segment{{Text: "a\x9d0;pwn\x9cb"}},
+		StatusRight: []Segment{{Text: "\xffend"}},
+		Sidebar:     []SidebarItem{{Text: "s\x1b]52;c;eA==\x07", Mark: "\x9b"}},
+	})
+	out := sc.out.Bytes()
+	for _, b := range []byte{0x9b, 0x9c, 0x9d, 0x07, 0xff} {
+		if bytes.IndexByte(out, b) >= 0 {
+			t.Errorf("byte %#x reached the outer terminal", b)
+		}
+	}
+	if bytes.Contains(out, []byte("\x1b[31m")) || bytes.Contains(out, []byte("\x1b]52")) {
+		t.Errorf("a label's escape sequence reached the outer terminal: %q", out)
+	}
+	got := strings.Join(sc.lines(), "\n")
+	for _, want := range []string{"x\uFFFD2Jy", "t[31mz", "a\uFFFD0;pwn\uFFFDb", "\uFFFDend", "keep me"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("screen lacks %q:\n%s", want, got)
+		}
+	}
+}

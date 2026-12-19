@@ -10,6 +10,8 @@ package draw
 
 import (
 	"io"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -267,7 +269,7 @@ func (d *Drawer) compose(s *Scene) {
 		d.dividers(s, layer)
 	}
 	if len(l.Panes) == 0 && s.Message != "" {
-		text(d.scratch, l.Window.X+max(0, (l.Window.W-ansi.StringWidth(s.Message))/2), l.Window.Y+l.Window.H/2, l.Window.W, s.Message, t.Message)
+		text(d.scratch, l.Window.X+max(0, (l.Window.W-textWidth(s.Message))/2), l.Window.Y+l.Window.H/2, l.Window.W, s.Message, t.Message)
 	}
 	d.dropUnseen()
 	for _, o := range s.Overlays {
@@ -321,6 +323,9 @@ func (d *Drawer) pane(s *Scene, p layout.Pane) {
 			c := row[gx]
 			if c.Width == 0 {
 				continue // covered by the wide character before it
+			}
+			if !cleanCell(c.Content) {
+				c.Content = "\uFFFD"
 			}
 			if x+c.Width > vis.X+vis.W {
 				c = uv.EmptyCell // a wide character cut by the edge
@@ -493,7 +498,7 @@ func (d *Drawer) statusBar(s *Scene) {
 	fill(d.scratch, r, t.Status)
 	rw := 0
 	for _, sg := range s.StatusRight {
-		rw += ansi.StringWidth(sg.Text)
+		rw += textWidth(sg.Text)
 	}
 	x := r.X + max(0, r.W-rw)
 	for _, sg := range s.StatusRight {
@@ -540,30 +545,74 @@ func (d *Drawer) sidebar(s *Scene) {
 		line := " " + spaces(it.Indent*2) + it.Text
 		w := text(d.scratch, inner.X, inner.Y+i, inner.W, line, st)
 		if it.Mark != "" && w < inner.W-1 {
-			mw := ansi.StringWidth(it.Mark)
+			mw := textWidth(it.Mark)
 			text(d.scratch, inner.X+inner.W-mw-1, inner.Y+i, mw, it.Mark, merge(st, t.Mark))
 		}
 	}
 }
 
 // text writes s at (x, y), styled, in at most w columns, and returns the
-// columns it used.
+// columns it used; with a nil buf it only measures. It is where every string the UI draws is cleaned:
+// labels and titles come from programs and plugins, so bytes that are not
+// UTF-8 become U+FFFD and control characters (C0, DEL, C1) are dropped,
+// and nothing in them can reach the outer terminal as a control.
 func text(buf *uv.Buffer, x, y, w int, s string, st uv.Style) int {
 	used := 0
 	for len(s) > 0 && used < w {
+		if r, n := utf8.DecodeRuneInString(s); r == utf8.RuneError && n <= 1 {
+			s = s[max(n, 1):]
+			if used+1 > w {
+				break
+			}
+			if buf != nil {
+				buf.SetCell(x+used, y, &uv.Cell{Content: "\uFFFD", Width: 1, Style: st})
+			}
+			used++
+			continue
+		} else if unicode.IsControl(r) {
+			s = s[n:]
+			continue
+		}
 		g, gw := ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
 		s = s[len(g):]
-		if gw == 0 {
+		if gw == 0 || !utf8.ValidString(g) {
 			continue
 		}
 		if used+gw > w {
 			break
 		}
-		buf.SetCell(x+used, y, &uv.Cell{Content: g, Width: gw, Style: st})
+		if buf != nil {
+			buf.SetCell(x+used, y, &uv.Cell{Content: g, Width: gw, Style: st})
+		}
 		used += gw
 	}
 	return used
 }
+
+// cleanCell reports whether a pane cell's text is safe to send as it is:
+// valid UTF-8 with no control character. The engines decode the program's
+// output, so this holds but for engine bugs; checking costs little.
+func cleanCell(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if b := s[i]; b < 0x20 || b == 0x7f {
+			return false
+		} else if b >= 0x80 {
+			if !utf8.ValidString(s) {
+				return false
+			}
+			for _, r := range s {
+				if unicode.IsControl(r) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return true
+}
+
+// textWidth is the columns text would use for s.
+func textWidth(s string) int { return text(nil, 0, 0, 1<<30, s, uv.Style{}) }
 
 func fill(buf *uv.Buffer, r layout.Rect, st uv.Style) {
 	c := uv.Cell{Content: " ", Width: 1, Style: st}
