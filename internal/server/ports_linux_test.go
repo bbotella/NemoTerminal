@@ -3,7 +3,12 @@
 
 package server
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+)
 
 // covers: TERM-PORTS-001
 func TestProcNetIP(t *testing.T) {
@@ -17,5 +22,31 @@ func TestProcNetIP(t *testing.T) {
 		if ip == nil || normalizeAddress(ip.String()) != want {
 			t.Errorf("procNetIP(%q) = %v, want %s", in, ip, want)
 		}
+	}
+}
+
+// A process that has ended but is not yet reaped has no descriptors to
+// read; the scan must not call itself partial for it.
+//
+// covers: TERM-PORTS-001
+func TestListListenersZombie(t *testing.T) {
+	cmd := exec.Command("/bin/true")
+	if err := cmd.Start(); err != nil {
+		t.Skip(err)
+	}
+	defer cmd.Wait()
+	pid := cmd.Process.Pid
+	deadline := time.Now().Add(5 * time.Second)
+	for !procEnded(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("process %d did not end", pid)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, partial := listListeners([]int{pid}); partial {
+		t.Errorf("a zombie made the scan partial")
+	}
+	if _, partial := listListeners([]int{os.Getpid()}); partial {
+		t.Errorf("scanning this process was partial")
 	}
 }

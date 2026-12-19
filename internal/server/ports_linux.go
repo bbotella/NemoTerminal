@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // processTable lists every process with its parent, controlling terminal and
@@ -50,6 +51,43 @@ func processTable() ([]procEntry, error) {
 	return out, nil
 }
 
+// readFDs lists a process's descriptors. A process that is gone, or has
+// ended and waits to be reaped, has none: its descriptors cannot be read,
+// and that leaves nothing out. Any other failure is tried once more, since
+// a process in the middle of exec refuses for a moment; ok is false when it
+// fails again.
+func readFDs(pid int, dir string) (ents []os.DirEntry, ok bool) {
+	for try := 0; ; try++ {
+		ents, err := os.ReadDir(dir)
+		if err == nil {
+			return ents, true
+		}
+		if os.IsNotExist(err) || procEnded(pid) {
+			return nil, true
+		}
+		if try == 1 {
+			return nil, false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// procEnded reports whether pid is gone or a zombie.
+func procEnded(pid int) bool {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	// The state follows the command name, which is in parentheses and may
+	// itself hold them.
+	i := strings.LastIndexByte(string(b), ')')
+	if i < 0 || i+2 >= len(b) {
+		return false
+	}
+	st := b[i+2]
+	return st == 'Z' || st == 'X'
+}
+
 // listListeners finds the listening TCP sockets of pids from /proc/net and
 // the processes' descriptors. partial is true when a process's descriptors
 // could not be read.
@@ -62,11 +100,9 @@ func listListeners(pids []int) ([]listener, bool) {
 	partial := false
 	for _, pid := range pids {
 		dir := "/proc/" + strconv.Itoa(pid) + "/fd"
-		ents, err := os.ReadDir(dir)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				partial = true
-			}
+		ents, ok := readFDs(pid, dir)
+		if !ok {
+			partial = true
 			continue
 		}
 		for _, e := range ents {
