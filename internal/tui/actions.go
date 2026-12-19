@@ -1,0 +1,366 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+)
+
+// Everything the UI does is an action named ui.* (TUI-KEY-002): bound to
+// keys, run from the palette, or asked for from outside with
+// client.perform. The server learns them through client.keymap, with
+// their descriptions and argument schemas.
+
+// Env is what actions act on: the UI, or a fake in tests.
+type Env interface {
+	// Call makes a request on the control connection.
+	Call(ctx context.Context, method string, payload, out any) error
+	SessionID() string
+	View() *clientcore.View
+	// Focused is the focused block of the active window, or "".
+	Focused() string
+	// Prompt asks the user for a line of text, starting from initial, and
+	// calls done with it unless the user cancels.
+	Prompt(title, initial string, done func(string))
+	// Local runs an action that only the UI's own state is part of
+	// (detach, the sidebar, the palette, finders, scroll mode).
+	Local(name string, args json.RawMessage) error
+}
+
+// Action is one ui.* action.
+type Action struct {
+	Name        string
+	Title       string
+	Description string
+	Category    string
+	// Args is the JSON schema of its arguments; nil when it takes none.
+	Args map[string]any
+	Run  func(ctx context.Context, e Env, args json.RawMessage) error
+}
+
+// ErrNoPane is returned by pane actions when no pane is focused.
+var ErrNoPane = errors.New("no pane is focused")
+
+// shellBlock is a new pane's block: the user's shell.
+var shellBlock = map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{}}
+
+func object(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+
+func local(name, title, desc, cat string, args map[string]any) Action {
+	return Action{Name: name, Title: title, Description: desc, Category: cat, Args: args,
+		Run: func(_ context.Context, e Env, a json.RawMessage) error { return e.Local(name, a) }}
+}
+
+// sessionCall is an action that makes one request about the session.
+func sessionCall(name, title, desc, cat, method string, extra map[string]any) Action {
+	return Action{Name: name, Title: title, Description: desc, Category: cat,
+		Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+			req := map[string]any{"session_id": e.SessionID()}
+			for k, v := range extra {
+				req[k] = v
+			}
+			return e.Call(ctx, method, req, nil)
+		}}
+}
+
+func split(name, title, desc, direction, side string) Action {
+	return Action{Name: name, Title: title, Description: desc, Category: "Panes",
+		Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+			anchor := e.Focused()
+			if anchor == "" {
+				return ErrNoPane
+			}
+			return e.Call(ctx, "session.new_split", map[string]any{"session_id": e.SessionID(), "anchor_id": anchor,
+				"direction": direction, "side": side, "ratio": 0.5, "layout": map[string]any{"block": shellBlock}, "focus": true}, nil)
+		}}
+}
+
+func focusDir(dir string) Action {
+	return Action{Name: "ui.focus_" + dir, Title: "Focus the pane " + where(dir), Description: "Move the focus to the pane " + where(dir) + " of the focused one.", Category: "Focus",
+		Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+			return e.Call(ctx, "session.focus_direction", map[string]any{"session_id": e.SessionID(), "direction": dir}, nil)
+		}}
+}
+
+func where(dir string) string {
+	switch dir {
+	case "up":
+		return "above"
+	case "down":
+		return "below"
+	}
+	return "to the " + dir
+}
+
+// activeWindow returns the active window, or an error.
+func activeWindow(e Env) (clientcore.ViewWindow, error) {
+	v := e.View()
+	if v == nil {
+		return clientcore.ViewWindow{}, errors.New("no session is shown")
+	}
+	w, ok := v.Window(v.ActiveWindowID)
+	if !ok {
+		return w, errors.New("the session has no window")
+	}
+	return w, nil
+}
+
+// layerOf returns the floating layer holding block id, if any.
+func layerOf(w clientcore.ViewWindow, id string) (clientcore.ViewLayer, bool) {
+	for _, l := range w.Layers {
+		if l.Kind == "floating" && l.Layout.Has(id) {
+			return l, true
+		}
+	}
+	return clientcore.ViewLayer{}, false
+}
+
+// Actions lists every ui.* action, by name.
+func Actions() []Action {
+	acts := []Action{
+		// Windows, shown as tabs.
+		{Name: "ui.new_tab", Title: "New tab", Description: "Open a window with a shell and show it.", Category: "Tabs",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				return e.Call(ctx, "session.new_window", map[string]any{"session_id": e.SessionID(), "layout": map[string]any{"block": shellBlock}, "focus": true}, nil)
+			}},
+		{Name: "ui.close_tab", Title: "Close tab", Description: "Close the active window and its panes (ui.undo_close brings it back).", Category: "Tabs",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				w, err := activeWindow(e)
+				if err != nil {
+					return err
+				}
+				return e.Call(ctx, "session.close_window", map[string]any{"session_id": e.SessionID(), "window_id": w.WindowID, "undoable": true}, nil)
+			}},
+		sessionCall("ui.next_tab", "Next tab", "Show the next window.", "Tabs", "session.focus_next_window", nil),
+		sessionCall("ui.previous_tab", "Previous tab", "Show the previous window.", "Tabs", "session.focus_previous_window", nil),
+		{Name: "ui.goto_tab", Title: "Go to tab", Description: "Show the window at a position, counting from 1.", Category: "Tabs",
+			Args: object(map[string]any{"index": map[string]any{"type": "integer", "minimum": 1, "description": "the window's position"}}, "index"),
+			Run: func(ctx context.Context, e Env, args json.RawMessage) error {
+				var a struct {
+					Index int `json:"index"`
+				}
+				if err := json.Unmarshal(args, &a); err != nil || a.Index < 1 {
+					return fmt.Errorf("index must be a position from 1")
+				}
+				v := e.View()
+				if v == nil || a.Index > len(v.Windows) {
+					return fmt.Errorf("there is no window %d", a.Index)
+				}
+				return e.Call(ctx, "session.focus_window", map[string]any{"session_id": e.SessionID(), "window_id": v.Windows[a.Index-1].WindowID}, nil)
+			}},
+		{Name: "ui.rename_tab", Title: "Rename tab", Description: "Set the active window's label; without one, ask for it.", Category: "Tabs",
+			Args: object(map[string]any{"label": str("the new label")}),
+			Run: func(ctx context.Context, e Env, args json.RawMessage) error {
+				w, err := activeWindow(e)
+				if err != nil {
+					return err
+				}
+				set := func(label string) error {
+					return e.Call(ctx, "session.set_window_label", map[string]any{"session_id": e.SessionID(), "window_id": w.WindowID, "label": label}, nil)
+				}
+				var a struct {
+					Label *string `json:"label"`
+				}
+				_ = json.Unmarshal(args, &a)
+				if a.Label != nil {
+					return set(*a.Label)
+				}
+				e.Prompt("Rename tab", w.Label, func(s string) { _ = set(s) })
+				return nil
+			}},
+		{Name: "ui.move_tab_left", Title: "Move tab left", Description: "Move the active window one place to the left.", Category: "Tabs",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error { return moveTab(ctx, e, -1) }},
+		{Name: "ui.move_tab_right", Title: "Move tab right", Description: "Move the active window one place to the right.", Category: "Tabs",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error { return moveTab(ctx, e, +1) }},
+
+		// Panes.
+		split("ui.split_right", "Split right", "Open a shell in a new pane to the right of the focused one.", "horizontal", "after"),
+		split("ui.split_left", "Split left", "Open a shell in a new pane to the left of the focused one.", "horizontal", "before"),
+		split("ui.split_down", "Split down", "Open a shell in a new pane below the focused one.", "vertical", "after"),
+		split("ui.split_up", "Split up", "Open a shell in a new pane above the focused one.", "vertical", "before"),
+		{Name: "ui.close_pane", Title: "Close pane", Description: "Close the focused pane and end its program (ui.undo_close brings it back).", Category: "Panes",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				id := e.Focused()
+				if id == "" {
+					return ErrNoPane
+				}
+				return e.Call(ctx, "block.close", map[string]any{"session_id": e.SessionID(), "block_id": id, "undoable": true}, nil)
+			}},
+		{Name: "ui.rename_pane", Title: "Rename pane", Description: "Set the focused pane's label; without one, ask for it.", Category: "Panes",
+			Args: object(map[string]any{"label": str("the new label")}),
+			Run: func(ctx context.Context, e Env, args json.RawMessage) error {
+				id := e.Focused()
+				if id == "" {
+					return ErrNoPane
+				}
+				set := func(label string) error {
+					return e.Call(ctx, "session.set_block_label", map[string]any{"session_id": e.SessionID(), "block_id": id, "label": label}, nil)
+				}
+				var a struct {
+					Label *string `json:"label"`
+				}
+				_ = json.Unmarshal(args, &a)
+				if a.Label != nil {
+					return set(*a.Label)
+				}
+				e.Prompt("Rename pane", blockLabel(e, id), func(s string) { _ = set(s) })
+				return nil
+			}},
+		{Name: "ui.zoom", Title: "Zoom", Description: "Show the focused pane over its whole window, or end the zoom.", Category: "Panes",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				w, err := activeWindow(e)
+				if err != nil {
+					return err
+				}
+				id := e.Focused()
+				if id == "" {
+					return ErrNoPane
+				}
+				return e.Call(ctx, "session.zoom_block", map[string]any{"session_id": e.SessionID(), "block_id": id, "zoom": w.ZoomedBlockID != id}, nil)
+			}},
+		{Name: "ui.undo_close", Title: "Undo close", Description: "Bring back the pane or window closed last.", Category: "Panes",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				return e.Call(ctx, "client.undo_close", map[string]any{}, nil)
+			}},
+
+		// Focus.
+		focusDir("left"), focusDir("right"), focusDir("up"), focusDir("down"),
+		sessionCall("ui.focus_next", "Focus the next pane", "Move the focus to the next pane, floating ones after the tiled ones.", "Focus", "session.focus_next_pane", nil),
+		sessionCall("ui.focus_previous", "Focus the previous pane", "Move the focus to the previous pane.", "Focus", "session.focus_previous_pane", nil),
+
+		// Floating layers.
+		{Name: "ui.new_float", Title: "New floating pane", Description: "Open a shell in a floating pane over the window.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				return e.Call(ctx, "session.new_layer", map[string]any{"session_id": e.SessionID(), "bounds": defaultBounds, "layout": map[string]any{"block": shellBlock}, "focus": true}, nil)
+			}},
+		{Name: "ui.float", Title: "Float pane", Description: "Lift the focused pane out of the tiled layout into a floating layer.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				id := e.Focused()
+				if id == "" {
+					return ErrNoPane
+				}
+				return e.Call(ctx, "session.float_block", map[string]any{"session_id": e.SessionID(), "block_id": id, "bounds": defaultBounds}, nil)
+			}},
+		{Name: "ui.close_layer", Title: "Close floating layer", Description: "Close the floating layer of the focused pane and its panes.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				l, err := focusedLayer(e)
+				if err != nil {
+					return err
+				}
+				return e.Call(ctx, "session.close_layer", map[string]any{"session_id": e.SessionID(), "layer_id": l.LayerID}, nil)
+			}},
+		{Name: "ui.minimize_layer", Title: "Minimize floating layer", Description: "Hide the floating layer of the focused pane until it is focused again.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				l, err := focusedLayer(e)
+				if err != nil {
+					return err
+				}
+				return e.Call(ctx, "session.set_layer_state", map[string]any{"session_id": e.SessionID(), "layer_id": l.LayerID, "state": "minimized"}, nil)
+			}},
+		{Name: "ui.raise_layer", Title: "Raise floating layer", Description: "Bring the floating layer of the focused pane to the front.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				l, err := focusedLayer(e)
+				if err != nil {
+					return err
+				}
+				return e.Call(ctx, "session.raise_layer", map[string]any{"session_id": e.SessionID(), "layer_id": l.LayerID}, nil)
+			}},
+		{Name: "ui.lower_layer", Title: "Lower floating layer", Description: "Send the floating layer of the focused pane to the back.", Category: "Layers",
+			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
+				l, err := focusedLayer(e)
+				if err != nil {
+					return err
+				}
+				return e.Call(ctx, "session.lower_layer", map[string]any{"session_id": e.SessionID(), "layer_id": l.LayerID}, nil)
+			}},
+
+		// The UI itself.
+		local("ui.detach", "Detach", "Leave the UI; the session keeps running.", "UI", nil),
+		local("ui.palette", "Command palette", "Find and run any action.", "UI", nil),
+		local("ui.toggle_sidebar", "Toggle sidebar", "Show or hide the session sidebar.", "UI", nil),
+		local("ui.focus_sidebar", "Focus sidebar", "Move the keys into the session sidebar.", "UI", nil),
+		local("ui.redraw", "Redraw", "Draw the whole screen again.", "UI", nil),
+	}
+	sort.Slice(acts, func(i, j int) bool { return acts[i].Name < acts[j].Name })
+	return acts
+}
+
+// defaultBounds places a new floating layer in the middle of the window.
+var defaultBounds = []float64{0.15, 0.15, 0.7, 0.7}
+
+func focusedLayer(e Env) (clientcore.ViewLayer, error) {
+	w, err := activeWindow(e)
+	if err != nil {
+		return clientcore.ViewLayer{}, err
+	}
+	l, ok := layerOf(w, e.Focused())
+	if !ok {
+		return l, errors.New("the focused pane is not floating")
+	}
+	return l, nil
+}
+
+func blockLabel(e Env, id string) string {
+	w, err := activeWindow(e)
+	if err != nil {
+		return ""
+	}
+	for _, l := range w.Layers {
+		for _, b := range l.Blocks {
+			if b.BlockID == id {
+				return b.Label
+			}
+		}
+	}
+	return ""
+}
+
+// moveTab moves the active window by one place.
+func moveTab(ctx context.Context, e Env, by int) error {
+	v := e.View()
+	if v == nil {
+		return errors.New("no session is shown")
+	}
+	i := -1
+	for j, w := range v.Windows {
+		if w.WindowID == v.ActiveWindowID {
+			i = j
+		}
+	}
+	to := i + by
+	if i < 0 || to < 0 || to >= len(v.Windows) {
+		return nil // already at the end
+	}
+	req := map[string]any{"session_id": e.SessionID(), "window_id": v.ActiveWindowID}
+	// before_window_id: the window it goes in front of; none for the end.
+	if by < 0 {
+		req["before_window_id"] = v.Windows[to].WindowID
+	} else if to+1 < len(v.Windows) {
+		req["before_window_id"] = v.Windows[to+1].WindowID
+	}
+	return e.Call(ctx, "session.move_window", req, nil)
+}
+
+// Find returns the action named name.
+func Find(acts []Action, name string) (Action, bool) {
+	i := sort.Search(len(acts), func(i int) bool { return acts[i].Name >= name })
+	if i < len(acts) && acts[i].Name == name {
+		return acts[i], true
+	}
+	return Action{}, false
+}

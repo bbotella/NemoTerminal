@@ -19,10 +19,12 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   (TUI-LAYOUT-001..005, TUI-RENDER-003)
 - [x] T8 `tui/draw`: frame composition and flushing through ultraviolet, refresh interval, synchronized
   output (TUI-RENDER-002)
-- [ ] T9 `tui/input` and the `ui.*` actions for windows, panes, focus, zoom, layers; default bindings
+- [x] T9 `tui/input` and the `ui.*` actions for windows, panes, focus, zoom, layers; default bindings
   without a prefix; declared to the server (TUI-KEY-001..003)
 - [ ] T10 `nemo attach` without `-b`: open, detach, signals, nesting refused, reconnect
   (TUI-OPEN-001..004); the fake-terminal test harness and first scenarios
+  - also: the kitty keyboard query at start, the one-time notice and the optional prefix mode when the
+    outer terminal cannot report the default keys (TUI-KEY-003)
 - [ ] T11 mouse (TUI-MOUSE-001, -002)
 
 ## Finding and scrolling
