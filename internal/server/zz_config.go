@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -98,7 +99,8 @@ func (cs *configState) reloadLocked(s *Server) {
 		c = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
 		c.Exists = false
 	} else {
-		opts := nlua.LoadOptions{Stdout: os.Stdout, HasEngine: vt.Available}
+		opts := nlua.LoadOptions{Stdout: os.Stdout, HasEngine: vt.Available,
+			PluginsDir: filepath.Join(filepath.Dir(cs.path), "plugins"), StateDir: s.cfg.StateDir}
 		if ch, ok := s.cfg.ResumePolicy.(ResumeSettingChecker); ok {
 			opts.CheckSetting = ch.CheckSetting
 		}
@@ -114,6 +116,9 @@ func (cs *configState) reloadLocked(s *Server) {
 		s.log.Warn("config: "+d.String(), "path", cs.path, "generation", cs.generation)
 	}
 	if !c.Failed {
+		if cs.good != nil && cs.good != c {
+			cs.good.Retire() // its plugins handle no more events
+		}
 		cs.good = c
 	} else if cs.good == nil {
 		cs.good = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
@@ -243,7 +248,7 @@ func (s *Server) mClientKeymap(c *conn, payload json.RawMessage) (any, *proto.Er
 		}
 	}
 	km := good.Keymap(req, known)
-	diags := append(append([]nlua.Diagnostic{}, last.Diagnostics...), km.Diagnostics...)
+	diags := append(append(append([]nlua.Diagnostic{}, last.Diagnostics...), good.RuntimeDiagnostics()...), km.Diagnostics...)
 	out := o("bindings", km.Bindings, "diagnostics", diags)
 	if req.ServerActions != "none" {
 		out = append(out, kv{"actions", append(luaActions, blockActions()...)})

@@ -55,6 +55,7 @@ func (r *runtime) templateDeclare(L *lua.LState) int {
 		r.diag("error", "rex.template: "+err.Error()+", so it is left out")
 		return 0
 	}
+	tpl.Name = r.cfg.ownName(tpl.Name)
 	for i, old := range r.cfg.Templates {
 		if old.Name == tpl.Name {
 			r.diag("warning", fmt.Sprintf("rex.template: %q is declared again; the later one is used", tpl.Name))

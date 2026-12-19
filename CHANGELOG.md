@@ -42,6 +42,11 @@ Other changes:
   From the CLI: `nemo new --template NAME --arg KEY=VALUE`, and `rex.template.new_session` in Lua.
   `ui.apply_template` lays out the tab you are in (or, with a session template, the session) as a
   template says, in one step; the programs that are running keep running in their new places.
+- Server plugins: a directory under `plugins/` next to init.lua, with a `plugin.json` manifest and
+  a `server.lua` that adds actions, key bindings, modes, templates, finder sources and event
+  handlers (`rex.on`, which run in plugins), all named under the plugin's name. Plugins keep values
+  across restarts with `rex.storage`. One that fails to load, or fails three times in a row, is
+  turned off and reported; `nemo config check` lists them. See docs/plugins.md.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

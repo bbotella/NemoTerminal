@@ -287,12 +287,19 @@ giving its name, version, kind and the API revision it needs.
   and the CLI.
 - A **client plugin** runs inside the UI, in a Lua runtime of its own. It runs only while the UI does, and
   only in that UI, but can draw and react to every key and mouse event the UI sees.
-A plugin may ship both parts, which talk through actions and events.
+A plugin may ship both parts, which talk through actions and events. A plugin is a directory named after
+it, holding `plugin.json` (`name`, `version`, `description`, `kind`: server, client or both, `api`: the
+revision it needs, `homepage`) and `server.lua` and/or `client.lua`. This nemo offers API revision 1.
+docs/plugins.md is the author's guide.
 
 ### TUI-PLUG-002: What server plugins can add
 Verification: unit
 A server plugin can add actions (shown in every palette and bindable), key bindings and modes for other
-clients, templates, event handlers (`rex.on`), finder sources and commands for `nemo do`.
+clients, templates, event handlers (`rex.on`), finder sources and commands for `nemo do`. Its handlers run
+on the server's events, unlike init.lua's (which do nothing, as in Rex), and call the API as the plugin,
+which sees every session without attaching. Finder sources (`rex.finder{name, title, items}`) give
+entries, each with the action that choosing it runs. The server lists its plugins, finder sources and
+their entries with nemo's own `nemo.plugin.list`, `nemo.finder.list` and `nemo.finder.items`.
 
 ### TUI-PLUG-003: What client plugins can add
 Verification: unit
@@ -303,7 +310,10 @@ focused. It can call the server API as the UI does.
 
 ### TUI-PLUG-004: Isolation and limits
 Verification: unit
-Each plugin has its own namespace, so plugins cannot replace each other's actions, settings or state.
+Each plugin has its own namespace, so plugins cannot replace each other's actions, settings or state:
+what plugin P declares is named `P.x` (actions, templates, finder sources) or `P-x` (modes); bindings
+naming a bare action mean P's. A server plugin cannot set the server's settings, take bindings away or
+declare hosts, and binds keys only to actions; init.lua's bindings and removals stand above its.
 Plugins run with the limits of init.lua (DEV-018). A plugin that fails to load, or keeps failing, is
 turned off and reported (by `config check` and in the UI), and everything else keeps working. A plugin can
 keep state per session, per tab and across restarts in storage of its own; a client plugin's state is

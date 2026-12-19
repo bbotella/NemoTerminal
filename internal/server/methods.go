@@ -152,6 +152,7 @@ func (s *Server) emit(sess *Session, typ string, payload any) {
 		c.sendEvent(ev)
 	}
 	s.watchers(ev, typ == "block_event", sess.clients)
+	s.pluginEvent(ev)
 }
 
 func (s *Server) emitBlock(sess *Session, b *Block, name string, payload any) {

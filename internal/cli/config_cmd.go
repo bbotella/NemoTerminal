@@ -153,7 +153,8 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 				p = abs
 			}
 			w := cmd.OutOrStdout()
-			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w, CheckSetting: checkResumeSetting, HasEngine: vt.Available})
+			cfg := nlua.LoadConfig(p, nlua.LoadOptions{Stdout: w, CheckSetting: checkResumeSetting, HasEngine: vt.Available,
+				PluginsDir: filepath.Join(filepath.Dir(p), "plugins")})
 			defer cfg.Close()
 			// The resume rules the file makes (RESUME-RULE-065); their
 			// warnings join the file's diagnostics.
@@ -185,8 +186,9 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 					ResumeRules        []rules.RuleReport    `json:"resume_rules"`
 					ResumeRulesOmitted []rules.Omitted       `json:"resume_rules_omitted"`
 					Diagnostics        []nlua.Diagnostic     `json:"diagnostics"`
+					Plugins            []nlua.Plugin         `json:"plugins,omitempty"`
 				}{p, cfg.Exists, len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), cfg.LuaActions(), settings,
-					removed, cfg.Failed, applied.Reports(), omitted, diags}
+					removed, cfg.Failed, applied.Reports(), omitted, diags, cfg.PluginList()}
 				if err := printJSON(w, out); err != nil {
 					return err
 				}
@@ -209,6 +211,7 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 					fmt.Fprintln(w, "  An error stopped the file early: settings after it were never made.")
 				}
 				applied.WriteText(w, cfg.Failed)
+				writePlugins(w, cfg.PluginList())
 				printDiagnostics(w, diags)
 			}
 			if nlua.HasErrors(diags) {
@@ -402,4 +405,27 @@ func newActionsCmd(g *globals) *cobra.Command {
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "output actions as JSON")
 	return c
+}
+
+// writePlugins lists the server plugins `config check` found, when there
+// are any (TUI-PLUG-004).
+func writePlugins(w io.Writer, ps []nlua.Plugin) {
+	if len(ps) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "plugins: %d\n", len(ps))
+	for _, p := range ps {
+		state := "on"
+		switch {
+		case p.Disabled:
+			state = "disabled"
+		case p.Err != "":
+			state = "off: " + p.Err
+		}
+		v := p.Version
+		if v != "" {
+			v = " " + v
+		}
+		fmt.Fprintf(w, "  %s%s: %s\n", p.Name, v, state)
+	}
 }

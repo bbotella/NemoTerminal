@@ -109,7 +109,18 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     finder reach it).
 
 ## Plugins
-- [ ] T19 server plugins: manifest, namespace, loading, limits (TUI-PLUG-001, -002, -004)
+- [x] T19 server plugins: manifest, namespace, loading, limits (TUI-PLUG-001, -002, -004)
+  - `pkg/clientcore/plugins.go`: manifest, discovery, `plugins.lock` (source, ref, commit or tarball
+    checksum, tree checksum, disabled), PluginTreeHash (paths, exec bit, bytes; .git skipped;
+    symbolic links refused).
+  - `internal/lua/plugins.go`: each enabled server plugin runs `server.lua` in a Lua state of its own
+    after init.lua (also when init.lua is missing), with its limits; declarations are merged under the
+    plugin's name, actions keep an owner and run in it. Three failures in a row turn a plugin off until
+    the next load (a runtime diagnostic, sent with client.keymap's). `rex.storage` in
+    STATE_DIR/plugins/NAME.json (1 MiB); handlers get events through a 256-deep queue each, dropped
+    when full; a replaced config is retired (its handlers stop).
+  - Server: handlers call the API through a per-plugin internal connection that watches all sessions
+    and receives nothing. `config check` lists plugins.
 - [ ] T20 client plugins: runtime, hooks, segments, finder sources, overlays (TUI-PLUG-001, -003, -004)
 - [ ] T21 `nemo plugin install|ls|update|remove|enable|disable` with the lock file (TUI-PLUG-005)
 

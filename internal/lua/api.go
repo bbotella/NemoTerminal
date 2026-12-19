@@ -183,13 +183,21 @@ func (r *runtime) install() {
 	fn := func(name string, f lua.LGFunction) { rex.RawSetString(name, L.NewFunction(f)) }
 
 	fn("bind", r.bind)
-	fn("unbind", r.unbind)
+	fn("unbind", r.notInPlugins("rex.unbind", "cannot take bindings away", r.unbind))
 	fn("mode", r.mode)
 	fn("bindings", r.bindings)
 	fn("modes", r.modes)
 	fn("action", r.action)
-	fn("set", r.set)
-	fn("host", r.host)
+	fn("set", r.notInPlugins("rex.set", "cannot change the server's settings", r.set))
+	fn("host", r.notInPlugins("rex.host", "cannot declare hosts", r.host))
+	fn("finder", r.finder)
+	if r.cfg != nil && r.cfg.plugin != "" {
+		rex.RawSetString("storage", r.storageTable())
+		plugin := L.NewTable()
+		plugin.RawSetString("name", lua.LString(r.cfg.plugin))
+		plugin.RawSetString("dir", lua.LString(r.dir))
+		rex.RawSetString("plugin", plugin)
+	}
 	fn("servers", func(L *lua.LState) int { L.Push(L.NewTable()); return 1 })
 	fn("server", func(L *lua.LState) int {
 		L.RaiseError("rex.server: no server is labelled %q", L.CheckString(1))
@@ -345,6 +353,16 @@ func (r *runtime) bind(L *lua.LState) int {
 	if err != nil {
 		r.diag("error", err.Error())
 		return 0
+	}
+	if c.plugin != "" {
+		if isFn {
+			r.diag("error", fmt.Sprintf("rex.bind: %q binds a function, but a plugin binds keys to actions: declare one with rex.action and bind its name", string(key)))
+			return 0
+		}
+		pk.Mode = c.ownMode(pk.Mode)
+		if !strings.Contains(action, ".") {
+			action = c.ownName(action)
+		}
 	}
 	if isFn && pk.Mode != "" {
 		r.diag("error", fmt.Sprintf("rex.bind: %q binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that", string(key)),
@@ -546,6 +564,7 @@ func (r *runtime) mode(L *lua.LState) int {
 		r.diag("error", "rex.mode: "+modeNameError(string(name)).Error())
 		return 0
 	}
+	name = lua.LString(r.cfg.ownMode(string(name)))
 	exclusive := false
 	var unknown []string
 	switch opts := L.Get(2).(type) {
@@ -684,6 +703,9 @@ func (r *runtime) action(L *lua.LState) int {
 	str := func(k string) string { return lua.LVAsString(t.RawGetString(k)) }
 	a := &Action{Name: str("name"), Title: str("title"), Description: str("description"), Category: str("category"),
 		Keywords: str("keywords"), Repeats: lua.LVAsBool(t.RawGetString("repeats")), Source: r.where()}
+	if r.kind == kindConfig && r.cfg.plugin != "" {
+		a.Name = strings.TrimPrefix(a.Name, r.cfg.plugin+".")
+	}
 	switch {
 	case a.Name == "":
 		r.scriptOrDiag(`rex.action: field "name" is required`)
@@ -706,6 +728,9 @@ func (r *runtime) action(L *lua.LState) int {
 	a.run = run
 	if a.Category == "" {
 		a.Category = "Actions"
+	}
+	if r.kind == kindConfig {
+		a.Name = r.cfg.ownName(a.Name)
 	}
 	if args := t.RawGetString("args"); args != lua.LNil {
 		schema, err := argsSchema(args)
@@ -936,6 +961,12 @@ func (r *runtime) on(L *lua.LState) int {
 	}
 	if !r.loading {
 		L.RaiseError("rex.on: can only be called while the file loads")
+	}
+	if r.cfg.plugin != "" {
+		// A plugin's handlers run on the server's events (TUI-PLUG-002).
+		name := L.CheckString(1)
+		r.cfg.handlerFns = append(r.cfg.handlerFns, pluginHandler{name: name, fn: L.CheckFunction(2)})
+		return 0
 	}
 	r.cfg.handlers++
 	return 0

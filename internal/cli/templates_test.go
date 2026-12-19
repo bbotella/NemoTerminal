@@ -92,3 +92,23 @@ rex.template{ name = "default", label = "from-default", windows = { { split = "r
 		t.Errorf("--arg alone: %d %q", code, errOut)
 	}
 }
+
+// config check runs the server plugins next to init.lua and lists them,
+// a plugin that fails to load being an error.
+//
+// covers: TUI-PLUG-004
+func TestConfigCheckPlugins(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "init.lua")
+	writeFile(t, path, "-- empty\n")
+	for name, src := range map[string]string{"good": `rex.action{ name = "go", title = "Go", run = function() end }`, "bad": `nope nope`} {
+		pd := filepath.Join(dir, "plugins", name)
+		os.MkdirAll(pd, 0o755)
+		writeFile(t, filepath.Join(pd, "plugin.json"), `{"name":"`+name+`","version":"2.0","kind":"server","api":1}`)
+		writeFile(t, filepath.Join(pd, "server.lua"), src)
+	}
+	code, out, _ := nemo(t, "config", "check", path)
+	if code == 0 || !strings.Contains(out, "plugins: 2\n  bad 2.0: off: plugins/bad/server.lua") || !strings.Contains(out, "  good 2.0: on\n") || !strings.Contains(out, "actions: 1\n") {
+		t.Errorf("%d\n%s", code, out)
+	}
+}

@@ -204,6 +204,9 @@ rex.set("terminal.program", "nemo")
 [`spec/features/012-config-lua`](spec/features/012-config-lua/spec.md) and
 [`015-lua-scripts`](spec/features/015-lua-scripts).
 
+Plugins add actions, key bindings, templates, finder entries and event handlers in Lua. Put one in
+`~/.config/nemo/plugins/NAME/`; [docs/plugins.md](docs/plugins.md) explains how to write one.
+
 ## Compatibility with Rex
 
 - nemo implements Rex's control protocol (`rex.control.v1`), CLI, Lua API, environment variables

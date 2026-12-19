@@ -70,6 +70,7 @@ type Action struct {
 	Repeats     bool
 	Source      string
 	run         *lua.LFunction
+	owner       *Config // the plugin's config that runs it; nil: this one
 }
 
 // Setting is one rex.set call that took effect.
@@ -97,6 +98,12 @@ type LoadOptions struct {
 	// so that rex.set can refuse one it lacks (CFG-SET-005); the server and
 	// the CLI pass internal/vt's Available.
 	HasEngine func(name string) bool
+	// PluginsDir, when set, is where server plugins are found
+	// (TUI-PLUG-005): each enabled one runs after the file.
+	PluginsDir string
+	// StateDir, when set, is where plugins keep what they store
+	// (TUI-PLUG-004); without it they keep it in memory.
+	StateDir string
 }
 
 // Config is a loaded init.lua (spec/features/012-config-lua).
@@ -120,6 +127,24 @@ type Config struct {
 	// Templates are the rex.template declarations, valid ones only, in file
 	// order (TUI-TPL-001).
 	Templates []clientcore.Template
+	// Plugins are the server plugins found, running or not; Finders the
+	// finder sources of the file and its plugins (TUI-PLUG-002).
+	Plugins []*Plugin
+	Finders []*Finder
+
+	// A plugin's own config: its name and the config it belongs to.
+	plugin     string
+	parent     *Config
+	handlerFns []pluginHandler
+	events     chan pluginEvent
+	eventsDone chan struct{}
+	store      *storage
+
+	// pmu guards the plugins' failure counts and states, runtimeDiags
+	// and retired.
+	pmu          sync.Mutex
+	runtimeDiags []Diagnostic
+	retired      bool
 
 	dir      string
 	opts     LoadOptions
@@ -200,6 +225,12 @@ func (c *Config) Close() {
 	}
 	c.mu.Unlock()
 	c.runs.Wait()
+	c.Retire()
+	for _, p := range c.Plugins {
+		if p.cfg != nil {
+			p.cfg.Close()
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.L != nil {
@@ -225,6 +256,9 @@ func LoadConfig(path string, opts LoadOptions) *Config {
 	c.Hash = hex.EncodeToString(sum[:])
 	if c.Exists {
 		c.run(path, string(src))
+	}
+	if !c.Failed && opts.PluginsDir != "" {
+		c.loadPlugins(opts.PluginsDir)
 	}
 	return c
 }
@@ -283,7 +317,7 @@ func (c *Config) run(chunk, src string) {
 		c.Failed = true
 	}
 	r.loading = false
-	if c.handlers > 0 {
+	if c.handlers > 0 && c.plugin == "" {
 		s := "s"
 		if c.handlers == 1 {
 			s = ""
@@ -356,6 +390,16 @@ func (e *ActionError) Error() string { return e.Msg }
 // is over, so other runs go on meanwhile (LUA-ACTION-005).
 func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, error) {
 	c.mu.Lock()
+	if a := c.Action(req.Name); a != nil && a.owner != nil && a.owner != c {
+		// A plugin's action runs in the plugin's own state.
+		c.mu.Unlock()
+		if msg := c.pluginOff(a.owner); msg != "" {
+			return RunResult{}, &ActionError{Msg: msg}
+		}
+		res, err := a.owner.RunAction(ctx, req)
+		c.notePluginRun(a.owner, err)
+		return res, err
+	}
 	defer c.mu.Unlock()
 	if c.L == nil || c.closing {
 		return RunResult{}, ErrNoAction
