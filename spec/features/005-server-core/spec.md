@@ -61,6 +61,14 @@ further behind is disconnected: the server sends close code 1008 ("client too sl
 socket buffer is full cannot receive it, and the connection is then cut, possibly inside a message. Its
 queued messages are dropped; messages are never reordered or interleaved.
 
+### SRV-PROCS-001: Threads for Go code
+Verification: unit
+Source: nemo-choice. `nemo server run` lets at most four threads run its Go code at the same time. When
+`GOMAXPROCS` is set in its environment, that value is used instead. The server's work comes in small pieces,
+and with one thread for each core the idle threads cost more CPU looking for work than the work itself costs.
+Fewer threads served many busy clients faster, and busy terminals with less CPU. Threads blocked in system
+calls or C code do not count toward the limit.
+
 ### SRV-STATUS-001: server.status
 Verification: diff
 `server.status` returns `pid`, `instance_id` (UUID chosen at start), `host_id` (a UUID that stays the same

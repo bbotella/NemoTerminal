@@ -61,6 +61,7 @@ type conn struct {
 	queuedBytes int // bytes not yet written, including writeLoop's batch
 	pending     int // messages not yet written, including writeLoop's batch
 	queue       [][]byte
+	writing     bool // a write is under way, by writeLoop or the request loop
 	seq         int64
 	closed      bool
 }
@@ -219,7 +220,7 @@ func (c *conn) install(ws *websocket.Conn) {
 	if c.cond == nil {
 		c.cond = sync.NewCond(&c.mu)
 	}
-	c.ws, c.queue, c.queuedBytes, c.pending, c.seq, c.closed = ws, nil, 0, 0, 0, false
+	c.ws, c.queue, c.queuedBytes, c.pending, c.seq, c.closed, c.writing = ws, nil, 0, 0, 0, false, false
 }
 
 // serve runs the transport ws of c until it ends, then settles what the
@@ -340,7 +341,35 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 			}(m.ID)
 			continue
 		}
-		c.respond(m.ID, watermark, payload, perr)
+		c.respondNow(ws, m.ID, watermark, payload, perr)
+	}
+}
+
+// respondNow sends a response from the request loop. When nothing waits
+// to go out on ws it writes the response itself, sparing writeLoop a
+// wakeup per request; otherwise the response joins the queue behind what
+// is there, keeping the order (SRV-DISPATCH-002).
+func (c *conn) respondNow(ws *websocket.Conn, id string, watermark int64, payload any, perr *proto.Error) {
+	b := encodeResponse(id, watermark, payload, perr)
+	c.mu.Lock()
+	if c.closed || c.writing || len(c.queue) > 0 || c.ws != ws {
+		c.enqueueLocked(b)
+		c.mu.Unlock()
+		return
+	}
+	c.writing = true
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	err := ws.Write(ctx, websocket.MessageText, b)
+	cancel()
+	c.mu.Lock()
+	c.writing = false
+	if len(c.queue) > 0 {
+		c.cond.Broadcast() // writeLoop waited for this write
+	}
+	c.mu.Unlock()
+	if err != nil {
+		c.closeNow()
 	}
 }
 
@@ -351,6 +380,11 @@ type deferred func() (any, *proto.Error)
 
 // respond queues a request's response.
 func (c *conn) respond(id string, watermark int64, payload any, perr *proto.Error) {
+	c.enqueue(encodeResponse(id, watermark, payload, perr))
+}
+
+// encodeResponse makes a response message.
+func encodeResponse(id string, watermark int64, payload any, perr *proto.Error) []byte {
 	resp := proto.Message{Type: "response", ID: id, Seq: proto.Int64(watermark)}
 	if perr != nil {
 		resp.Error = perr
@@ -369,14 +403,14 @@ func (c *conn) respond(id string, watermark int64, payload any, perr *proto.Erro
 		resp.Payload, resp.Error = nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
 		b, _ = json.Marshal(resp)
 	}
-	c.enqueue(b)
+	return b
 }
 
 func (c *conn) writeLoop(ws *websocket.Conn, done chan struct{}) {
 	defer close(done)
 	for {
 		c.mu.Lock()
-		for len(c.queue) == 0 && !c.closed {
+		for (len(c.queue) == 0 || c.writing) && !c.closed {
 			c.cond.Wait()
 		}
 		if len(c.queue) == 0 && c.closed {
@@ -385,6 +419,7 @@ func (c *conn) writeLoop(ws *websocket.Conn, done chan struct{}) {
 		}
 		batch := c.queue
 		c.queue = nil
+		c.writing = true
 		c.mu.Unlock()
 		for _, b := range batch {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -399,6 +434,9 @@ func (c *conn) writeLoop(ws *websocket.Conn, done chan struct{}) {
 			c.pending--
 			c.mu.Unlock()
 		}
+		c.mu.Lock()
+		c.writing = false
+		c.mu.Unlock()
 	}
 }
 

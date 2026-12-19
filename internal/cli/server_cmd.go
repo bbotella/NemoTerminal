@@ -104,6 +104,7 @@ func newServerRunCmd(g *globals) *cobra.Command {
 		Short: "Run the server in the foreground",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			capProcs()
 			if listen == "" {
 				listen = defaultEndpoint().String()
 			}

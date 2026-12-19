@@ -65,6 +65,11 @@ Each release's section is also its notes on GitHub.
   arrive together, waiting less when the writer is fast (TERM-VT-001), and its own scans of the output skip
   plain text instead of stepping through every byte. Printing 3M short lines costs the server 0.8 s of CPU
   instead of 4.6 s, and 86 MiB of base64 1.1 s instead of 2.0 s (libghostty-vt build).
+- The server runs its Go code on at most four threads unless `GOMAXPROCS` says otherwise (SRV-PROCS-001).
+  With a thread per core, idle threads spent more CPU looking for work than the work took. With 16
+  clients calling at once it now answers about 53,000 requests a second instead of 39,000, and 32 busy
+  terminals cost it about half the CPU. A response that nothing is waiting behind is written by the
+  request loop itself, without a hand-off to the writer.
 - Keys echo at once when typed back to back (key repeat, pastes): a terminal stream now holds output back
   only after a batch of 4 KiB or more, or after 16 small ones (or 4 KiB of them) within 2 ms, not after
   every batch (DATA-TERM-003). Back-to-back echoes took 2.5 ms; they take 0.2 ms.
