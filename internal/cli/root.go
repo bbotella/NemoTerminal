@@ -74,6 +74,9 @@ type globals struct {
 	// resolved is the address that answered for a host label given to -S
 	// (HOSTS-CLI-006).
 	resolved *clientcore.Endpoint
+	// resumeToken, when set, is offered in the hello to take back an earlier
+	// client (SRV-CLIENT-005); the terminal UI sets it after a crash.
+	resumeToken string
 }
 
 // env returns NEMO_name, falling back to REX_name (constitution §4.3).
@@ -243,7 +246,7 @@ func (g *globals) dial(ctx context.Context, start bool) (*clientcore.Conn, error
 func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDefault, start bool) (*clientcore.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
-	conn, err := clientcore.Dial(ctx, ep, g.clientInfo())
+	conn, err := clientcore.DialResume(ctx, ep, g.clientInfo(), g.resumeToken)
 	if err == nil {
 		rememberPane(conn, g.paneContext())
 		return conn, nil
@@ -270,7 +273,7 @@ func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDe
 		return nil, &unreachable{fmt.Errorf("starting server: %w", err)}
 	}
 	for ctx.Err() == nil {
-		if conn, err = clientcore.Dial(ctx, ep, g.clientInfo()); err == nil {
+		if conn, err = clientcore.DialResume(ctx, ep, g.clientInfo(), g.resumeToken); err == nil {
 			rememberPane(conn, g.paneContext())
 			return conn, nil
 		}

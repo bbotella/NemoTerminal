@@ -5,6 +5,8 @@ package cli
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -39,13 +41,13 @@ func TestRefuseNesting(t *testing.T) {
 	}
 }
 
-// covers: TUI-OPEN-001
+// covers: TUI-OPEN-001, TUI-STATE-001
 func TestUISession(t *testing.T) {
 	_, c := ghosttyServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// No session at all: one is made.
-	sid, err := uiSession(ctx, c, "")
+	sid, err := uiSession(ctx, c, "", "")
 	if err != nil || sid == "" {
 		t.Fatalf("with no session: %q %v", sid, err)
 	}
@@ -54,11 +56,52 @@ func TestUISession(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	ghCall(t, c, "session.create", map[string]any{"label": "named", "initial_windows": []any{map[string]any{"layout": sleeper}}}, &cr)
-	if got, err := uiSession(ctx, c, "named"); err != nil || got != cr.SessionID {
+	if got, err := uiSession(ctx, c, "named", sid); err != nil || got != cr.SessionID {
 		t.Errorf("by label: %q %v", got, err)
 	}
 	// With several and none asked for, one of them.
-	if got, err := uiSession(ctx, c, ""); err != nil || (got != sid && got != cr.SessionID) {
+	if got, err := uiSession(ctx, c, "", ""); err != nil || (got != sid && got != cr.SessionID) {
 		t.Errorf("default: %q %v", got, err)
+	}
+	// The one shown last comes back, whichever is the default; one the
+	// server no longer has does not.
+	for _, last := range []string{sid, cr.SessionID} {
+		if got, err := uiSession(ctx, c, "", last); err != nil || got != last {
+			t.Errorf("last %s: got %q %v", last, got, err)
+		}
+	}
+	if got, err := uiSession(ctx, c, "", "session:01a28000-0000-7000-8000-000000000000"); err != nil || (got != sid && got != cr.SessionID) {
+		t.Errorf("last gone: %q %v", got, err)
+	}
+}
+
+// The reconnect token is offered again only when the UI that saved it is
+// gone, since it would take the client of a UI still running.
+//
+// covers: TUI-STATE-002
+func TestProcessAlive(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Error("this process is not alive")
+	}
+	if processAlive(0) || processAlive(-1) {
+		t.Error("no process counted as alive")
+	}
+	cmd := exec.Command("/usr/bin/true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if processAlive(cmd.Process.Pid) {
+		t.Error("a reaped process is alive")
+	}
+}
+
+func TestUIServerKey(t *testing.T) {
+	g := &globals{server: "unix:///tmp/a.sock"}
+	b := &globals{server: "unix:///tmp/b.sock"}
+	if uiServerKey(g) == uiServerKey(b) || uiServerKey(g) == "" {
+		t.Errorf("keys %q and %q", uiServerKey(g), uiServerKey(b))
+	}
+	if got := uiServerKey(&globals{server: "devbox"}); got != "label:devbox" {
+		t.Errorf("label: %q", got)
 	}
 }

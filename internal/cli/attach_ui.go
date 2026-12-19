@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/bbotella/NemoTerminal/internal/tui"
+	"github.com/bbotella/NemoTerminal/internal/tui/state"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
@@ -27,12 +28,20 @@ func attachUI(cmd *cobra.Command, g *globals, sess string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	g.appClient = true
+	// What the UI kept of its last run on this server (TUI-STATE-002).
+	server := uiServerKey(g)
+	statePath := state.Path(defaultStateDir(), server)
+	saved := state.Load(statePath, server)
+	if saved.Token != "" && !processAlive(saved.PID) {
+		g.resumeToken = saved.Token
+	}
 	c, err := g.dial(ctx, true)
+	g.resumeToken = ""
 	if err != nil {
 		return err
 	}
 	dctx, dcancel := context.WithTimeout(ctx, g.timeout)
-	sid, err := uiSession(dctx, c, sess)
+	sid, err := uiSession(dctx, c, sess, saved.Session)
 	if err == nil {
 		err = attach(dctx, c, sid)
 	}
@@ -83,7 +92,7 @@ func attachUI(cmd *cobra.Command, g *globals, sess string) error {
 	}()
 	err = tui.Run(ctx, tui.Options{Conn: c, SessionID: sid, In: in, Out: out, Width: w, Height: h,
 		Resize: resize, Stop: stop, Env: os.Environ(), Timeout: g.timeout, Sidebar: true,
-		ConfigPath: clientConfigPath()})
+		ConfigPath: clientConfigPath(), StatePath: statePath, State: &saved})
 	term.Restore(int(in.Fd()), old)
 	if errors.Is(err, tui.ErrSessionEnded) {
 		fmt.Fprintln(cmd.OutOrStdout(), "[the session ended]")
@@ -93,9 +102,10 @@ func attachUI(cmd *cobra.Command, g *globals, sess string) error {
 }
 
 // uiSession picks the session to show: the one asked for (flag, then
-// NEMO_SESSION or REX_SESSION), else the server's default, else the first;
-// with none on the server it makes one (TUI-OPEN-001).
-func uiSession(ctx context.Context, c *clientcore.Conn, flag string) (string, error) {
+// NEMO_SESSION or REX_SESSION), else last, the one shown last while the
+// server still has it (TUI-STATE-001), else the server's default, else
+// the first; with none on the server it makes one (TUI-OPEN-001).
+func uiSession(ctx context.Context, c *clientcore.Conn, flag, last string) (string, error) {
 	if flag == "" {
 		flag = env("SESSION")
 	}
@@ -117,6 +127,11 @@ func uiSession(ctx context.Context, c *clientcore.Conn, flag string) (string, er
 		layout := map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{}}}
 		err := c.Call(ctx, "session.create", map[string]any{"initial_windows": []any{map[string]any{"layout": layout}}}, &out)
 		return out.SessionID, err
+	}
+	for _, s := range list.Sessions {
+		if last != "" && s.SessionID == last {
+			return last, nil
+		}
 	}
 	if sid, err := resolveSession(ctx, c, ""); err == nil {
 		return sid, nil
@@ -151,4 +166,26 @@ func refuseNesting(ctx context.Context, c *clientcore.Conn, sid, own string) err
 		}
 	}
 	return nil
+}
+
+// uiServerKey names the server the UI connects to, for its state file:
+// the host label given, else the address.
+func uiServerKey(g *globals) string {
+	if s := g.serverValue(); isLabel(s) && g.resolved == nil {
+		return "label:" + s
+	}
+	ep, _, err := g.endpoint()
+	if err != nil {
+		return g.serverValue()
+	}
+	return ep.String()
+}
+
+// processAlive reports whether a process pid runs; 0 is none.
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }

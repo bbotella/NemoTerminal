@@ -5,10 +5,11 @@ package tui
 
 import (
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/vt"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bbotella/NemoTerminal/internal/vt"
 )
 
 // history prints alpha, beta and 100 numbered rows, then, on a line of

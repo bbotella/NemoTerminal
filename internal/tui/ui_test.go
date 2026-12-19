@@ -42,7 +42,7 @@ func startUI(t *testing.T, argv ...string) *harness {
 // startUIWith starts the UI with the unexported options of o.
 func startUIWith(t *testing.T, o Options, argv ...string) *harness {
 	t.Helper()
-	h := &harness{t: t, ep: testServer(t), stop: make(chan struct{}), resize: make(chan [2]int, 1), done: make(chan error, 1), keymap: make(chan struct{}, 4)}
+	h := &harness{t: t, ep: testServer(t), resize: make(chan [2]int, 1)}
 	h.c = testDial(t, h.ep, "test")
 	layout := map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": argv}}}
 	var cr struct {
@@ -52,36 +52,64 @@ func startUIWith(t *testing.T, o Options, argv ...string) *harness {
 	h.sid = cr.SessionID
 	h.call("session.attach", map[string]any{"session_id": h.sid}, nil)
 
+	h.open(o)
+	return h
+}
+
+// open runs a UI on the harness's session, with a new outer terminal and
+// keys, and waits for its keymap. The harness ends it on cleanup.
+func (h *harness) open(o Options) {
+	t := h.t
+	t.Helper()
+	h.stop, h.done, h.keymap = make(chan struct{}), make(chan error, 1), make(chan struct{}, 4)
 	h.screen = vt.New(vt.Options{Cols: 110, Rows: 30, Engine: "cvt"})
-	t.Cleanup(func() { h.screen.Close() })
+	screen := h.screen
+	t.Cleanup(func() { screen.Close() })
 	pr, pw := io.Pipe()
 	h.keys = pw
 	uc := testDial(t, h.ep, "nemo-ui")
+	stop, done, keymap := h.stop, h.done, h.keymap
 	go func() {
-		h.done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: h.screen,
-			Width: 110, Height: 30, Resize: h.resize, Stop: h.stop, Env: []string{"TERM=xterm-256color"},
-			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: h.keymap,
-			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp, ConfigPath: o.ConfigPath})
+		done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: screen,
+			Width: 110, Height: 30, Resize: h.resize, Stop: stop, Env: []string{"TERM=xterm-256color"},
+			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: keymap,
+			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp, ConfigPath: o.ConfigPath,
+			StatePath: o.StatePath, State: o.State})
 	}()
 	t.Cleanup(func() {
 		select {
-		case <-h.stop:
+		case <-stop:
 		default:
-			close(h.stop)
+			close(stop)
 		}
 		pw.Close()
 		select {
-		case <-h.done:
+		case err := <-done:
+			done <- err
 		case <-time.After(5 * time.Second):
 			t.Error("the UI did not end")
 		}
 	})
 	select {
-	case <-h.keymap:
+	case <-keymap:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the UI never loaded its keymap")
 	}
-	return h
+}
+
+// close detaches the UI as SIGHUP would and waits for it to end.
+func (h *harness) close() {
+	h.t.Helper()
+	close(h.stop)
+	select {
+	case err := <-h.done:
+		if err != nil {
+			h.t.Errorf("the UI ended with %v", err)
+		}
+		h.done <- err
+	case <-time.After(5 * time.Second):
+		h.t.Fatal("the UI did not end")
+	}
 }
 
 func (h *harness) call(method string, payload, out any) {

@@ -201,7 +201,9 @@ The UI keeps, per server, the last session shown and its reconnect token, plus i
 server does not hold: palette history, scroll-mode positions, the copy buffer and the per-tab state of
 plugins that ask for it (TUI-PLUG-004). It saves them in a file under the state directory, written
 atomically and readable only by the user, as they change. A missing or unreadable file means starting
-fresh; it is never an error.
+fresh; it is never an error. The server lets a reconnect token take back a client that is still
+connected, so the token is offered at start only when the UI that saved it did not end cleanly and its
+process is gone: after a crash, never beside a UI that is still running.
 
 ## Configuration
 

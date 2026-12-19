@@ -21,6 +21,7 @@ import (
 	"github.com/bbotella/NemoTerminal/internal/tui/input"
 	"github.com/bbotella/NemoTerminal/internal/tui/layout"
 	"github.com/bbotella/NemoTerminal/internal/tui/pane"
+	"github.com/bbotella/NemoTerminal/internal/tui/state"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
@@ -50,6 +51,10 @@ type Options struct {
 	// ConfigPath is the client configuration, client.lua (TUI-CFG-001);
 	// "" for none, the defaults.
 	ConfigPath string
+	// StatePath is the state file (TUI-STATE-002), "" for none; State what it
+	// held when the UI opened, which the UI goes on from.
+	StatePath string
+	State     *state.File
 
 	keymapLoaded chan<- struct{} // tests: told each time a keymap arrives
 	// tests: input.PasteDelay and input.PasteGiveUp, when set
@@ -144,20 +149,24 @@ type UI struct {
 	timerGen   [nTimers]int
 	pasteStage int // 0: the paste timer passes on what came; 1: it gives up
 
-	finder     *openFinder
-	keymap     Keymap
-	recent     []string       // actions run from the palette, latest first
-	sideFocus  bool           // the keys are in the sidebar
-	sideSel    int            // its selected row; -1: the current window
-	holding    int            // actions running that the keys wait for (hold)
-	cfg        *config.Config // the client configuration
-	cfgStamp   fileStamp      // the file as it was last loaded
-	cfgSeq     int            // counts reloads, so an overtaken one is dropped
-	mouseOn    bool           // the outer terminal sends mouse reports
-	scroll     *scrollState   // scroll mode, when on
-	clip       string         // what was copied last (ui.paste)
-	pendingSel drag           // a selection drag that ended before the history came
-	held       []input.Event
+	finder       *openFinder
+	keymap       Keymap
+	recent       []string       // actions run from the palette, latest first
+	sideFocus    bool           // the keys are in the sidebar
+	sideSel      int            // its selected row; -1: the current window
+	holding      int            // actions running that the keys wait for (hold)
+	cfg          *config.Config // the client configuration
+	cfgStamp     fileStamp      // the file as it was last loaded
+	cfgSeq       int            // counts reloads, so an overtaken one is dropped
+	mouseOn      bool           // the outer terminal sends mouse reports
+	scroll       *scrollState   // scroll mode, when on
+	clip         string         // what was copied last (ui.paste)
+	pendingSel   drag           // a selection drag that ended before the history came
+	resumeScroll *state.Scroll  // scroll mode to take back once the keymap is in
+	saved        state.File     // the state last handed to the saver
+	saves        chan state.File
+	exiting      bool // the loop ended: the state saved last says so
+	held         []input.Event
 
 	snapMu sync.Mutex
 	snap   struct {
@@ -197,6 +206,20 @@ func Run(ctx context.Context, o Options) error {
 	u.setSnap()
 	u.loadConfig()
 	u.sidebar = o.Sidebar && u.cfg.Settings.Sidebar
+	if u.o.State == nil {
+		u.o.State = &state.File{}
+	}
+	u.saved = *u.o.State
+	u.restoreState()
+	if u.o.StatePath != "" {
+		u.saves = make(chan state.File, 1)
+		saved := make(chan struct{})
+		go u.runSaves(u.saves, saved)
+		defer func() {
+			close(u.saves)
+			<-saved
+		}()
+	}
 	u.pacer.Interval = time.Duration(u.cfg.Settings.RefreshInterval) * time.Millisecond
 	u.drawer = draw.New(o.Out, o.Width, o.Height, draw.Options{Env: o.Env, Profile: o.Profile, Theme: u.theme()})
 	if err := u.drawer.Start(); err != nil {
@@ -239,7 +262,10 @@ func Run(ctx context.Context, o Options) error {
 		case m := <-u.msgs:
 			u.handle(m)
 		}
+		u.noteState()
 	}
+	u.exiting = true
+	u.noteState()
 	u.leaveScroll()
 	for _, p := range u.panes {
 		p.Close()
@@ -345,6 +371,9 @@ func (u *UI) handle(m any) {
 			m.m.KeepModes(old) // a reload keeps scroll mode on
 		}
 		u.router.SetMatcher(m.m)
+		if u.resumeScroll != nil {
+			u.resumeScrollMode()
+		}
 		if u.finder != nil || u.prompt != nil || u.sideFocus {
 			u.router.SetMatching(false)
 		}

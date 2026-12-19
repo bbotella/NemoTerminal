@@ -28,6 +28,12 @@ Other changes:
 - In the terminal UI: scroll mode over a pane's history (the wheel, ctrl+shift+h), with search,
   selection by character, word, line or block, by keys or by dragging, and copying to the clipboard
   (OSC 52) and to ctrl+shift+y. Its keys are bindings in the keymap mode `scroll`.
+- The terminal UI comes back where it was: with no session named, `nemo attach` reopens the session
+  it showed last on that server, and the sidebar, the palette's recent actions, the copy buffer and
+  scroll mode return too. They are kept per server in the state directory (`tui/`), readable only by
+  you. After a crash the UI also offers the server its reconnect token, taking back its client while
+  the server still holds it.
+- In the terminal UI, resizing quickly can no longer leave a pane's program at an older size.
 - A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
   reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as
   an editor, used to send it keys and clicks the program did not expect.

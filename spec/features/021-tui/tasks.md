@@ -60,7 +60,18 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   - the prefix mode (TUI-KEY-003) is `settings.prefix`: prefix then the default's key without cmd or
     ctrl+shift; the prefix twice sends it (`ui.send_prefix`)
   - action titles can be renamed (`formats["action.NAME"]`); descriptions stay nemo's
-- [ ] T15 `tui/state`: reopening where it was (TUI-STATE-001, -002)
+- [x] T15 `tui/state`: reopening where it was (TUI-STATE-001, -002)
+  - One file per server under `STATE_DIR/tui/`, named by a hash of the address (or `label:NAME`),
+    0600 in a 0700 directory, written by a goroutine that gathers changes within 200 ms. The loop
+    compares the state after each message with what it last handed over.
+  - Kept: session, reconnect token and the PID of the UI writing it, sidebar, palette history (100),
+    copy buffer (up to 1 MiB, else not saved), scroll mode (pane, first line, cursor, search).
+    `plugins` is in the format for T20.
+  - Active tab, focus, layout and pane contents are the server's; nothing of them is saved.
+  - Scroll mode is taken back after the first keymap, only on the pane that still has the focus;
+    lines are counted from the top of the history, so new output does not move it.
+  - The token is cleared on a clean end and skipped while the saving PID lives (SRV-CLIENT-005 takes
+    back connected clients too).
 - [ ] T16 `nemo ghostty config`: the lines that free Ghostty's keys for the UI (TUI-KEY-003)
 
 ## Templates
