@@ -4,6 +4,21 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
+## 0.2.0
+
+Servers on other machines over SSH, file copies and port forwards, and a faster server.
+
+Changes that can break a script:
+- `nemo server start [--json]` starts a background server unless one is running (CLI-START-001).
+  `nemo server status` no longer starts a server when none is running; it fails, as Rex's does.
+- `session.close_window` answers only `{revision}`, as Rex does; it used to add `window_id`.
+- `session.zoom_block` with only a `window_id` no longer makes that window active, as in Rex.
+- Requests that leave out required fields get Rex's answers: `validating input: … missing properties`
+  for session methods, and Rex's own messages where its methods word them. Without a pane or window,
+  `session.zoom_block` and `session.close_window` act on the active window, as in Rex (DEV-061,
+  TREE-M-REQUIRED-001).
+
+Other changes:
 - Servers on other machines over SSH: `-S ssh://[USER@]HOST[:PORT][/SOCKET]` (or `NEMO_SERVER`) logs in
   with your own `ssh`, keys and configuration, starts your server there if none runs, and forwards a local
   socket to it. It works whether the far machine runs nemo or Rex (SSH-ADDR-001, SSH-FIND-001 to 003,
@@ -14,7 +29,7 @@ Each release's section is also its notes on GitHub.
 - `nemo cp [-r] SOURCE... DEST` copies files and directories to or from a server (`:path`, or `LABEL:path`
   for a host), through the fs blocks servers now offer (`session.new_block` with `com.superlogical.fs.fs`,
   `upload_begin`, `download_begin`, `rex.data.bytes.v1`). A copy lands whole or not at all; modes,
-  times and links inside directories travel (020 FS-*, CP-*) A tar that tries to write through a link it made itself is refused, so a
+  times and links inside directories travel (020 FS-*, CP-*). A tar that tries to write through a link it made itself is refused, so a
   hostile server cannot place files outside the destination of a download.
 - `nemo forward new -L/-R`, `forward ls` and `forward close` forward TCP ports and Unix sockets through a
   server, in either direction, and work with Rex servers and Rex's CLI alike. Servers now make tunnel blocks
@@ -40,8 +55,6 @@ Each release's section is also its notes on GitHub.
 - `nemo hosts` lists your hosts, and `hosts add`, `edit`, `remove` and `check` change and try them, on your
   home server (this machine's, or `NEMO_HOME`/`REX_HOME`); `-S LABEL` reaches a host by its label, trying
   its endpoints in turn (HOSTS-CLI-001 to 006).
-- `nemo server start [--json]` starts a background server unless one is running (CLI-START-001).
-  `nemo server status` no longer starts a server when none is running; it fails, as Rex's does.
 - `target.complete` suggests sessions, windows, panes and clients by label, position or short ID, as Rex
   does (TREE-M-COMPLETE-001).
 - Undoable closes: `block.close`, `session.close_window` and `session.destroy` with `undoable: true`
@@ -73,17 +86,11 @@ Each release's section is also its notes on GitHub.
 - Keys echo at once when typed back to back (key repeat, pastes): a terminal stream now holds output back
   only after a batch of 4 KiB or more, or after 16 small ones (or 4 KiB of them) within 2 ms, not after
   every batch (DATA-TERM-003). Back-to-back echoes took 2.5 ms; they take 0.2 ms.
-- `session.close_window` answers only `{revision}`, as Rex does; it used to add `window_id`.
 - `client.undo_close` drops held panes whose programs ended during the hold, and goes on to the close before
   when nothing is left, as Rex does; an undoable `session.close_window` answers only the revision
   (TREE-UNDO-005).
-- `session.zoom_block` with only a `window_id` no longer makes that window active, as in Rex.
 - `block.event` with `"event": null` gets Rex's `event type is required` message.
 - `session.help` gives a session's view of the API, in Rex's order and with its schemas (SRV-API-004).
-- Requests that leave out required fields get Rex's answers: `validating input: … missing properties`
-  for session methods, and Rex's own messages where its methods word them. Without a pane or window,
-  `session.zoom_block` and `session.close_window` act on the active window, as in Rex (DEV-061,
-  TREE-M-REQUIRED-001).
 - `target.resolve` refuses unknown and repeated kinds, reports a bad `context` ID with Rex's message, and
   ignores space around a query, as Rex does.
 
