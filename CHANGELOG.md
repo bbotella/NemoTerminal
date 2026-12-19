@@ -13,6 +13,14 @@ Other changes:
   sidebar, a status bar, keys with no prefix (cmd and ctrl+shift, through the kitty keyboard protocol),
   every key an action that other clients can run with `client.perform`, and reconnection after a dropped
   connection.
+- In the terminal UI: a command palette over every action, the UI's and the server's (ctrl+shift+p);
+  finders for sessions, tabs and panes; switching sessions from the finder or the sidebar; the mouse
+  (focus, tabs, the sidebar, resizing splits, moving floating panes, and reports for programs that ask,
+  Shift keeping a click for the UI). Pasted text loses its ESC bytes, so it cannot end a bracketed
+  paste or send sequences of its own.
+- A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
+  reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as
+  an editor, used to send it keys and clicks the program did not expect.
 
 ## 0.2.0
 

@@ -118,7 +118,7 @@ func TestMouseDrags(t *testing.T) {
 func TestMouseToProgram(t *testing.T) {
 	// The program asks for button reports in SGR form and shows what it
 	// reads.
-	h := startUI(t, "/bin/sh", "-c", `printf '\033[?1000h\033[?1006hready\r\n'; stty -icanon -echo; exec cat -v`)
+	h := startUI(t, "/bin/sh", "-c", `stty -icanon -echo; printf '\033[?1000h\033[?1006hready\r\n'; exec cat -v`)
 	h.waitText("ready")
 	left, _, _ := h.split()
 	h.click(left.Rect.X+4, left.Rect.Y+2)

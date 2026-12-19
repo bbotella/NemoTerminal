@@ -76,7 +76,7 @@ func (u *UI) mouse(m keyenc.Mouse) {
 	if m.Release || m.Motion {
 		return
 	}
-	if p, ok := u.lay.At(m.X, m.Y); ok && !u.dividerAbove(m.X, m.Y, p.Layer) && !u.titleAbove(m.X, m.Y, p.Layer) {
+	if p, ok := u.lay.At(m.X, m.Y); ok && !u.dividerAbove(m.X, m.Y, p.Layer) && !u.frameAbove(m.X, m.Y, p.Layer) {
 		u.paneClick(p, m)
 		return
 	}
@@ -173,7 +173,8 @@ func (u *UI) toProgram(id string, m keyenc.Mouse, held bool) {
 }
 
 // dividerAbove reports whether a divider of a layer above layer is at
-// (x, y); titleAbove the same for a floating layer's title.
+// (x, y); frameAbove whether the frame of a floating layer above it
+// covers (x, y).
 func (u *UI) dividerAbove(x, y, layer int) bool {
 	for _, d := range u.lay.Dividers {
 		if d.Layer > layer && d.On(x, y) {
@@ -183,7 +184,7 @@ func (u *UI) dividerAbove(x, y, layer int) bool {
 	return false
 }
 
-func (u *UI) titleAbove(x, y, layer int) bool {
+func (u *UI) frameAbove(x, y, layer int) bool {
 	for _, f := range u.lay.Frames {
 		if f.Layer > layer && f.Visible.Contains(x, y) {
 			return true
@@ -231,7 +232,7 @@ func (u *UI) sidebarClick(row int) {
 	switch {
 	case v == nil:
 	case t.session != v.SessionID:
-		u.say("switching sessions is not available yet")
+		u.switchSession(t.session)
 	case t.window != "" && t.window != v.ActiveWindowID:
 		sid, w := u.o.SessionID, t.window
 		u.call(func(ctx context.Context, e Env) error {

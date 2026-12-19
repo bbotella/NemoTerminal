@@ -66,7 +66,10 @@ type (
 	}
 	followMsg clientcore.SessionState
 	eventMsg  clientcore.Event
-	keymapMsg struct{ m *keymatch.Matcher }
+	keymapMsg struct {
+		km Keymap
+		m  *keymatch.Matcher
+	}
 	paneInput struct {
 		id string
 		b  []byte
@@ -80,6 +83,7 @@ type (
 		done           func(string)
 	}
 	noticeMsg   string
+	actionDone  struct{} // an action that holds the keys returned
 	sessionsMsg []sessionItem
 	// timerMsg: a timer went off. One whose gen is not the timer's
 	// latest was replaced or stopped after it fired, and is ignored.
@@ -90,6 +94,7 @@ const (
 	timerFrame = iota
 	timerEsc
 	timerPaste
+	timerHold
 	nTimers
 	timerClock
 )
@@ -136,11 +141,20 @@ type UI struct {
 	timerGen   [nTimers]int
 	pasteStage int // 0: the paste timer passes on what came; 1: it gives up
 
+	finder    *openFinder
+	keymap    Keymap
+	recent    []string // actions run from the palette, latest first
+	sideFocus bool     // the keys are in the sidebar
+	sideSel   int      // its selected row; -1: the current window
+	holding   int      // actions running that the keys wait for (hold)
+	held      []input.Event
+
 	snapMu sync.Mutex
 	snap   struct {
 		conn    *clientcore.Conn
 		view    *clientcore.View
 		focused string
+		sid     string
 	}
 }
 
@@ -262,6 +276,8 @@ func (u *UI) handle(m any) {
 			u.frame()
 		case timerEsc:
 			u.input(u.router.Flush())
+		case timerHold:
+			u.release(true)
 		case timerPaste:
 			if u.pasteStage == 0 {
 				// Stalled: pass on what came, keep the paste open.
@@ -274,9 +290,16 @@ func (u *UI) handle(m any) {
 		}
 	case paneMsg:
 		u.paneChanged(m)
+	case func():
+		m() // work handed back to the loop
+	case actionDone:
+		u.release(false)
 	case followMsg:
 		old := u.st
 		u.st = clientcore.SessionState(m)
+		if u.st.SessionID != "" && u.st.SessionID != u.o.SessionID {
+			u.sessionChanged()
+		}
 		u.setSnap()
 		switch u.st.Status {
 		case clientcore.Ended:
@@ -298,7 +321,11 @@ func (u *UI) handle(m any) {
 	case eventMsg:
 		u.event(clientcore.Event(m))
 	case keymapMsg:
+		u.keymap = m.km
 		u.router.SetMatcher(m.m)
+		if u.finder != nil || u.prompt != nil || u.sideFocus {
+			u.router.SetMatching(false)
+		}
 		if u.o.keymapLoaded != nil {
 			select {
 			case u.o.keymapLoaded <- struct{}{}:
@@ -333,8 +360,8 @@ func (u *UI) afterConnect(st clientcore.SessionState) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
-		if _, m, err := FetchKeymap(ctx, c, u.acts, nil); err == nil {
-			u.post(keymapMsg{m})
+		if km, m, err := FetchKeymap(ctx, c, u.acts, nil); err == nil {
+			u.post(keymapMsg{km, m})
 		} else {
 			u.post(noticeMsg("could not read the keymap: " + err.Error()))
 		}
@@ -399,6 +426,10 @@ func (u *UI) event(ev clientcore.Event) {
 func (u *UI) performRequested(callID, name string, args json.RawMessage) {
 	c := u.st.Conn
 	a, ok := Find(u.acts, name)
+	if ok && a.Local {
+		u.local(name, args) // on the loop, in order with the keys
+		a.Run = func(context.Context, Env, json.RawMessage) error { return nil }
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
@@ -426,8 +457,20 @@ func (u *UI) performRequested(callID, name string, args json.RawMessage) {
 // input acts on decoded input.
 func (u *UI) input(evs []input.Event) {
 	for _, e := range evs {
-		if u.prompt != nil {
+		if u.holding > 0 {
+			// An action is about to ask for text: these keys are for it.
+			u.held = append(u.held, e)
+			continue
+		}
+		switch {
+		case u.prompt != nil:
 			u.promptInput(e)
+			continue
+		case u.finder != nil:
+			u.finderInput(e)
+			continue
+		case u.sideFocus && e.Kind != input.Mouse:
+			u.sidebarInput(e)
 			continue
 		}
 		switch e.Kind {
@@ -479,7 +522,9 @@ func (u *UI) perform(e input.Event) {
 	if c == nil {
 		return
 	}
+	u.hold()
 	go func() {
+		defer u.post(actionDone{})
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
 		if in := keymatch.PerformServer(ctx, c, sid, id, e.Key, e.Result); len(in) > 0 {
@@ -491,7 +536,13 @@ func (u *UI) perform(e input.Event) {
 // runAction runs a ui.* action off the loop, reporting a failure in the
 // status bar.
 func (u *UI) runAction(a Action, args json.RawMessage) {
+	if a.Local {
+		u.local(a.Name, args)
+		return
+	}
+	u.hold()
 	go func() {
+		defer u.post(actionDone{})
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
 		if err := a.Run(ctx, u.env(), args); err != nil {
@@ -500,16 +551,69 @@ func (u *UI) runAction(a Action, args json.RawMessage) {
 	}()
 }
 
+// holdMax is the longest keys wait for an action.
+const holdMax = time.Second
+
+// hold makes the keys that follow wait until the action started now has
+// returned (actionDone), for at most holdMax: a key typed after an action
+// acts on what the action made (the new tab, the question it asks), not
+// on what was there before.
+func (u *UI) hold() {
+	u.holding++
+	if u.holding == 1 {
+		u.arm(timerHold, holdMax)
+	}
+}
+
+// release lets the keys held go, once no action holds them.
+func (u *UI) release(all bool) {
+	if all {
+		u.holding = 0
+	} else if u.holding > 0 {
+		u.holding--
+	}
+	if u.holding > 0 {
+		return
+	}
+	u.disarm(timerHold)
+	if len(u.held) > 0 {
+		evs := u.held
+		u.held = nil
+		u.input(evs)
+	}
+}
+
 // local runs the actions that only the UI's own state is part of.
-func (u *UI) local(name string, _ json.RawMessage) {
+func (u *UI) local(name string, args json.RawMessage) {
 	switch name {
 	case "ui.detach":
 		u.quit = true
 	case "ui.toggle_sidebar":
 		u.sidebar = !u.sidebar
+		if !u.sidebar {
+			u.leaveSidebar()
+		}
 		u.reconcile()
+	case "ui.focus_sidebar":
+		if !u.sidebar {
+			u.sidebar = true
+			u.reconcile()
+		}
+		u.prompt, u.finder = nil, nil
+		u.sideFocus, u.sideSel = true, -1
+		u.router.SetMatching(false)
 	case "ui.redraw":
 		u.drawer.Redraw()
+	case "ui.palette":
+		u.palette()
+	case "ui.find_session":
+		u.findSession()
+	case "ui.find_window":
+		u.findWindow()
+	case "ui.find_pane":
+		u.findPane()
+	case "ui.switch_session":
+		u.switchSessionNamed(args)
 	default:
 		u.say(name + " is not available yet")
 	}
@@ -536,7 +640,7 @@ func (u *UI) focused() string {
 func (u *UI) setSnap() {
 	u.snapMu.Lock()
 	defer u.snapMu.Unlock()
-	u.snap.conn, u.snap.view = u.st.Conn, u.st.View
+	u.snap.conn, u.snap.view, u.snap.sid = u.st.Conn, u.st.View, u.o.SessionID
 	u.snap.focused = ""
 	if v := u.st.View; v != nil {
 		w, _ := v.Window(v.ActiveWindowID)
@@ -749,6 +853,10 @@ func (u *UI) scene() *draw.Scene {
 	}
 	s.StatusRight = []draw.Segment{{Text: right}, {Text: time.Now().Format("15:04") + " "}}
 	s.Sidebar = u.sidebarItems()
+	s.SidebarFocus = u.sideFocus
+	if u.finder != nil {
+		s.Overlays = append(s.Overlays, u.finder.f)
+	}
 	if u.prompt != nil {
 		s.Overlays = append(s.Overlays, u.prompt)
 	}
@@ -790,6 +898,11 @@ func (u *UI) sidebarItems() []draw.SidebarItem {
 			u.sideTargets = append(u.sideTargets, sideTarget{session: v.SessionID, window: w.WindowID})
 		}
 	}
+	if u.sideFocus {
+		if r := u.sideRow(); r < len(items) {
+			items[r].Selected = true
+		}
+	}
 	return items
 }
 
@@ -823,17 +936,49 @@ func (u *UI) env() Env { return uiEnv{u} }
 
 type uiEnv struct{ u *UI }
 
+// Call makes a request. When the reply names the session revision the
+// request made, Call returns once the UI's view has caught up with it
+// (or after a second), so that the next action sees what this one did.
 func (e uiEnv) Call(ctx context.Context, method string, payload, out any) error {
 	e.u.snapMu.Lock()
-	c := e.u.snap.conn
+	c, sid := e.u.snap.conn, e.u.snap.sid
 	e.u.snapMu.Unlock()
 	if c == nil {
 		return errors.New("not connected: reconnecting")
 	}
-	return c.Call(ctx, method, payload, out)
+	raw, err := c.CallRaw(ctx, method, payload)
+	if err != nil {
+		return err
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return err
+		}
+	}
+	var r struct {
+		Revision int64 `json:"revision"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Revision == 0 {
+		return nil
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		e.u.snapMu.Lock()
+		v, now := e.u.snap.view, e.u.snap.sid
+		e.u.snapMu.Unlock()
+		if now != sid || (v != nil && v.Revision >= r.Revision) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil
 }
 
-func (e uiEnv) SessionID() string { return e.u.o.SessionID }
+func (e uiEnv) SessionID() string {
+	e.u.snapMu.Lock()
+	defer e.u.snapMu.Unlock()
+	return e.u.snap.sid
+}
 
 func (e uiEnv) View() *clientcore.View {
 	e.u.snapMu.Lock()

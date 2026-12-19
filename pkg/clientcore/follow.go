@@ -53,8 +53,10 @@ type BlockInfo struct {
 // SessionState is what a Follower knows of its session at one moment.
 type SessionState struct {
 	Status FollowStatus
-	View   *View
-	Blocks []BlockInfo
+	// SessionID is the session followed; Switch changes it.
+	SessionID string
+	View      *View
+	Blocks    []BlockInfo
 	// Conn is the current connection; nil unless Following. It changes
 	// when the follower reconnects.
 	Conn *Conn
@@ -90,10 +92,19 @@ type Follower struct {
 	mu    sync.Mutex
 	state SessionState
 
-	updates chan SessionState
-	cancel  context.CancelFunc
-	done    chan struct{}
+	updates  chan SessionState
+	switches chan switchReq
+	cancel   context.CancelFunc
+	done     chan struct{}
 }
+
+type switchReq struct {
+	sid  string
+	done chan error
+}
+
+// ErrFollowerClosed is returned by Switch once the follower has ended.
+var ErrFollowerClosed = errors.New("the follower has ended")
 
 // ErrSessionGone is the Err of a follower whose session was destroyed.
 var ErrSessionGone = errors.New("the session is gone")
@@ -112,7 +123,7 @@ func Follow(ctx context.Context, c *Conn, sid string, opts FollowOptions) (*Foll
 	if opts.RetryMax < opts.RetryMin {
 		opts.RetryMax = max(10*time.Second, opts.RetryMin)
 	}
-	f := &Follower{sid: sid, opts: opts, updates: make(chan SessionState, 1), done: make(chan struct{})}
+	f := &Follower{sid: sid, opts: opts, updates: make(chan SessionState, 1), switches: make(chan switchReq), done: make(chan struct{})}
 	st, err := f.attach(ctx, c)
 	if err != nil {
 		c.Close()
@@ -136,6 +147,51 @@ func (f *Follower) State() SessionState {
 // latest state: a reader that falls behind skips the ones in between. It
 // is closed once the follower has ended.
 func (f *Follower) Updates() <-chan SessionState { return f.updates }
+
+// Switch follows session sid instead, on the same connection: it attaches
+// to sid, publishes its view and blocks (Epoch stays, as the connection
+// does) and stops following the old session. On an error the follower
+// keeps the session it had. While the follower is reconnecting, Switch
+// waits for it, as long as ctx allows.
+func (f *Follower) Switch(ctx context.Context, sid string) error {
+	req := switchReq{sid: sid, done: make(chan error, 1)}
+	select {
+	case f.switches <- req:
+	case <-f.done:
+		return ErrFollowerClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-req.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// switchTo carries out a Switch on c, from the follow loop.
+func (f *Follower) switchTo(ctx context.Context, c *Conn, sid string) error {
+	if sid == f.sid {
+		return nil
+	}
+	old := f.sid
+	f.sid = sid
+	st, err := f.attach(ctx, c)
+	if err != nil {
+		f.sid = old
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, f.opts.Timeout)
+	_ = c.Call(cctx, "session.detach", map[string]string{"session_id": old}, nil)
+	cancel()
+	f.publish(func(s *SessionState) {
+		epoch := s.Epoch
+		*s = st
+		s.Epoch = epoch
+	})
+	return nil
+}
 
 // Close stops following and closes the connection.
 func (f *Follower) Close() {
@@ -194,6 +250,9 @@ func (f *Follower) follow(ctx context.Context, c *Conn) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case req := <-f.switches:
+			req.done <- f.switchTo(ctx, c, req.sid)
+			continue
 		case ev, ok = <-events:
 		}
 		if !ok {
@@ -339,7 +398,7 @@ func (f *Follower) attach(ctx context.Context, c *Conn) (SessionState, error) {
 	if err != nil {
 		return SessionState{}, gone(err)
 	}
-	return SessionState{Status: Following, View: &v, Blocks: bs, Conn: c, Resumed: c.Welcome.Client.Resumed}, nil
+	return SessionState{Status: Following, SessionID: f.sid, View: &v, Blocks: bs, Conn: c, Resumed: c.Welcome.Client.Resumed}, nil
 }
 
 // reconnect dials again with old's token until it can attach, the session

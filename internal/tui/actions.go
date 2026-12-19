@@ -44,6 +44,9 @@ type Action struct {
 	// Args is the JSON schema of its arguments; nil when it takes none.
 	Args map[string]any
 	Run  func(ctx context.Context, e Env, args json.RawMessage) error
+	// Local: the action is the UI's alone (Env.Local); the UI runs it at
+	// once, in order with the keys around it.
+	Local bool
 }
 
 // ErrNoPane is returned by pane actions when no pane is focused.
@@ -63,7 +66,7 @@ func object(props map[string]any, required ...string) map[string]any {
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 
 func local(name, title, desc, cat string, args map[string]any) Action {
-	return Action{Name: name, Title: title, Description: desc, Category: cat, Args: args,
+	return Action{Name: name, Title: title, Description: desc, Category: cat, Args: args, Local: true,
 		Run: func(_ context.Context, e Env, a json.RawMessage) error { return e.Local(name, a) }}
 }
 
@@ -294,6 +297,11 @@ func Actions() []Action {
 		// The UI itself.
 		local("ui.detach", "Detach", "Leave the UI; the session keeps running.", "UI", nil),
 		local("ui.palette", "Command palette", "Find and run any action.", "UI", nil),
+		local("ui.find_session", "Find session", "Pick one of the server's sessions and show it.", "Find", nil),
+		local("ui.find_window", "Find tab", "Pick one of the session's windows and show it.", "Find", nil),
+		local("ui.find_pane", "Find pane", "Pick any pane of the session, in any window, and focus it.", "Find", nil),
+		local("ui.switch_session", "Switch session", "Show another session, named by its label or ID.", "Find",
+			object(map[string]any{"session": map[string]any{"type": "string", "description": "the session's label or ID"}}, "session")),
 		local("ui.toggle_sidebar", "Toggle sidebar", "Show or hide the session sidebar.", "UI", nil),
 		local("ui.focus_sidebar", "Focus sidebar", "Move the keys into the session sidebar.", "UI", nil),
 		local("ui.redraw", "Redraw", "Draw the whole screen again.", "UI", nil),

@@ -33,8 +33,13 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   - a click on another session in the sidebar waits for session switching (T12)
 
 ## Finding and scrolling
-- [ ] T12 `tui/finder` and the palette; session, window, pane and template finders
+- [x] T12 `tui/finder` and the palette; session, window, pane and template finders
   (TUI-PALETTE-001, -002)
+  - done: the palette (UI and server actions, keys shown, recent first, required arguments asked
+    for), `ui.find_session`, `ui.find_window`, `ui.find_pane`, `ui.switch_session`, switching
+    sessions (`clientcore.Follower.Switch`) and the sidebar's keys
+  - the template finder comes with templates (T17), the host finder with T22, plugin finders with
+    T20
 - [ ] T13 scroll mode, search, selection and copy (TUI-SCROLL-001, -002, TUI-COPY-001)
 
 ## Configuration and coming back

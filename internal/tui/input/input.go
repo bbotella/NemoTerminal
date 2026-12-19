@@ -209,7 +209,9 @@ func kitty(raw []byte) bool {
 // paste markers when the program asked for them, and without any ESC, so
 // that pasted text can neither end the paste early nor send an escape
 // sequence of its own. Removing whole markers would not do: the bytes
-// around a removed marker can join into a new one.
+// around a removed marker can join into a new one. C1 controls written as
+// UTF-8 (U+009B and the like) are kept: programs reading UTF-8 do not act
+// on them.
 func PasteBytes(text []byte, bracketed bool) []byte {
 	out := make([]byte, 0, len(text)+len(pasteStart)+len(pasteEnd))
 	if bracketed {

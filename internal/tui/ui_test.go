@@ -277,7 +277,7 @@ func TestUIResize(t *testing.T) {
 // covers: TUI-KEY-001
 func TestUIPasteStalls(t *testing.T) {
 	h := startUIWith(t, Options{pasteDelay: 150 * time.Millisecond, pasteGiveUp: 600 * time.Millisecond},
-		"/bin/sh", "-c", `printf '\033[?2004hready\r\n'; stty -icanon -echo; exec cat -v`)
+		"/bin/sh", "-c", `stty -icanon -echo; printf '\033[?2004hready\r\n'; exec cat -v`)
 	h.waitText("ready")
 	// A paste that stalls: what came reaches the program, still a paste,
 	// and so does the rest.
@@ -294,4 +294,27 @@ func TestUIPasteStalls(t *testing.T) {
 	time.Sleep(700 * time.Millisecond)
 	h.send("k")
 	h.waitText("^[[201~k")
+}
+
+// Keys typed right after an action act on what it made: here a new tab,
+// renamed at once, with the name typed before the question showed.
+//
+// covers: TUI-KEY-002
+func TestUIKeysAfterAction(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	h.waitText(" work ")
+	h.send(kitty('t') + kitty('r') + "fast\r")
+	h.waitFor("the new tab named", func(string) bool {
+		v := h.view()
+		return len(v.Windows) == 2 && v.Windows[1].Label == "fast"
+	})
+	if v := h.view(); v.Windows[0].Label == "fast" {
+		t.Errorf("the first tab was renamed: %q", v.Windows[0].Label)
+	}
+	// And keys after a local one: the palette opens before they arrive.
+	h.send(kitty('p') + "zoom\x1b")
+	h.waitFor("the palette to close", func(s string) bool { return !strings.Contains(s, "Actions") })
+	if strings.Contains(h.text(), "zoom") {
+		t.Error("keys meant for the palette reached the pane")
+	}
 }

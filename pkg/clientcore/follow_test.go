@@ -229,3 +229,46 @@ func TestFollowerEnds(t *testing.T) {
 		t.Errorf("after Close: %+v", st)
 	}
 }
+
+// covers: TUI-LAYOUT-005
+func TestFollowerSwitches(t *testing.T) {
+	ts := startServer(t, newDir(t))
+	other := dial(t, ts.ep)
+	defer other.Close()
+	a, b := newSession(t, other), newSession(t, other)
+	call(t, other, "session.new_window", map[string]any{"session_id": b, "layout": sleeper}, nil)
+	f := follow(t, dial(t, ts.ep), a)
+	if st := f.State(); st.SessionID != a {
+		t.Fatalf("following %q, want %q", st.SessionID, a)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := f.Switch(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	st := waitFor(t, f, "session b", func(s clientcore.SessionState) bool { return s.SessionID == b })
+	if st.View == nil || st.View.SessionID != b || len(st.View.Windows) != 2 || len(st.Blocks) != 2 || st.Epoch != 1 {
+		t.Errorf("after the switch: %+v", st)
+	}
+	// It follows b now, and a's changes no longer reach it.
+	call(t, other, "session.new_window", map[string]any{"session_id": b, "layout": sleeper}, nil)
+	waitFor(t, f, "b's new window", func(s clientcore.SessionState) bool { return s.View != nil && len(s.View.Windows) == 3 })
+	// Destroying a does not end it.
+	call(t, other, "session.destroy", map[string]any{"session_id": a}, nil)
+	call(t, other, "session.new_window", map[string]any{"session_id": b, "layout": sleeper}, nil)
+	waitFor(t, f, "b's next window", func(s clientcore.SessionState) bool { return s.View != nil && len(s.View.Windows) == 4 })
+	if st := f.State(); st.Status != clientcore.Following {
+		t.Errorf("ended with the session it left: %+v", st)
+	}
+	// A session that is not there leaves it where it was.
+	if err := f.Switch(ctx, "session:01a28000-0000-7000-8000-000000000000"); err == nil {
+		t.Error("switched to a session that does not exist")
+	}
+	if st := f.State(); st.SessionID != b || st.Status != clientcore.Following {
+		t.Errorf("after a failed switch: %+v", st)
+	}
+	f.Close()
+	if err := f.Switch(ctx, a); err != clientcore.ErrFollowerClosed {
+		t.Errorf("Switch after Close: %v", err)
+	}
+}

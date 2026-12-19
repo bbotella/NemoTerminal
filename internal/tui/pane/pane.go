@@ -363,7 +363,7 @@ func (p *Pane) Title() string {
 // keys, mouse reports and pastes.
 type Modes struct {
 	CursorKeys     bool // application cursor keys (DECCKM)
-	Mouse          int  // 0, or 1000, 1002 or 1003: which mouse reports
+	Mouse          int  // 0, or 9, 1000, 1002 or 1003: which mouse reports
 	MouseSGR       bool // SGR mouse encoding (1006)
 	BracketedPaste bool
 	FocusEvents    bool
@@ -383,7 +383,7 @@ func (p *Pane) Modes() Modes {
 		switch mi.Number {
 		case 1:
 			m.CursorKeys = true
-		case 1000, 1002, 1003:
+		case 9, 1000, 1002, 1003: // the highest wins: 9 (X10) only alone
 			m.Mouse = max(m.Mouse, mi.Number)
 		case 1006:
 			m.MouseSGR = true

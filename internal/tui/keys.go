@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/bbotella/NemoTerminal/internal/keymatch"
@@ -27,6 +28,9 @@ func defaultBindings() []keymatch.Binding {
 		}
 	}
 	add("ui.palette", "shift+cmd+p", "ctrl+shift+p")
+	add("ui.find_session", "shift+cmd+s", "ctrl+shift+s")
+	add("ui.find_window", "shift+cmd+o", "ctrl+shift+o")
+	add("ui.find_pane", "shift+cmd+j", "ctrl+shift+j")
 	add("ui.new_tab", "cmd+t", "ctrl+shift+t")
 	add("ui.close_tab", "shift+cmd+w")
 	add("ui.next_tab", "shift+cmd+]", "ctrl+tab", "ctrl+shift+pagedown")
@@ -103,7 +107,22 @@ type Diagnostic struct {
 // Keymap is what the UI keeps of client.keymap's reply.
 type Keymap struct {
 	keymatch.ServerKeymap
+	// Entries are the server's actions, all it tells of them; they shadow
+	// ServerKeymap.Actions, which stays empty.
+	Entries     []ActionInfo `json:"actions"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
+}
+
+// ActionInfo is a server action as client.keymap lists it.
+type ActionInfo struct {
+	Name        string          `json:"name"`
+	Kind        string          `json:"kind"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Category    string          `json:"category"`
+	Keywords    string          `json:"keywords"`
+	Args        json.RawMessage `json:"args"`
+	Source      string          `json:"source"`
 }
 
 // Caller makes requests: a *clientcore.Conn.
@@ -123,7 +142,7 @@ func FetchKeymap(ctx context.Context, c Caller, acts []Action, overrides []keyma
 	for _, a := range acts {
 		can[a.Name] = true
 	}
-	for _, a := range km.Actions {
+	for _, a := range km.Entries {
 		can[a.Name] = true
 	}
 	return km, keymatch.New(km.Keymap, func(a string) bool { return can[a] }), nil
