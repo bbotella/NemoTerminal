@@ -40,6 +40,8 @@ Other changes:
   `ui.new_tab_from` and `ui.new_session_from` pick one in a finder and ask for its arguments; a
   template named `default` is what new tabs and sessions get (new: `ui.new_session`, ctrl+shift+n).
   From the CLI: `nemo new --template NAME --arg KEY=VALUE`, and `rex.template.new_session` in Lua.
+  `ui.apply_template` lays out the tab you are in (or, with a session template, the session) as a
+  template says, in one step; the programs that are running keep running in their new places.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

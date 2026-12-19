@@ -266,6 +266,12 @@ panes by label, then in order. A matched pane keeps its program and moves to its
 pane with no match is created with its command. A pane the template leaves out is kept, in a split at the
 end, unless the action is given `close_extra = true`. The new layout is applied in one step, so other
 clients see one change. Applying to a whole session does the same for each of its tabs, matched by label.
+A session template given to `ui.apply_template` applies to the session: each of its tabs goes to the tab
+of that label, else to the next tab left, and tabs it has beyond the session's open as new ones; tabs it
+does not reach stay as they were. Moving panes in one step needs nemo's own server method
+`nemo.window.apply_layout` (`{session_id, window_id, layout, close_others}`, where a leaf is a
+`block_id` the window's tiled layer has or a new `block`, and every block of that layer must be placed
+unless `close_others`); against Rex the action says it cannot.
 
 ## Plugins
 

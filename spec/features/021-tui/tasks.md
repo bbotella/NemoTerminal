@@ -98,7 +98,15 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     one (a new tab takes its first tab only), else a shell. Rex servers: client templates only.
   - CLI: `nemo new --template NAME [--arg K=V]...`; `nemo attach` on a server with no session starts
     from `default` when it needs no argument. A template's label names the session made from it.
-- [ ] T18 applying a template to a tab or session (TUI-TPL-003)
+- [x] T18 applying a template to a tab or session (TUI-TPL-003)
+  - Server: `nemo.window.apply_layout` swaps a window's tiled layout in one revision (one
+    session_view_changed); named blocks keep their programs, new ones start, left-out ones are refused
+    or closed with `close_others`. Floating layers stay. Refused requests change nothing.
+  - clientcore: MatchPanes (label, then order), ApplyLayout (kept panes stacked at the right, sharing
+    by count), ApplyToWindow (plus the tab's label), ApplyToSession (tabs by label, then order; extra
+    template tabs open new).
+  - UI: `ui.apply_template {template, args, close_extra}`, no default binding (the palette and the
+    finder reach it).
 
 ## Plugins
 - [ ] T19 server plugins: manifest, namespace, loading, limits (TUI-PLUG-001, -002, -004)

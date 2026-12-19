@@ -6,6 +6,7 @@ package clientcore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -183,5 +184,77 @@ func TestMergeTemplates(t *testing.T) {
 	}
 	if d, _ := FindTemplate(got, "dev"); d.Description != "mine" {
 		t.Errorf("the client's should win: %+v", d)
+	}
+}
+
+// covers: TUI-TPL-003
+func TestMatchPanes(t *testing.T) {
+	tpl, err := ParseTemplate(decl(t, `{"name":"t","layout":{"split":"right","1":{"label":"logs"},"2":{"label":"editor"},"3":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tpl.Windows[0]
+	// By label first (editor, logs), then in order (b1 for the third).
+	match, extra := MatchPanes(tw, []Pane{{"b1", "shell"}, {"b2", "editor"}, {"b3", "logs"}, {"b4", "x"}})
+	if strings.Join(match, ",") != "b3,b2,b1" || strings.Join(extra, ",") != "b4" {
+		t.Errorf("match %v extra %v", match, extra)
+	}
+	// Fewer panes than the template: the rest are made.
+	match, extra = MatchPanes(tw, []Pane{{"b1", ""}})
+	if strings.Join(match, ",") != "b1,," || len(extra) != 0 {
+		t.Errorf("match %q extra %v", match, extra)
+	}
+
+	// editor is b1 by label; logs, which no pane has, takes b2 in order,
+	// and the third b3; b4 is kept at the right, a quarter of the width.
+	got, _ := json.Marshal(ApplyLayout(tw, []Pane{{"b1", "editor"}, {"b2", ""}, {"b3", ""}, {"b4", ""}}, false))
+	want := `{"split":{"after":{"block_id":"b4"},"before":{"split":{"after":{"split":{"after":{"block_id":"b3"},` +
+		`"before":{"block_id":"b1"},"direction":"horizontal","ratio":0.5}},"before":{"block_id":"b2"},` +
+		`"direction":"horizontal","ratio":0.3333333333333333}},"direction":"horizontal","ratio":0.75}}`
+	if string(got) != want {
+		t.Errorf("layout\n%s\nwant\n%s", got, want)
+	}
+	closed, _ := json.Marshal(ApplyLayout(tw, []Pane{{"b1", "editor"}, {"b2", ""}, {"b3", ""}, {"b4", ""}}, true))
+	if strings.Contains(string(closed), "b4") {
+		t.Errorf("close_extra kept it: %s", closed)
+	}
+	// A pane the window lacks is made with its command.
+	made, _ := json.Marshal(ApplyLayout(tw, []Pane{{"b1", "editor"}}, false))
+	if !strings.Contains(string(made), `"label":"logs"`) || strings.Count(string(made), `"block":`) != 2 {
+		t.Errorf("new panes: %s", made)
+	}
+}
+
+// A session template goes window by window: by label, then in order; a
+// template window left over opens as a new tab.
+//
+// covers: TUI-TPL-003
+func TestApplyToSession(t *testing.T) {
+	tpl, err := ParseTemplate(decl(t, `{"name":"s","windows":[{"label":"logs","layout":{}},{"label":"code","layout":{}},{"label":"extra","layout":{}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	win := func(id, label, block string) ViewWindow {
+		return ViewWindow{WindowID: id, Label: label, Layers: []ViewLayer{{Kind: "tiled", Layout: &Node{BlockID: block}, Blocks: []ViewBlock{{BlockID: block}}}}}
+	}
+	v := View{SessionID: "s1", Windows: []ViewWindow{win("w1", "code", "b1"), win("w2", "x", "b2")}}
+	f := &fakeCaller{reply: map[string]string{"session.new_window": `{"window_id":"w3"}`}}
+	if err := ApplyToSession(context.Background(), f, v, tpl, false); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range f.calls {
+		m, rest, _ := strings.Cut(c, " ")
+		var p map[string]any
+		_ = json.Unmarshal([]byte(rest), &p)
+		got = append(got, fmt.Sprintf("%s %v %v", m, p["window_id"], p["label"]))
+	}
+	want := []string{
+		"nemo.window.apply_layout w2 <nil>", "session.set_window_label w2 logs", // logs: no tab has it, takes w2
+		"nemo.window.apply_layout w1 <nil>", "session.set_window_label w1 code", // code: by label
+		"session.new_window <nil> <nil>", // extra: a new tab
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

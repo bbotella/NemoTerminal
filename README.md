@@ -56,7 +56,8 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   command, directory and label, with arguments such as a project directory): declare them in
   `client.lua` or, for every client of a server, in its init.lua, then open one with ctrl+shift+p
   "New tab from template", or `nemo new --template NAME`; one named `default` is what new tabs and
-  sessions get. A terminal may keep some of these keys for itself: in Ghostty, `nemo
+  sessions get; "Apply template" rearranges the tab you are in to match one, keeping its programs.
+  A terminal may keep some of these keys for itself: in Ghostty, `nemo
   ghostty config` prints the lines that hand them to the UI (cmd+t, cmd+d, cmd+w, cmd+shift+p and
   others; they then apply to every Ghostty window, so keep them in a file of their own and add it with
   `config-file`). In other terminals, unbind the same keys in their settings. `nemo attach -b PANE` shows a

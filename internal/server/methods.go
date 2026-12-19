@@ -459,21 +459,9 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 		case r == nil:
 			return nil, proto.Errorf("bad_request", "layout node is empty")
 		case r.Block != nil:
-			flavor := r.Block.Flavor
-			if flavor == FSFlavor || flavor == TunnelDial || flavor == TunnelListen {
-				// Only session.new_block makes these (DEV-052).
-				return nil, proto.Errorf("not_supported", "nemo cannot place blocks of flavor %q in a window yet", flavor)
-			}
-			if flavor != TerminalShellFlavor {
-				return nil, flavorErr(flavor)
-			}
-			label := r.Block.Label
-			if label == "" {
-				label = "shell" // TREE-LABEL-001
-			}
-			b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: flavor, created: time.Now()}
-			if err := s.startTerminal(b, sess, r.Block.Options); err != nil {
-				return nil, creationError(flavor, err)
+			b, perr := s.newLayoutBlock(sess, r.Block.Flavor, r.Block.Options, r.Block.Label)
+			if perr != nil {
+				return nil, perr
 			}
 			blocks = append(blocks, b)
 			return &Node{Block: b}, nil
@@ -506,6 +494,25 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 		return nil, nil, nil, err
 	}
 	return root, blocks, splits, nil
+}
+
+// newLayoutBlock starts a block that a layout places in a window.
+func (s *Server) newLayoutBlock(sess *Session, flavor string, opts TerminalOptions, label string) (*Block, *proto.Error) {
+	if flavor == FSFlavor || flavor == TunnelDial || flavor == TunnelListen {
+		// Only session.new_block makes these (DEV-052).
+		return nil, proto.Errorf("not_supported", "nemo cannot place blocks of flavor %q in a window yet", flavor)
+	}
+	if flavor != TerminalShellFlavor {
+		return nil, flavorErr(flavor)
+	}
+	if label == "" {
+		label = "shell" // TREE-LABEL-001
+	}
+	b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: flavor, created: time.Now()}
+	if err := s.startTerminal(b, sess, opts); err != nil {
+		return nil, creationError(flavor, err)
+	}
+	return b, nil
 }
 
 // announceBlocks emits the creation events of new blocks (TREE-M-NEWWIN-001).

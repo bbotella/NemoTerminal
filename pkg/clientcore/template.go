@@ -693,3 +693,165 @@ func kindOf(v any) string {
 	}
 	return strings.TrimPrefix(fmt.Sprintf("%T", v), "*")
 }
+
+// ---- applying ----------------------------------------------------------------
+
+// ApplyLayoutMethod is nemo's method that lays a window out anew in one
+// step (TUI-TPL-003).
+const ApplyLayoutMethod = "nemo.window.apply_layout"
+
+// Pane is a pane as a template is applied to it: its block and label.
+type Pane struct {
+	BlockID string
+	Label   string
+}
+
+// MatchPanes pairs a window's panes with a template window's, by label
+// first, then in order (TUI-TPL-003). match[i] is the block for the
+// template's i-th pane, "" for one to create; extra are the panes left
+// over, in order.
+func MatchPanes(tw TemplateWindow, panes []Pane) (match []string, extra []string) {
+	want := tw.Layout.Panes(nil)
+	match = make([]string, len(want))
+	taken := make([]bool, len(panes))
+	for i, p := range want {
+		if p.Label == "" {
+			continue
+		}
+		for j, q := range panes {
+			if !taken[j] && q.Label == p.Label {
+				match[i], taken[j] = q.BlockID, true
+				break
+			}
+		}
+	}
+	j := 0
+	for i := range want {
+		if match[i] != "" {
+			continue
+		}
+		for j < len(panes) && taken[j] {
+			j++
+		}
+		if j < len(panes) {
+			match[i], taken[j] = panes[j].BlockID, true
+		}
+	}
+	for j, q := range panes {
+		if !taken[j] {
+			extra = append(extra, q.BlockID)
+		}
+	}
+	return match, extra
+}
+
+// ApplyLayout writes the layout nemo.window.apply_layout takes to lay a
+// window out as tw says: matched panes by block ID, new ones as blocks,
+// and, unless closeExtra, the panes left over stacked in a split at the
+// right, sharing it by count.
+func ApplyLayout(tw TemplateWindow, panes []Pane, closeExtra bool) map[string]any {
+	match, extra := MatchPanes(tw, panes)
+	i := 0
+	var write func(n TemplateNode) map[string]any
+	write = func(n TemplateNode) map[string]any {
+		if !n.IsSplit() {
+			id := match[i]
+			i++
+			if id != "" {
+				return map[string]any{"block_id": id}
+			}
+			return n.Layout()
+		}
+		return splitLayout(n.Split, n.Ratio, n.Children, write)
+	}
+	root := write(tw.Layout)
+	if closeExtra || len(extra) == 0 {
+		return root
+	}
+	kept := splitLayout("down", 0, extra, func(id string) map[string]any { return map[string]any{"block_id": id} })
+	n := len(match)
+	return map[string]any{"split": map[string]any{
+		"direction": "horizontal", "ratio": float64(n) / float64(n+len(extra)),
+		"before": root, "after": kept,
+	}}
+}
+
+// ApplyToWindow lays window wid of session sid out as the expanded
+// template window tw says, its panes being panes in layout order.
+func ApplyToWindow(ctx context.Context, c Caller, sid, wid string, tw TemplateWindow, panes []Pane, closeExtra bool) error {
+	p := map[string]any{"session_id": sid, "window_id": wid, "layout": ApplyLayout(tw, panes, closeExtra), "close_others": closeExtra}
+	if err := c.Call(ctx, ApplyLayoutMethod, p, nil); err != nil {
+		return err
+	}
+	if tw.Label != "" {
+		return c.Call(ctx, "session.set_window_label", map[string]any{"session_id": sid, "window_id": wid, "label": tw.Label}, nil)
+	}
+	return nil
+}
+
+// WindowPanes are a view window's tiled panes in layout order, with
+// their labels.
+func WindowPanes(w ViewWindow) []Pane {
+	labels := map[string]string{}
+	for _, l := range w.Layers {
+		for _, b := range l.Blocks {
+			labels[b.BlockID] = b.Label
+		}
+	}
+	var out []Pane
+	for _, id := range w.Tiled().Leaves(nil) {
+		out = append(out, Pane{BlockID: id, Label: labels[id]})
+	}
+	return out
+}
+
+// ApplyToSession lays session v out as the expanded template t says: each
+// template window goes to the window of the same label, then to the rest
+// in order, and template windows left over open as new tabs. Windows the
+// template does not reach stay as they are.
+func ApplyToSession(ctx context.Context, c Caller, v View, t Template, closeExtra bool) error {
+	taken := make([]bool, len(v.Windows))
+	target := make([]int, len(t.Windows))
+	for i := range target {
+		target[i] = -1
+	}
+	for i, tw := range t.Windows {
+		if tw.Label == "" {
+			continue
+		}
+		for j, w := range v.Windows {
+			if !taken[j] && w.Label == tw.Label {
+				target[i], taken[j] = j, true
+				break
+			}
+		}
+	}
+	j := 0
+	for i := range t.Windows {
+		if target[i] >= 0 {
+			continue
+		}
+		for j < len(v.Windows) && taken[j] {
+			j++
+		}
+		if j < len(v.Windows) {
+			target[i], taken[j] = j, true
+		}
+	}
+	var rest Template
+	for i, tw := range t.Windows {
+		if target[i] < 0 {
+			rest.Windows = append(rest.Windows, tw)
+			continue
+		}
+		w := v.Windows[target[i]]
+		if err := ApplyToWindow(ctx, c, v.SessionID, w.WindowID, tw, WindowPanes(w), closeExtra); err != nil {
+			return err
+		}
+	}
+	if len(rest.Windows) > 0 {
+		_, err := NewTabs(ctx, c, v.SessionID, rest)
+		return err
+	}
+	return nil
+}

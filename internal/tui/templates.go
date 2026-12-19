@@ -28,6 +28,9 @@ type templateArgs struct {
 	// orShell: with no template of that name, a plain shell (ui.new_tab
 	// and ui.new_session asking for the default).
 	OrShell bool `json:"or_shell"`
+	// CloseExtra: ui.apply_template closes the panes the template leaves
+	// out instead of keeping them.
+	CloseExtra bool `json:"close_extra"`
 }
 
 // ServerTemplates asks the server for its templates; a Rex server, which
@@ -127,15 +130,34 @@ func (u *UI) openTemplate(action string, t clientcore.Template, a templateArgs) 
 		u.say(u.text("message.template_error", "error", err.Error()))
 		return
 	}
-	c, sid := u.st.Conn, u.o.SessionID
+	c, sid, view := u.st.Conn, u.o.SessionID, u.st.View
 	if c == nil {
 		return
+	}
+	var win clientcore.ViewWindow
+	if view != nil {
+		win, _ = view.Window(view.ActiveWindowID)
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
 		var err error
 		switch action {
+		case "ui.apply_template":
+			switch {
+			case view == nil:
+				err = errors.New("no session is shown")
+			case e.Session:
+				err = clientcore.ApplyToSession(ctx, c, *view, e, a.CloseExtra)
+			case win.WindowID == "":
+				err = errors.New("the session has no window")
+			default:
+				err = clientcore.ApplyToWindow(ctx, c, sid, win.WindowID, e.Windows[0], clientcore.WindowPanes(win), a.CloseExtra)
+			}
+			var pe *proto.Error
+			if errors.As(err, &pe) && pe.Code == "method_not_found" {
+				err = errors.New("this server cannot apply a template (it is not a nemo server)")
+			}
 		case "ui.new_session_from":
 			var nsid string
 			if nsid, err = clientcore.CreateSession(ctx, c, e, a.Label); err == nil {

@@ -688,7 +688,7 @@ func (u *UI) local(name string, args json.RawMessage) {
 		u.findPane()
 	case "ui.switch_session":
 		u.switchSessionNamed(args)
-	case "ui.new_tab_from", "ui.new_session_from":
+	case "ui.new_tab_from", "ui.new_session_from", "ui.apply_template":
 		u.templateAction(name, args)
 	default:
 		u.say(u.text("message.not_available", "action", name))

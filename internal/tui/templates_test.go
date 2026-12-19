@@ -99,3 +99,30 @@ ui.template{ name = "default", windows = {
 		t.Errorf("the new tab: %+v", v.Windows)
 	}
 }
+
+// ui.apply_template lays the tab out as the template says, keeping the
+// pane that was there and its program.
+//
+// covers: TUI-TPL-003
+func TestUIApplyTemplate(t *testing.T) {
+	path := writeConfig(t, `
+ui.template{ name = "pair", label = "paired", layout = { split = "down", ratio = 0.7,
+  { label = "main" }, { command = { "sleep", "60" }, label = "side" } } }
+bind["ctrl+shift+e"] = { "ui.apply_template", { template = "pair" } }
+`)
+	h := startUIWith(t, Options{ConfigPath: path}, "/bin/sh", "-c", "echo ready; exec cat")
+	h.waitText("ready")
+	before := h.view().Windows[0].Tiled().Leaves(nil)
+	h.send(kitty('e'))
+	v := h.waitView("the applied layout", func(v clientcore.View) bool {
+		return len(v.Windows[0].Tiled().Leaves(nil)) == 2 && v.Windows[0].Label == "paired"
+	})
+	w := v.Windows[0]
+	root := w.Tiled()
+	if root.Split == nil || root.Split.Direction != "vertical" || root.Split.Ratio != 0.7 || root.Split.Before.BlockID != before[0] {
+		t.Errorf("layout %+v (the pane before: %s)", root, before[0])
+	}
+	// The program is still the same one: it echoes.
+	h.send("still here\r")
+	h.waitText("still here")
+}

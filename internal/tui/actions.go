@@ -151,6 +151,13 @@ func templateSchema(session bool) map[string]any {
 	return object(props)
 }
 
+// applySchema is the arguments of ui.apply_template.
+func applySchema() map[string]any {
+	s := templateSchema(false)
+	s["properties"].(map[string]any)["close_extra"] = map[string]any{"type": "boolean", "description": "close the panes the template leaves out, instead of keeping them at the right"}
+	return s
+}
+
 // Actions lists every ui.* action, by name.
 func Actions() []Action {
 	acts := []Action{
@@ -161,6 +168,7 @@ func Actions() []Action {
 			Run: func(ctx context.Context, e Env, _ json.RawMessage) error { return openDefault(ctx, e, true) }},
 		local("ui.new_tab_from", "New tab from template", "Open a template's tabs in this session; without a name, pick it.", "Tabs", templateSchema(false)),
 		local("ui.new_session_from", "New session from template", "Make a session from a template and show it; without a name, pick it.", "Sessions", templateSchema(true)),
+		local("ui.apply_template", "Apply template", "Lay out this tab (or, with a session template, the session) as a template says, keeping its programs.", "Tabs", applySchema()),
 		{Name: "ui.close_tab", Title: "Close tab", Description: "Close the active window and its panes (ui.undo_close brings it back).", Category: "Tabs",
 			Run: func(ctx context.Context, e Env, _ json.RawMessage) error {
 				w, err := activeWindow(e)
