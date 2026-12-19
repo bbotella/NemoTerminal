@@ -222,3 +222,42 @@ func asCVT(t testing.TB, term Terminal) *cvtTerm {
 	}
 	return ct
 }
+
+// A client showing a program from a snapshot learns how it wants input.
+//
+// covers: DATA-TERM-002
+func TestSnapshotInputModes(t *testing.T) {
+	for _, e := range KnownEngines {
+		t.Run(e, func(t *testing.T) {
+			src := New(Options{Cols: 20, Rows: 5, Engine: e})
+			defer src.Close()
+			src.Write([]byte("\x1b[?1h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?1004hvim"))
+			dst := New(Options{Cols: 20, Rows: 5, Engine: e})
+			defer dst.Close()
+			dst.Write(src.Snapshot())
+			set := map[int]bool{}
+			for _, m := range dst.Modes() {
+				if m.Set && !m.ANSI {
+					set[m.Number] = true
+				}
+			}
+			for _, n := range []int{1, 1002, 1006, 2004, 1004} {
+				if !set[n] {
+					t.Errorf("mode %d lost in the snapshot", n)
+				}
+			}
+			for _, n := range []int{1000, 1003, 9} {
+				if set[n] {
+					t.Errorf("mode %d set by the snapshot", n)
+				}
+			}
+			// And none when the program set none.
+			plain := New(Options{Cols: 20, Rows: 5, Engine: e})
+			defer plain.Close()
+			plain.Write([]byte("sh$ "))
+			if s := string(plain.Snapshot()); strings.Contains(s, "\x1b[?1h") || strings.Contains(s, "\x1b[?2004h") {
+				t.Errorf("modes in a plain snapshot: %q", s)
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image/color"
 	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -199,4 +200,19 @@ func (t *cvtTerm) Modes() []ModeInfo {
 		out = append(out, ModeInfo{Name: m.name, Number: m.number, ANSI: m.ansi, Set: t.modeSet(m), Default: m.def})
 	}
 	return out
+}
+
+// inputModes are the DEC private modes a snapshot sets again: the ones a
+// program turns on to say how it wants input (keys, mouse, focus, paste),
+// which a client showing it from a snapshot must know (DATA-TERM-002).
+var inputModes = []int{1, 9, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 2004}
+
+// writeInputModes writes the sequences that set the input modes that are
+// on, as set reports them.
+func writeInputModes(b *strings.Builder, set func(number int) bool) {
+	for _, n := range inputModes {
+		if set(n) {
+			fmt.Fprintf(b, "\x1b[?%dh", n)
+		}
+	}
 }

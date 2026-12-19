@@ -429,6 +429,10 @@ func (g *ghosttyTerm) Snapshot() []byte {
 	} else {
 		b.WriteString("\x1b[?25l")
 	}
+	writeInputModes(&b, func(n int) bool {
+		set, err := g.t.Mode(libghostty.NewMode(uint16(n), false))
+		return err == nil && set
+	})
 	return []byte(b.String())
 }
 

@@ -144,7 +144,7 @@ Source: nemo-choice. Frames after ACCEPT, each one WebSocket message:
 
 | Byte 0 | Direction | Body |
 |---|---|---|
-| `0x10` SNAPSHOT | server→client | u16le cols, u16le rows, then ANSI bytes that repaint the screen from a reset terminal: scrollback is not included; cursor position and the alternate screen are |
+| `0x10` SNAPSHOT | server→client | u16le cols, u16le rows, then ANSI bytes that repaint the screen from a reset terminal: scrollback is not included; cursor position, the alternate screen and the modes that decide how input is sent (cursor and keypad keys, mouse reports and their encoding, focus reports, bracketed paste) are |
 | `0x11` OUTPUT | server→client | bytes the program wrote, in order, with nothing dropped after the snapshot |
 | `0x12` EXIT | server→client | i32le exit code; the stream ends after it |
 | `0x20` INPUT | client→server | bytes to write to the program, as `block.method write` |
