@@ -22,17 +22,38 @@ const (
 	TokKey TokenKind = iota
 	// TokPaste is (part of) a bracketed paste, markers included.
 	TokPaste
-	// TokRaw is anything else: mouse and focus reports, replies to queries,
-	// sequences the decoder does not know.
+	// TokRaw is anything else: legacy mouse and focus reports, replies to
+	// queries, sequences the decoder does not know.
 	TokRaw
+	// TokMouse is an SGR mouse report (TUI-MOUSE-001); Mouse holds it.
+	TokMouse
 )
 
 // Token is one decoded piece of input.
 type Token struct {
-	Kind TokenKind
-	Key  Key
-	Raw  []byte
+	Kind  TokenKind
+	Key   Key
+	Mouse Mouse
+	Raw   []byte
 }
+
+// Mouse is one SGR mouse report.
+type Mouse struct {
+	// Button is the button number as the report gives it, without the
+	// modifier and motion bits: 0 left, 1 middle, 2 right, 3 none (motion
+	// with no button held), 64 to 67 the wheel (up, down, left, right),
+	// 128 and up the extra buttons.
+	Button  int
+	X, Y    int // cell, counted from 0 at the top left
+	Shift   bool
+	Alt     bool
+	Ctrl    bool
+	Motion  bool // the pointer moved
+	Release bool // the button was released
+}
+
+// Wheel reports whether the event is a wheel step.
+func (m Mouse) Wheel() bool { return m.Button >= 64 && m.Button < 128 }
 
 // Decoder splits terminal input into tokens. The zero value is ready.
 type Decoder struct {
@@ -355,8 +376,14 @@ func decodeCSI(b []byte) (Token, int, bool) {
 	n := i + 1
 	params, final := string(b[2:i]), b[i]
 	raw := Token{Kind: TokRaw}
+	if params != "" && params[0] == '<' && (final == 'M' || final == 'm') {
+		if m, ok := sgrMouse(params[1:], final == 'm'); ok {
+			return Token{Kind: TokMouse, Mouse: m}, n, true
+		}
+		return raw, n, true
+	}
 	if params != "" && (params[0] < '0' || params[0] > '9') && params[0] != ';' {
-		return raw, n, true // private forms: SGR mouse, replies to queries
+		return raw, n, true // private forms: replies to queries
 	}
 	parts := strings.Split(params, ";")
 	key := func(k Key, action string) (Token, int, bool) {
@@ -398,6 +425,31 @@ func decodeCSI(b []byte) (Token, int, bool) {
 		return kittyKey(parts, n)
 	}
 	return raw, n, true
+}
+
+// sgrMouse decodes the parameters of CSI < b ; x ; y M (press or motion)
+// or m (release).
+func sgrMouse(params string, release bool) (Mouse, bool) {
+	parts := strings.Split(params, ";")
+	if len(parts) != 3 {
+		return Mouse{}, false
+	}
+	var v [3]int
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return Mouse{}, false
+		}
+		v[i] = n
+	}
+	if v[1] < 1 || v[2] < 1 {
+		return Mouse{}, false
+	}
+	b := v[0]
+	return Mouse{
+		Button: b &^ (4 | 8 | 16 | 32), X: v[1] - 1, Y: v[2] - 1,
+		Shift: b&4 != 0, Alt: b&8 != 0, Ctrl: b&16 != 0, Motion: b&32 != 0, Release: release,
+	}, true
 }
 
 // kittyKey decodes CSI code[:alts] ; mods[:event] [; text] u.

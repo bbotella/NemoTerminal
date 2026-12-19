@@ -7,7 +7,7 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   behaviour)
 - [x] T2 move keymap fetching and the server side of performing a binding from `internal/cli` to
   `internal/keymatch` (attach unchanged; the UI gets its own router in T9)
-- [ ] T3 `keyenc`: decode SGR mouse reports
+- [x] T3 `keyenc`: decode SGR mouse reports
 - [ ] T4 `vt`: screen read access for drawing (cells, cursor, dirty rows, mouse and paste modes), both
   engines, with the same golden tests
 - [ ] T5 `clientcore`: the session follower: latest view and blocks, refetch on events, reconnect with the
