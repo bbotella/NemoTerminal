@@ -17,8 +17,9 @@ server can do by name (KEY-ACTION-*, `rex.action`).
   and feeds a VT engine of its own, libghostty-vt in a `-tags ghostty` build and cvt otherwise. The UI
   draws every pane from those engines into one frame for the outer terminal. The server never renders
   for it.
-- Keys go through the init.lua keymap (KEY-*), as for `nemo attach -b` and the Ghostty bridge: one keymap
-  for every client. nemo's default keymap gains bindings for the UI's actions.
+- Keys use the same binding engine as `nemo attach -b` and the Ghostty bridge (KEY-*). The UI's own
+  bindings live in the client configuration file on the UI's machine; the server's init.lua keymap still
+  applies after them (TUI-CFG-004).
 - The UI is a client like a Rex app: it lists its actions in `client.keymap`, so `client.perform`,
   `nemo do` and other clients can drive it (CFG-PERFORM-*).
 - The UI stays in this repository and ships in the `nemo` binary, but it is a client like any other: it
@@ -114,16 +115,19 @@ Verification: unit
 Everything the UI can do is an action with a name in the `ui.` namespace (for example `ui.split_right`,
 `ui.focus_left`, `ui.zoom`, `ui.new_tab`, `ui.rename_tab`, `ui.scroll_mode`, `ui.palette`,
 `ui.detach`), listed by `client.keymap` with a description and argument schema. Each can get
-a key or key sequence in init.lua, run from the palette, or come from outside through `client.perform` or
+a key or key sequence in the client configuration (TUI-CFG-001), run from the palette, or come from outside through `client.perform` or
 `nemo do`. No behaviour is reachable only by a fixed key or only by the mouse.
 
 ### TUI-KEY-003: Default bindings
 Verification: unit
-nemo's default keymap binds the common actions behind a prefix (by default `ctrl+b`) and binds the
-palette to `ctrl+shift+p` and `super+shift+p`. `rex.unbind` and `rex.bind` change any of them. Since some
-outer terminals keep certain keys for themselves (Ghostty binds `super+shift+p` to its own palette, and
-reports Cmd only through the kitty protocol), the documentation says how to free a key in the outer
-terminal, and every default has a prefix form that works in any terminal.
+The default bindings use keys that programs in a terminal practically never receive, so the UI needs no
+prefix key: `super+…` (Cmd on macOS) and `ctrl+shift+…`, which reach the UI only through the kitty
+keyboard protocol. The palette is `super+shift+p` and `ctrl+shift+p`. Where the outer terminal cannot
+report those keys (no kitty protocol, or an ssh hop through a terminal that drops them), the UI says so
+once and offers an optional prefix mode, off by default, that gives every default a prefix form. Since an
+outer terminal may keep some of these keys for itself (Ghostty binds `super+shift+p`, `super+t`,
+`super+d` and others), `nemo ghostty config` prints the lines that hand them to the UI, and the
+documentation says the same for other terminals.
 
 ### TUI-PALETTE-001: The command palette
 Verification: unit
@@ -190,79 +194,109 @@ fresh; it is never an error.
 
 ## Configuration
 
-### TUI-CFG-001: Everything in text
+### TUI-CFG-001: The client configuration file
 Verification: unit
-The UI is configured in init.lua, like the rest of nemo, with settings under `ui.*` (`rex.set`, CFG-SET-*)
-and reloaded with the rest of the config (`config reload`, `keymap_changed`): colours and theme, border and
-separator characters, the tab bar's and status bar's place and format, refresh interval, minimum size,
-mouse and scroll behaviour, and the palette's ranking. `nemo config check` checks them. No setting needs a
-graphical editor or a file in another format.
+Everything about the client is set in one plain text file on the machine the UI runs on, which any editor
+can change: `client.lua` in nemo's configuration directory (`~/.config/nemo/` by default, or
+`NEMO_CONFIG_DIR`). It holds the UI's key bindings and modes, colours and theme, border and separator
+characters, the tab bar's and status bar's place and contents, the text formats (TUI-CFG-002), refresh
+interval, minimum size, mouse and scroll behaviour, the palette's ranking, client templates and client
+plugins. It is Lua, like init.lua, so it can compute values, but a file of plain assignments is enough.
+The UI works with no such file, and `nemo config client` creates one listing every setting with its
+default and a comment, commented out.
 
 ### TUI-CFG-002: Text and formats
 Verification: unit
 Every piece of text the UI shows on its own (tab labels, status segments, the palette's prompts, messages
-such as "reconnecting") comes from a format string that the configuration can replace, with placeholders
-for the values it shows (for example `{session.label}`, `{pane.status}`, `{time:%H:%M}`). The defaults
-are nemo's own English.
+such as "reconnecting") comes from a format string that the client configuration can replace, with
+placeholders for the values it shows (for example `{session.label}`, `{pane.status}`, `{time:%H:%M}`). The
+defaults are nemo's own English.
+
+### TUI-CFG-003: Reloading and checking
+Verification: unit
+The UI reloads the client configuration when the file changes, and with `ui.reload_config`. A file with
+an error is reported in the UI, naming the line, and the last good configuration stays in force. `nemo
+config check --client` checks the file without a UI.
+
+### TUI-CFG-004: Client and server configuration
+Verification: unit
+The server's init.lua keeps what belongs to the server and every client: server settings, server actions,
+the keymap other clients use, server templates and server plugins. The UI's own bindings come from the
+client file and are matched before the server's keymap; keys neither takes go to the pane
+(TUI-KEY-001). The same client file serves every server the UI connects to, including servers on other
+machines, which never see it.
 
 ## Templates
 
 ### TUI-TPL-001: Templates
 Verification: unit
-A template, declared in init.lua (`rex.template{…}`), describes a tab or a whole session: its windows,
-each window's splits and ratios, and each pane's command, working directory, environment and label.
-Templates may take arguments (for example a project directory) that their fields use.
+A template describes a tab or a whole session: its windows, each window's splits and ratios, and each
+pane's command, working directory, environment and label. Templates may take arguments (for example a
+project directory) that their fields use. Templates are declared in the client file, for this UI on every
+server, or in init.lua (`rex.template{…}`), for every client of that server. The finder shows both,
+marking which is which; a client template wins over a server one of the same name.
 
-### TUI-TPL-002: Using templates
+### TUI-TPL-002: Creating from a template
 Verification: conformance
 `ui.new_tab_from` opens a tab in the current session from a template, and `ui.new_session_from` a new
 session; both offer the templates in the finder when none is named. A template named `default`, when
-there is one, is what a new tab or a new session gets. Other clients reach templates too: `nemo new
---template NAME` and `nemo do` (CLI).
+there is one, is what a new tab or a new session gets. Server templates are also reachable from other
+clients: `nemo new --template NAME` and `nemo do` (CLI).
+
+### TUI-TPL-003: Applying a template to a tab
+Verification: conformance
+`ui.apply_template` lays out the current tab as a template says. Panes are matched to the template's
+panes by label, then in order. A matched pane keeps its program and moves to its new place. A template
+pane with no match is created with its command. A pane the template leaves out is kept, in a split at the
+end, unless the action is given `close_extra = true`. The new layout is applied in one step, so other
+clients see one change. Applying to a whole session does the same for each of its tabs, matched by label.
 
 ## Plugins
 
-### TUI-PLUG-001: What a plugin is
+### TUI-PLUG-001: Server and client plugins
 Verification: unit
-A plugin is a directory of Lua under the configuration directory (`plugins/NAME/init.lua`), or one named
-by init.lua (`rex.plugin("NAME", {…options})`), with a manifest giving its name, version and the nemo
-API revision it needs. It runs in the server's Lua runtime like init.lua (015), with its own namespace, so
-plugins cannot replace each other's actions or settings. A plugin that fails to load is reported by
-`config check` and in the UI, and the rest of the config still loads.
+There are two kinds of plugin, written in Lua against documented, versioned APIs. Each has a manifest
+giving its name, version, kind and the API revision it needs.
+- A **server plugin** runs in the server's Lua runtime like init.lua (015). It keeps running when every
+  client is gone, and what it adds works from every client: the UI, `nemo attach -b`, the Ghostty bridge
+  and the CLI.
+- A **client plugin** runs inside the UI, in a Lua runtime of its own. It runs only while the UI does, and
+  only in that UI, but can draw and react to every key and mouse event the UI sees.
+A plugin may ship both parts, which talk through actions and events.
 
-### TUI-PLUG-002: What plugins can add
+### TUI-PLUG-002: What server plugins can add
 Verification: unit
-Through a documented, versioned API a plugin can add actions (which show in the palette and can be bound),
-key bindings and modes, templates, event handlers (`rex.on`), finder sources, and commands for `nemo do`.
-Anything a plugin adds works from every client that can use it: the UI, `nemo attach -b`, the Ghostty
-bridge and the CLI.
+A server plugin can add actions (shown in every palette and bindable), key bindings and modes for other
+clients, templates, event handlers (`rex.on`), finder sources and commands for `nemo do`.
 
-### TUI-PLUG-003: Plugins in the UI
+### TUI-PLUG-003: What client plugins can add
 Verification: unit
-A plugin can add status bar segments, tab decorations and pickers, and can draw an overlay pane: a
-floating layer whose content the plugin writes, as text with styles, and whose keys it receives while it
-is focused.
+A client plugin can add UI actions and bindings, status bar segments, tab decorations, finder sources and
+pickers, handlers for UI events (focus, resize, tab changes, server events the UI receives), and overlay
+panes: floating layers drawn by the plugin, as text with styles, that receive keys and mouse events while
+focused. It can call the server API as the UI does.
 
-### TUI-PLUG-004: Plugin state and limits
+### TUI-PLUG-004: Isolation and limits
 Verification: unit
-A plugin can keep state per session, per tab and across restarts in storage of its own. Plugins run with
-the same limits as init.lua (DEV-018); a plugin that keeps failing is turned off and reported, and the
-UI keeps working without it.
+Each plugin has its own namespace, so plugins cannot replace each other's actions, settings or state.
+Plugins run with the limits of init.lua (DEV-018). A plugin that fails to load, or keeps failing, is
+turned off and reported (by `config check` and in the UI), and everything else keeps working. A plugin can
+keep state per session, per tab and across restarts in storage of its own; a client plugin's state is
+saved with the UI's (TUI-STATE-002).
+
+### TUI-PLUG-005: Installing plugins
+Verification: conformance
+A plugin is either a directory placed by hand under `plugins/NAME/` in the configuration directory (the
+client's for client plugins, the server's for server plugins), or installed with `nemo plugin install
+SOURCE`, where SOURCE is a git URL (with an optional tag or commit) or a tarball URL. `install` shows what
+the plugin is and asks before installing, records the exact commit or checksum in a lock file next to the
+plugins, and enables it in the right configuration. `nemo plugin ls`, `update [NAME]` (to the newest
+version the source allows, recording the new pin), `remove NAME` and `enable`/`disable NAME` look after
+them. A plugin whose files no longer match its pin is refused until it is updated or reinstalled.
 
 ## Open questions
 
-1. **"Fully configurable with texts."** This draft reads it as: every setting is in text config
-   (init.lua), and every string the UI shows can be replaced (TUI-CFG-001, -002). Does it also mean
-   localisation (whole translation files), or something else?
-2. **Plugins: where they run.** This draft runs plugins in the server's Lua, so they work from every client
-   and survive the UI closing, and gives them UI hooks (TUI-PLUG-003). The alternative is a Lua runtime in
-   the UI itself: plugins could then draw more freely, but they would stop when the UI is closed and would
-   not reach other clients. Should the UI also run plugin code of its own?
-3. **Plugin distribution.** Is a directory under the config enough for v1, or should there be
-   `nemo plugin install URL` (git or tarball) with pinned versions?
-4. **Templates.** Should a template also be able to re-apply to an existing tab (relaying it out), or only
-   create new tabs and sessions?
-5. **The prefix.** `ctrl+b` matches tmux, so muscle memory works but nesting nemo in tmux clashes.
-   Another default (`ctrl+a`, `ctrl+space`)?
-6. **Several sessions at once.** This draft shows one session per UI and switches between them with
-   the finder. Should sessions also show as a second row of tabs?
+1. **Prefix key.** TUI-KEY-003 drops the prefix in favour of Cmd and Ctrl+Shift keys, keeping a prefix
+   mode only for terminals that cannot report those keys. To confirm.
+2. **Several sessions at once.** The UI shows one session's windows as tabs. Should other sessions also
+   show (a second row of tabs, or a sidebar), or be reached only through the finder?
