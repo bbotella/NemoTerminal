@@ -72,6 +72,7 @@ type Conn struct {
 	ws       *websocket.Conn
 	endpoint Endpoint
 	origin   Endpoint // the endpoint dialled, before any SSH forward
+	info     proto.ClientInfo
 	Welcome  proto.Welcome
 
 	mu      sync.Mutex
@@ -106,6 +107,14 @@ func DialResume(ctx context.Context, ep Endpoint, info proto.ClientInfo, token s
 // Origin is the endpoint the connection was dialled at: for ssh://, the
 // remote endpoint rather than the local forward.
 func (c *Conn) Origin() Endpoint { return c.origin }
+
+// drop ends the transport without a closing handshake, as a lost network
+// does: the server holds the client a while for a reconnect token
+// (SRV-CLIENT-004).
+func (c *Conn) drop() { c.ws.CloseNow() }
+
+// Info is how the connection identified its client.
+func (c *Conn) Info() proto.ClientInfo { return c.info }
 
 func dial(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string) (*Conn, error) {
 	origin := ep
@@ -146,7 +155,7 @@ func dial(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string)
 		return nil, err
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes + 1024)
-	c := &Conn{ws: ws, endpoint: ep, origin: origin, tunnel: t, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
+	c := &Conn{ws: ws, endpoint: ep, origin: origin, info: info, tunnel: t, pending: map[string]chan proto.Message{}, events: make(chan Event, 1024), done: make(chan struct{})}
 	hello := proto.Hello{Type: "hello", Client: info, APIRevision: proto.APIRevision}
 	if token != "" {
 		hello.ReconnectToken, _ = json.Marshal(token)

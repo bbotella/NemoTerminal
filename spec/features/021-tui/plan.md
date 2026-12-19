@@ -41,7 +41,8 @@ Server-side pieces (`rex.template`, server plugins, `nemo plugin`) live in `inte
   never scrolled cost no history transfer.
 - **The session.** A follower in `pkg/clientcore` keeps the latest `session.view` and the block list,
   refetching on `session_view_changed` and the tree events, and reconnects with the reconnect token
-  (TUI-OPEN-003). Both the UI and the Ghostty bridge use it.
+  (TUI-OPEN-003). The UI uses it; the Ghostty bridge, which today follows with its own loop and
+  ends when the connection drops, moves onto it in T22b.
 - **Keys.** The UI decodes input with `keyenc.Decoder`, asks for the kitty keyboard protocol at start, and
   routes keys through the shared router: client bindings first (from `client.lua`), then the server
   keymap (`client.keymap`), then the focused pane. Mouse reports are decoded by `keyenc` too.

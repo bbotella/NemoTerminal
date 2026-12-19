@@ -10,7 +10,7 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
 - [x] T3 `keyenc`: decode SGR mouse reports
 - [x] T4 `vt`: screen read access for drawing (cells, cursor, dirty rows, mouse and paste modes), both
   engines, with the same golden tests
-- [ ] T5 `clientcore`: the session follower: latest view and blocks, refetch on events, reconnect with the
+- [x] T5 `clientcore`: the session follower: latest view and blocks, refetch on events, reconnect with the
   token (TUI-OPEN-003)
 
 ## A UI you can use
@@ -48,4 +48,5 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
 
 ## Finishing
 - [ ] T22 Rex servers: `rex.data.terminal.v1` panes in the libghostty-vt build
+- [ ] T22b the Ghostty bridge follows with the `clientcore` follower, so it survives a dropped connection
 - [ ] T23 README, CHANGELOG, help text; mark the requirements implemented
