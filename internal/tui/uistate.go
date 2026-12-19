@@ -26,7 +26,9 @@ func (u *UI) restoreState() {
 		u.sidebar = *s.Sidebar
 	}
 	u.recent = slices.Clone(s.Recent)
-	u.clip = s.Clip
+	if u.cfg.Settings.SaveClip {
+		u.clip = s.Clip
+	}
 	if s.Scroll != nil && s.Session == u.o.SessionID {
 		sc := *s.Scroll
 		u.resumeScroll = &sc
@@ -71,7 +73,9 @@ func (u *UI) stateNow() state.File {
 	side := u.sidebar
 	f.Sidebar = &side
 	f.Recent = u.recent
-	f.Clip = u.clip
+	if u.cfg.Settings.SaveClip {
+		f.Clip = u.clip
+	}
 	if s := u.scroll; s != nil && s.eng != nil {
 		f.Scroll = &state.Scroll{Pane: s.pane, Top: s.top, Line: s.cur.line, Col: s.cur.col, Query: s.query, Back: s.back}
 	} else if u.resumeScroll != nil {

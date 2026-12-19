@@ -27,6 +27,7 @@ type Settings struct {
 	ScrollbackLines int
 	PaletteRecent   int
 	CopyToClipboard bool   // copying also sets the outer terminal's clipboard (OSC 52)
+	SaveClip        bool   // the copy buffer is kept with the UI's state for next time
 	Prefix          string // "" for none; a canonical key otherwise
 	ReloadOnChange  bool
 }
@@ -80,6 +81,8 @@ var settings = []setting{
 		func(s *Settings) *int { return &s.PaletteRecent }),
 	boolSetting("copy_to_clipboard", "copying also sets the outer terminal's clipboard (OSC 52)",
 		func(s *Settings) *bool { return &s.CopyToClipboard }),
+	boolSetting("save_clip", "the copy buffer is kept with the UI's state, on disk, for the next time it opens",
+		func(s *Settings) *bool { return &s.SaveClip }),
 	{name: "prefix", kind: "key", doc: `a key that, followed by the key of a default binding without its cmd or ctrl+shift, runs it, for terminals that cannot report those keys ("" for none; pressed twice, it goes to the pane)`,
 		get: func(s *Settings) any { return s.Prefix }, set: func(s *Settings, v any) { s.Prefix = v.(string) }},
 	boolSetting("reload_on_change", "load this file again whenever it is saved", func(s *Settings) *bool { return &s.ReloadOnChange }),
@@ -91,7 +94,7 @@ func DefaultSettings() Settings {
 		RefreshInterval: 16, MinWidth: 20, MinHeight: 5, TabBar: true, StatusBar: true,
 		Sidebar: true, SidebarWidth: 24, SidebarMinWidth: 100, SidebarSide: "left", Border: "rounded",
 		Mouse: true, WheelLines: 3, ScrollbackLines: 200000, PaletteRecent: 30,
-		CopyToClipboard: true, ReloadOnChange: true,
+		CopyToClipboard: true, SaveClip: true, ReloadOnChange: true,
 	}
 }
 

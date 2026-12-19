@@ -50,7 +50,9 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   ctrl+shift keys): `nemo config client` writes it with every default commented out, `nemo config
   check --client` checks it, and the UI loads it again when it is saved. Opened again, with no session
   named, the UI comes back to the session it showed last, with the sidebar as you left it, the
-  palette's recent actions, what you copied, and scroll mode where it was. `nemo attach -b PANE` shows a
+  palette's recent actions, what you copied, and scroll mode where it was. Closing the terminal detaches
+  cleanly, as ctrl+shift+q does. What you copied is kept on disk, readable only by you, unless
+  `settings.save_clip = false`. `nemo attach -b PANE` shows a
   single pane instead. Still in progress: see
   `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and

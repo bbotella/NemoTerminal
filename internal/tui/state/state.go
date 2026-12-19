@@ -101,6 +101,10 @@ func Save(path string, f File) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// A directory made before, or by hand, is made private too.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(dir, ".state-*")
 	if err != nil {
 		return err

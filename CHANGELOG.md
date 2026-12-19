@@ -31,8 +31,9 @@ Other changes:
 - The terminal UI comes back where it was: with no session named, `nemo attach` reopens the session
   it showed last on that server, and the sidebar, the palette's recent actions, the copy buffer and
   scroll mode return too. They are kept per server in the state directory (`tui/`), readable only by
-  you. After a crash the UI also offers the server its reconnect token, taking back its client while
-  the server still holds it.
+  you; `settings.save_clip = false` leaves the copy buffer out. After a crash (not a closed terminal,
+  which detaches cleanly) the UI also offers the server its reconnect token, taking back its client
+  while the server still holds it.
 - In the terminal UI, resizing quickly can no longer leave a pane's program at an older size.
 - A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
   reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as

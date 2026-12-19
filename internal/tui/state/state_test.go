@@ -65,6 +65,20 @@ func TestLoadBad(t *testing.T) {
 	}
 }
 
+// A state directory that exists already is made private too.
+func TestSaveTightens(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tui")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(filepath.Join(dir, "s.json"), File{Server: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if di, _ := os.Stat(dir); di.Mode().Perm() != 0o700 {
+		t.Errorf("directory mode %v, want 0700", di.Mode().Perm())
+	}
+}
+
 func TestSaveLimits(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tui", "s.json")
 	rec := make([]string, MaxRecent+10)
