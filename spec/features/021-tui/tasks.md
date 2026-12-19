@@ -17,7 +17,7 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
 - [x] T6 `tui/pane`: data connection, engine, input, resize, exit (TUI-RENDER-001)
 - [x] T7 `tui/layout`: tabs, status bar, sidebar, tiled panes, borders, zoom, layers, minimum size
   (TUI-LAYOUT-001..005, TUI-RENDER-003)
-- [ ] T8 `tui/draw`: frame composition and flushing through ultraviolet, refresh interval, synchronized
+- [x] T8 `tui/draw`: frame composition and flushing through ultraviolet, refresh interval, synchronized
   output (TUI-RENDER-002)
 - [ ] T9 `tui/input` and the `ui.*` actions for windows, panes, focus, zoom, layers; default bindings
   without a prefix; declared to the server (TUI-KEY-001..003)
