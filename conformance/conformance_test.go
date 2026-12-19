@@ -30,6 +30,7 @@ package conformance
 import (
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -356,13 +357,16 @@ func scenarioName(ts *testscript.TestScript) string {
 	return strings.TrimPrefix(base, "script-")
 }
 
+// waitSocket waits until the server accepts connections at path: a socket
+// file that exists may not be listened on yet.
 func waitSocket(path string) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
+		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+			c.Close()
 			return nil
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return fmt.Errorf("server socket %s did not appear", path)
+	return fmt.Errorf("no server accepted connections at %s", path)
 }
