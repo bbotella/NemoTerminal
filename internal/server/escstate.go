@@ -82,6 +82,10 @@ func (e *escTracker) GroundAfter(p []byte) int {
 	return -1
 }
 
+// step advances over one byte. Feed's fast path relies on ESC being the
+// only byte that starts a sequence in ground state, and on any byte that
+// is not a UTF-8 continuation setting utf8 alone: if C1 controls ever
+// start sequences here, Feed (and oscScanner.scan) must change with it.
 func (e *escTracker) step(b byte) {
 	// CAN and SUB end any sequence or string.
 	if b == 0x18 || b == 0x1a {
