@@ -216,6 +216,10 @@ func TestMatchPanes(t *testing.T) {
 		t.Errorf("layout\n%s\nwant\n%s", got, want)
 	}
 	closed, _ := json.Marshal(ApplyLayout(tw, []Pane{{"b1", "editor"}, {"b2", ""}, {"b3", ""}, {"b4", ""}}, true))
+	f := &fakeCaller{}
+	if err := ApplyToWindow(context.Background(), f, "s", "w", tw, []Pane{{"b1", "editor"}, {"b2", ""}, {"b3", ""}, {"b4", ""}}, true); err != nil || !strings.Contains(f.calls[0], `"close_blocks":["b4"]`) {
+		t.Errorf("close_extra names the panes it closes: %v %v", f.calls, err)
+	}
 	if strings.Contains(string(closed), "b4") {
 		t.Errorf("close_extra kept it: %s", closed)
 	}

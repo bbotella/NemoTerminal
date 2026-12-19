@@ -77,14 +77,16 @@ func (n *applyNode) walk(f func(*applyNode)) {
 
 // mApplyLayout replaces a window's tiled layout. Blocks it names keep
 // their programs and move; new ones start; blocks of the tiled layer it
-// leaves out are an error, or are closed with close_others. Floating
+// leaves out must be listed in close_blocks, which closes them, so a pane
+// added since the caller looked is refused, not closed unseen. Floating
 // layers stay as they are. Other clients see one session_view_changed.
+// Every split of the new layout gets a new split ID.
 func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		SessionID   string     `json:"session_id"`
 		WindowID    string     `json:"window_id"`
 		Layout      *applyNode `json:"layout"`
-		CloseOthers bool       `json:"close_others"`
+		CloseBlocks []string   `json:"close_blocks"`
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -133,15 +135,29 @@ func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, bad
 	}
+	closing := map[string]bool{}
+	for _, id := range req.CloseBlocks {
+		switch {
+		case have[id] == nil:
+			bad = proto.Errorf("bad_request", "close_blocks: block %s is not in the window's tiled layout", id)
+		case used[id]:
+			bad = proto.Errorf("bad_request", "close_blocks: block %s is also placed", id)
+		}
+		if bad != nil {
+			s.mu.Unlock()
+			return nil, bad
+		}
+		closing[id] = true
+	}
 	var others []*Block
 	for _, b := range w.Root.leaves(nil) {
 		if !used[b.ID] {
+			if !closing[b.ID] {
+				s.mu.Unlock()
+				return nil, proto.Errorf("bad_request", "the layout leaves out block %s: place it, or list it in close_blocks to close it", b.ID)
+			}
 			others = append(others, b)
 		}
-	}
-	if len(others) > 0 && !req.CloseOthers {
-		s.mu.Unlock()
-		return nil, proto.Errorf("bad_request", "the layout leaves out block %s: place it, or pass close_others to close it", others[0].ID)
 	}
 	floating := 0
 	for _, l := range w.Floating {

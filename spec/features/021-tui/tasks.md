@@ -101,7 +101,7 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
 - [x] T18 applying a template to a tab or session (TUI-TPL-003)
   - Server: `nemo.window.apply_layout` swaps a window's tiled layout in one revision (one
     session_view_changed); named blocks keep their programs, new ones start, left-out ones are refused
-    or closed with `close_others`. Floating layers stay. Refused requests change nothing.
+    unless listed in `close_blocks` (only the panes the client saw, so none is closed unseen). Floating layers stay. Refused requests change nothing.
   - clientcore: MatchPanes (label, then order), ApplyLayout (kept panes stacked at the right, sharing
     by count), ApplyToWindow (plus the tab's label), ApplyToSession (tabs by label, then order; extra
     template tabs open new).

@@ -247,7 +247,8 @@ Verification: unit
 A template describes a tab or a whole session: its windows, each window's splits and ratios, and each
 pane's command, working directory, environment and label. Templates may take arguments (for example a
 project directory) that their fields use. A command given as one string is run by `sh -c`, and an
-argument's value goes into it quoted as one word (so `ls {dir}`, not `ls "{dir}"`). Templates are declared in the client file, for this UI on every
+argument's value goes into it quoted as one word (so `ls {dir}`, not `ls "{dir}"`); in a command given
+as a list, values go in as they are. Templates are declared in the client file, for this UI on every
 server, or in init.lua (`rex.template{…}`), for every client of that server. The finder shows both,
 marking which is which; a client template wins over a server one of the same name. The server lists
 its templates with `nemo.template.list`, and Lua run against it (actions, `nemo do -e`) opens them with
@@ -270,9 +271,10 @@ clients see one change. Applying to a whole session does the same for each of it
 A session template given to `ui.apply_template` applies to the session: each of its tabs goes to the tab
 of that label, else to the next tab left, and tabs it has beyond the session's open as new ones; tabs it
 does not reach stay as they were. Moving panes in one step needs nemo's own server method
-`nemo.window.apply_layout` (`{session_id, window_id, layout, close_others}`, where a leaf is a
+`nemo.window.apply_layout` (`{session_id, window_id, layout, close_blocks}`, where a leaf is a
 `block_id` the window's tiled layer has or a new `block`, and every block of that layer must be placed
-unless `close_others`); against Rex the action says it cannot.
+or listed in `close_blocks`, so a pane another client added meanwhile is never closed unseen); against
+Rex the action says it cannot.
 
 ## Plugins
 

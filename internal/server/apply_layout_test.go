@@ -11,7 +11,7 @@ import (
 
 // nemo.window.apply_layout lays a window out anew in one step: the blocks
 // it names keep their programs, new ones start, and the ones it leaves
-// out are an error or, with close_others, closed.
+// out are an error unless close_blocks lists them.
 //
 // covers: TUI-TPL-003
 func TestApplyLayout(t *testing.T) {
@@ -44,7 +44,7 @@ func TestApplyLayout(t *testing.T) {
 		BlockIDs []string `json:"block_ids"`
 		Revision int64    `json:"revision"`
 	}
-	c.call(ApplyLayoutMethod, map[string]any{"session_id": sid, "window_id": winA, "layout": layout, "close_others": true}, &out)
+	c.call(ApplyLayoutMethod, map[string]any{"session_id": sid, "window_id": winA, "layout": layout, "close_blocks": []string{id["a"]}}, &out)
 	if len(out.BlockIDs) != 1 || out.Revision != v.Revision+1 {
 		t.Errorf("reply %+v (revision before %d)", out, v.Revision)
 	}
@@ -67,18 +67,29 @@ func TestApplyLayout(t *testing.T) {
 	}
 
 	// Mistakes change nothing.
+	n := v.Windows[0].Layers[0].Blocks
+	var idN string
+	for _, b := range n {
+		if b.Label == "n" {
+			idN = b.BlockID
+		}
+	}
 	for _, tc := range []struct {
 		layout any
-		others bool
+		close  []string
 		want   string
 	}{
-		{map[string]any{"block_id": id["b"]}, false, "leaves out block " + id["c"]},
-		{map[string]any{"block_id": id["d"]}, true, "is not in the window's tiled layout"},
-		{map[string]any{"split": map[string]any{"direction": "vertical", "before": map[string]any{"block_id": id["b"]}, "after": map[string]any{"block_id": id["b"]}}}, true, "placed twice"},
-		{map[string]any{"split": map[string]any{"direction": "sideways", "before": map[string]any{"block_id": id["b"]}, "after": map[string]any{"block_id": id["c"]}}}, true, "neither horizontal nor vertical"},
-		{map[string]any{}, true, "exactly one of block_id, block or split"},
+		// A pane the caller did not list (as if added since it looked) is
+		// refused, not closed.
+		{map[string]any{"block_id": id["b"]}, []string{id["c"]}, "leaves out block " + idN},
+		{map[string]any{"block_id": id["b"]}, []string{id["c"], id["b"]}, "is also placed"},
+		{map[string]any{"block_id": id["b"]}, []string{id["d"]}, "close_blocks: block " + id["d"] + " is not in"},
+		{map[string]any{"block_id": id["d"]}, nil, "is not in the window's tiled layout"},
+		{map[string]any{"split": map[string]any{"direction": "vertical", "before": map[string]any{"block_id": id["b"]}, "after": map[string]any{"block_id": id["b"]}}}, nil, "placed twice"},
+		{map[string]any{"split": map[string]any{"direction": "sideways", "before": map[string]any{"block_id": id["b"]}, "after": map[string]any{"block_id": id["c"]}}}, nil, "neither horizontal nor vertical"},
+		{map[string]any{}, nil, "exactly one of block_id, block or split"},
 	} {
-		err := c.callErr(ApplyLayoutMethod, map[string]any{"session_id": sid, "window_id": winA, "layout": tc.layout, "close_others": tc.others})
+		err := c.callErr(ApplyLayoutMethod, map[string]any{"session_id": sid, "window_id": winA, "layout": tc.layout, "close_blocks": tc.close})
 		if err == nil || !strings.Contains(err.Message, tc.want) {
 			t.Errorf("%v: %v, want %q", tc.layout, err, tc.want)
 		}

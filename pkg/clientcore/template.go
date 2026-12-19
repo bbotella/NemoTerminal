@@ -787,7 +787,11 @@ func ApplyLayout(tw TemplateWindow, panes []Pane, closeExtra bool) map[string]an
 // ApplyToWindow lays window wid of session sid out as the expanded
 // template window tw says, its panes being panes in layout order.
 func ApplyToWindow(ctx context.Context, c Caller, sid, wid string, tw TemplateWindow, panes []Pane, closeExtra bool) error {
-	p := map[string]any{"session_id": sid, "window_id": wid, "layout": ApplyLayout(tw, panes, closeExtra), "close_others": closeExtra}
+	p := map[string]any{"session_id": sid, "window_id": wid, "layout": ApplyLayout(tw, panes, closeExtra)}
+	if _, extra := MatchPanes(tw, panes); closeExtra && len(extra) > 0 {
+		// Only the panes seen: one added since is refused, not closed.
+		p["close_blocks"] = extra
+	}
 	if err := c.Call(ctx, ApplyLayoutMethod, p, nil); err != nil {
 		return err
 	}
@@ -847,6 +851,7 @@ func ApplyToSession(ctx context.Context, c Caller, v View, t Template, closeExtr
 		}
 	}
 	var rest Template
+	done := 0
 	for i, tw := range t.Windows {
 		if target[i] < 0 {
 			rest.Windows = append(rest.Windows, tw)
@@ -854,8 +859,12 @@ func ApplyToSession(ctx context.Context, c Caller, v View, t Template, closeExtr
 		}
 		w := v.Windows[target[i]]
 		if err := ApplyToWindow(ctx, c, v.SessionID, w.WindowID, tw, WindowPanes(w), closeExtra); err != nil {
+			if done > 0 {
+				return fmt.Errorf("%w (%d of the tabs before it were laid out)", err, done)
+			}
 			return err
 		}
+		done++
 	}
 	if len(rest.Windows) > 0 {
 		_, err := NewTabs(ctx, c, v.SessionID, rest)
