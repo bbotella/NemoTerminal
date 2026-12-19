@@ -202,3 +202,13 @@ func (e *Emulator) CheckState() error {
 	}
 	return nil
 }
+
+// ClearTouched forgets which lines of the current screen changed, so that
+// Touched reports only what changes after it (nemo's terminal UI reads
+// the screen this way).
+func (e *Emulator) ClearTouched() { e.scr.ClearTouched() }
+
+// IsWrittenSpace reports whether c is a space a program printed, which
+// carries an internal mark in its link parameters. Code that shows cells
+// drops the mark.
+func IsWrittenSpace(c *uv.Cell) bool { return c.Link.URL == "" && c.Link.Params == textMark }

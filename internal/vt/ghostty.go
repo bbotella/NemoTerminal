@@ -55,6 +55,7 @@ type ghosttyTerm struct {
 	osc    map[int]func([]byte)
 	inOSC  bool
 	oscBuf []byte
+	view   ghosttyView // View's render state
 }
 
 // maxOSCBytes bounds the OSC string Write keeps for a handler; a longer one
@@ -629,6 +630,7 @@ func (g *ghosttyTerm) Close() error {
 	if !g.closed {
 		g.closed = true
 		close(g.stop)
+		g.view.close()
 		g.t.Close()
 	}
 	g.mu.Unlock()

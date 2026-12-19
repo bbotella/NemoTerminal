@@ -114,6 +114,12 @@ type cvtTerm struct {
 	done       chan struct{}
 	theme      Theme
 	oscPalette map[int]color.Color // set by the program with OSC 4
+
+	// What View last saw, to tell when every row must be given again.
+	viewW, viewH int
+	viewAlt      bool
+	viewed       bool
+	viewRow      []Cell
 }
 
 // New returns a Terminal backed by the engine compiled in (Engine):
