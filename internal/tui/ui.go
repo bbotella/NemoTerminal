@@ -152,6 +152,7 @@ type UI struct {
 	holding    int            // actions running that the keys wait for (hold)
 	cfg        *config.Config // the client configuration
 	cfgStamp   fileStamp      // the file as it was last loaded
+	cfgSeq     int            // counts reloads, so an overtaken one is dropped
 	mouseOn    bool           // the outer terminal sends mouse reports
 	scroll     *scrollState   // scroll mode, when on
 	clip       string         // what was copied last (ui.paste)

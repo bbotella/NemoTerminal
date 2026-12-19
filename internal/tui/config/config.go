@@ -51,6 +51,9 @@ type Config struct {
 	// Removals the bindings below it that it takes away (TUI-CFG-004).
 	Bindings []keymatch.Binding
 	Removals []Removal
+	// Printed holds what the file passed to print, one entry a call: the UI
+	// shows the last, nemo config check --client lists them all.
+	Printed []string
 }
 
 // Removal takes away the bindings below the client file for keys (in a
@@ -123,6 +126,17 @@ func Parse(name string, src []byte) (*Config, error) {
 	defer cancel()
 	L.SetContext(ctx)
 	openLibs(L)
+	// print would write onto the UI's screen; it collects instead.
+	L.SetGlobal("print", L.NewFunction(func(L *lua.LState) int {
+		parts := make([]string, L.GetTop())
+		for i := range parts {
+			parts[i] = L.ToStringMeta(L.Get(i + 1)).String()
+		}
+		if len(c.Printed) < 100 {
+			c.Printed = append(c.Printed, strings.Join(parts, "\t"))
+		}
+		return 0
+	}))
 	l := &loader{c: c, L: L}
 	l.install()
 	fn, err := L.Load(bytes.NewReader(src), name)

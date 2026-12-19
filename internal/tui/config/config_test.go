@@ -5,9 +5,11 @@ package config
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +207,29 @@ func TestLoadAndPath(t *testing.T) {
 	c, err = Load(p)
 	if err != nil || !c.Exists || c.Settings.Mouse || c.Path != p {
 		t.Fatalf("file: %+v %v", c, err)
+	}
+}
+
+// print must not write to stdout, which under nemo attach is the UI's
+// screen; it collects what it is given.
+func TestPrintCollects(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	c, err := Parse("client.lua", []byte(`print("hello", 2) print(nil)`))
+	os.Stdout = old
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("print wrote %q to stdout", out)
+	}
+	if want := []string{"hello\t2", "nil"}; !slices.Equal(c.Printed, want) {
+		t.Errorf("Printed = %q, want %q", c.Printed, want)
 	}
 }

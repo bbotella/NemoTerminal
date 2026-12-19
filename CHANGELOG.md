@@ -23,7 +23,8 @@ Other changes:
   server's keymap (or taking defaults away), and `settings.prefix`, which gives each default binding a
   form after a prefix key. It is loaded again when saved and with `ui.reload_config`; a mistake is
   reported with its line and the configuration before stays. New commands: `nemo config client` and
-  `nemo config check --client`.
+  `nemo config check --client`. `print` in the file shows its last line in the status bar, and the check
+  lists every line, rather than writing onto the screen.
 - In the terminal UI: scroll mode over a pane's history (the wheel, ctrl+shift+h), with search,
   selection by character, word, line or block, by keys or by dragging, and copying to the clipboard
   (OSC 52) and to ctrl+shift+y. Its keys are bindings in the keymap mode `scroll`.

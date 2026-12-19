@@ -48,15 +48,33 @@ func (u *UI) loadConfig() {
 		return
 	}
 	u.cfg = c
+	if n := len(c.Printed); n > 0 {
+		u.say(c.Printed[n-1])
+	}
 }
 
-// reloadConfig reads the file again and applies it, or says why not.
+// reloadConfig reads the file again, off the loop since a slow file may
+// take up to the run limit, and then applies it or says why not. A load
+// that a later one overtook is dropped.
 func (u *UI) reloadConfig() {
 	if u.o.ConfigPath == "" {
 		return
 	}
-	u.cfgStamp = stamp(u.o.ConfigPath)
-	c, err := config.Load(u.o.ConfigPath)
+	u.cfgSeq++
+	seq, path := u.cfgSeq, u.o.ConfigPath
+	u.cfgStamp = stamp(path)
+	go func() {
+		c, err := config.Load(path)
+		u.post(func() {
+			if seq == u.cfgSeq {
+				u.applyConfig(c, err)
+			}
+		})
+	}()
+}
+
+// applyConfig puts a loaded configuration in place.
+func (u *UI) applyConfig(c *config.Config, err error) {
 	if err != nil {
 		u.say(u.text("message.config_error", "error", err.Error()))
 		return
@@ -77,7 +95,11 @@ func (u *UI) reloadConfig() {
 	}
 	u.reconcile()
 	u.refetchKeymap()
-	u.say(u.text("message.config_loaded", "path", u.o.ConfigPath))
+	if n := len(c.Printed); n > 0 {
+		u.say(c.Printed[n-1])
+	} else {
+		u.say(u.text("message.config_loaded", "path", u.o.ConfigPath))
+	}
 }
 
 // refetchKeymap declares the bindings again, after they changed.

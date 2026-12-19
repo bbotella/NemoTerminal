@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	tuiconfig "github.com/bbotella/NemoTerminal/internal/tui/config"
-	"github.com/bbotella/NemoTerminal/internal/vt"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +16,8 @@ import (
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/resume/rules"
 	"github.com/bbotella/NemoTerminal/internal/tui"
+	tuiconfig "github.com/bbotella/NemoTerminal/internal/tui/config"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
 )
@@ -44,16 +44,17 @@ func checkClientConfig(w io.Writer, p string, asJSON bool) error {
 	c, err := tuiconfig.Load(p)
 	if asJSON {
 		out := struct {
-			Path     string `json:"path"`
-			Exists   bool   `json:"exists"`
-			Bindings int    `json:"bindings"`
-			Removals int    `json:"removals"`
-			Error    string `json:"error,omitempty"`
+			Path     string   `json:"path"`
+			Exists   bool     `json:"exists"`
+			Bindings int      `json:"bindings"`
+			Removals int      `json:"removals"`
+			Printed  []string `json:"printed,omitempty"`
+			Error    string   `json:"error,omitempty"`
 		}{Path: p}
 		if err != nil {
 			out.Error = err.Error()
 		} else {
-			out.Exists, out.Bindings, out.Removals = c.Exists, len(c.Bindings), len(c.Removals)
+			out.Exists, out.Bindings, out.Removals, out.Printed = c.Exists, len(c.Bindings), len(c.Removals), c.Printed
 		}
 		if perr := printJSON(w, out); perr != nil {
 			return perr
@@ -62,6 +63,9 @@ func checkClientConfig(w io.Writer, p string, asJSON bool) error {
 		fmt.Fprintf(w, "path: %s\nerror: %v\n", p, err)
 	} else {
 		fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\n", p, yesNo(c.Exists), len(c.Bindings), len(c.Removals))
+		for _, s := range c.Printed {
+			fmt.Fprintf(w, "print: %s\n", s)
+		}
 	}
 	if err != nil {
 		return errConfig

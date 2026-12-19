@@ -93,6 +93,9 @@ type Pane struct {
 	gen      int // counts streams, so a stale reader's end is ignored
 	closed   bool
 
+	resizeNext *resizeReq // the latest size waiting for the block, sent in order
+	resizing   bool       // a goroutine is sending resizeNext
+
 	pending atomic.Bool // a Screen notification nobody has looked at
 	input   chan []byte
 	done    chan struct{}
@@ -172,11 +175,17 @@ func (p *Pane) run(op Opener, gen int) {
 			return
 		}
 		p.data = d
-		cols, rows, sized := p.cols, p.rows, p.sized
+		// The block takes the pane's size (ATTACH-SIZE-001 rules apply),
+		// through the same queue as Resize so the two keep their order.
+		start := false
+		if p.sized {
+			p.resizeNext = &resizeReq{d, p.cols, p.rows}
+			start = !p.resizing
+			p.resizing = true
+		}
 		p.mu.Unlock()
-		// The block takes the pane's size (ATTACH-SIZE-001 rules apply).
-		if sized {
-			_ = d.Resize(context.Background(), cols, rows)
+		if start {
+			go p.sendResizes()
 		}
 		retry, err := p.read(d, gen)
 		if !retry {
@@ -318,13 +327,41 @@ func (p *Pane) Resize(cols, rows int) {
 	p.mu.Unlock()
 	t.Resize(cols, rows)
 	if d != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), p.o.Timeout)
-			defer cancel()
-			_ = d.Resize(ctx, cols, rows)
-		}()
+		p.mu.Lock()
+		p.resizeNext = &resizeReq{d, cols, rows}
+		start := !p.resizing
+		p.resizing = true
+		p.mu.Unlock()
+		if start {
+			go p.sendResizes()
+		}
 	}
 	p.changed()
+}
+
+type resizeReq struct {
+	d          *clientcore.DataConn
+	cols, rows int
+}
+
+// sendResizes asks the block for each size in turn, skipping any that a
+// newer one replaced while the last was in flight, so the block ends at
+// the size asked last.
+func (p *Pane) sendResizes() {
+	for {
+		p.mu.Lock()
+		r := p.resizeNext
+		p.resizeNext = nil
+		if r == nil {
+			p.resizing = false
+			p.mu.Unlock()
+			return
+		}
+		p.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), p.o.Timeout)
+		_ = r.d.Resize(ctx, r.cols, r.rows)
+		cancel()
+	}
 }
 
 // View calls f with the rows that changed since the last View, or every
