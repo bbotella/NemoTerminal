@@ -55,6 +55,16 @@ Verification: unit
 `internal/server`, `internal/vt`, `internal/persist` or `internal/lua`. A test walks the
 import graph and fails if they do.
 
+## ARCH-BOUNDARY-002: the terminal UI is a client
+Verification: unit
+`internal/tui` and the packages under it, and every package they import from this module, MAY import only
+`pkg/…`, `internal/tui/…`, `internal/vt` (with `third_party/cvt`), `internal/keymatch`, `internal/keyenc`
+and `internal/sockbuf`. The terminal UI reaches the server only through the wire protocol, like any
+other client, and the code it does not need for drawing can move to the client core used by the native
+apps. A test lists the UI's dependencies, for builds with and without the `ghostty` tag, and fails on any
+other package of this module. A package the UI comes to need is moved to the allowed set, or below
+`pkg/`, not added to the list for convenience.
+
 ## ARCH-ATTACH-001: detaching never closes a block
 Verification: conformance
 When `nemo attach` exits for any reason (SIGHUP, the Ghostty split closing, connection loss), the block it
@@ -77,6 +87,7 @@ showed MUST keep running on the server.
 | `internal/cli` | Commands generated from `spec/cli/commands.yaml` | clientcore, terminfo |
 | `internal/attach` | Single-pane relay | clientcore |
 | `internal/ghostty` | AppleScript bridge; builds on every platform, `nemo ghostty` refuses to run off macOS | clientcore |
+| `internal/tui` | The full-session terminal UI (021) | proto, clientcore, vt, keymatch, keyenc, sockbuf (ARCH-BOUNDARY-002) |
 
 ## Spikes before feature specs are finalised
 | ID | Question | Settled by |

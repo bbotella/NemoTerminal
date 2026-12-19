@@ -49,6 +49,12 @@ The validation infrastructure is built first, so every later feature starts by w
 - [x] **018-terminfo**: `nemo terminfo status|setup|remove|show`, nemo's own `xterm-rex` entry, and the TERM
   a new pane gets.
 
+## M5: a full-session terminal UI (Option A)
+- [ ] **021-tui**: `nemo attach` without `-b`: the whole session in one terminal, drawn from the
+  client's own VT engines, with tabs, splits, floating layers, scrollback and copy, mouse, a command
+  palette, templates, plugins and text configuration. It is a client of the server, kept apart by
+  ARCH-BOUNDARY-002, and the first user of the client core the native apps will share.
+
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:

@@ -22,7 +22,7 @@ withdrawn requirement keeps its ID and is marked `withdrawn`.
 
 Areas: `ARCH`, `PROTO` (control RPC), `DATA` (block stream), `OSC7501`, `OSC7577`, `CLI`, `API`, `EVT`,
 `TERM` (terminal emulation), `PERSIST` (snapshot and restore), `RESUME`, `CFG` (init.lua), `LUA`, `KEY`,
-`ATTACH`, `GHOSTTY` (bridge), `SEC`, `OPS`.
+`ATTACH`, `GHOSTTY` (bridge), `TUI` (full-session terminal UI), `SEC`, `OPS`.
 
 Each requirement is written as:
 
