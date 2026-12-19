@@ -1,0 +1,50 @@
+# 021 tasks
+
+Tests first in each task. Each task is one or a few commits, each reviewed.
+
+## Foundations (shared with `attach -b`, the Ghostty bridge and the native apps)
+- [ ] T1 move the session view model from `internal/ghostty` to `pkg/clientcore` (bridge unchanged in
+  behaviour)
+- [ ] T2 move the key router from `internal/cli` to `internal/keymatch` (attach unchanged)
+- [ ] T3 `keyenc`: decode SGR mouse reports
+- [ ] T4 `vt`: screen read access for drawing (cells, cursor, dirty rows, mouse and paste modes), both
+  engines, with the same golden tests
+- [ ] T5 `clientcore`: the session follower: latest view and blocks, refetch on events, reconnect with the
+  token (TUI-OPEN-003)
+
+## A UI you can use
+- [ ] T6 `tui/pane`: data connection, engine, input, resize, exit (TUI-RENDER-001)
+- [ ] T7 `tui/layout`: tabs, status bar, sidebar, tiled panes, borders, zoom, layers, minimum size
+  (TUI-LAYOUT-001..005, TUI-RENDER-003)
+- [ ] T8 `tui/draw`: frame composition and flushing through ultraviolet, refresh interval, synchronized
+  output (TUI-RENDER-002)
+- [ ] T9 `tui/input` and the `ui.*` actions for windows, panes, focus, zoom, layers; default bindings
+  without a prefix; declared to the server (TUI-KEY-001..003)
+- [ ] T10 `nemo attach` without `-b`: open, detach, signals, nesting refused, reconnect
+  (TUI-OPEN-001..004); the fake-terminal test harness and first scenarios
+- [ ] T11 mouse (TUI-MOUSE-001, -002)
+
+## Finding and scrolling
+- [ ] T12 `tui/finder` and the palette; session, window, pane and template finders
+  (TUI-PALETTE-001, -002)
+- [ ] T13 scroll mode, search, selection and copy (TUI-SCROLL-001, -002, TUI-COPY-001)
+
+## Configuration and coming back
+- [ ] T14 `tui/config`: `client.lua`, settings, bindings, formats, reload, `config check --client`,
+  `config client` (TUI-CFG-001..004)
+- [ ] T15 `tui/state`: reopening where it was (TUI-STATE-001, -002)
+- [ ] T16 `nemo ghostty config`: the lines that free Ghostty's keys for the UI (TUI-KEY-003)
+
+## Templates
+- [ ] T17 templates in `client.lua` and `rex.template` on the server; new tab and session from a
+  template; `nemo new --template` (TUI-TPL-001, -002)
+- [ ] T18 applying a template to a tab or session (TUI-TPL-003)
+
+## Plugins
+- [ ] T19 server plugins: manifest, namespace, loading, limits (TUI-PLUG-001, -002, -004)
+- [ ] T20 client plugins: runtime, hooks, segments, finder sources, overlays (TUI-PLUG-001, -003, -004)
+- [ ] T21 `nemo plugin install|ls|update|remove|enable|disable` with the lock file (TUI-PLUG-005)
+
+## Finishing
+- [ ] T22 Rex servers: `rex.data.terminal.v1` panes in the libghostty-vt build
+- [ ] T23 README, CHANGELOG, help text; mark the requirements implemented
