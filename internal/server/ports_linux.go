@@ -78,14 +78,19 @@ func procEnded(pid int) bool {
 	if err != nil {
 		return os.IsNotExist(err)
 	}
-	// The state follows the command name, which is in parentheses and may
-	// itself hold them.
+	st := statState(b)
+	return st == 'Z' || st == 'X'
+}
+
+// statState is the state letter of a /proc/PID/stat line, 0 if there is
+// none. It follows the command name, which is in parentheses and may
+// itself hold them.
+func statState(b []byte) byte {
 	i := strings.LastIndexByte(string(b), ')')
 	if i < 0 || i+2 >= len(b) {
-		return false
+		return 0
 	}
-	st := b[i+2]
-	return st == 'Z' || st == 'X'
+	return b[i+2]
 }
 
 // listListeners finds the listening TCP sockets of pids from /proc/net and

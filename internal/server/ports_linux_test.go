@@ -25,8 +25,23 @@ func TestProcNetIP(t *testing.T) {
 	}
 }
 
-// A process that has ended but is not yet reaped has no descriptors to
-// read; the scan must not call itself partial for it.
+// covers: TERM-PORTS-001
+func TestStatState(t *testing.T) {
+	for in, want := range map[string]byte{
+		"123 (sleep) S 1 123": 'S',
+		"123 (a) b) Z 1 123":  'Z',
+		"123 (x (y)) X 1":     'X',
+		"123 (truncated":      0,
+		"123 (cut)":           0,
+	} {
+		if got := statState([]byte(in)); got != want {
+			t.Errorf("statState(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A process that has ended but is not yet reaped is seen as ended, and the
+// scan does not call itself partial for it.
 //
 // covers: TERM-PORTS-001
 func TestListListenersZombie(t *testing.T) {
