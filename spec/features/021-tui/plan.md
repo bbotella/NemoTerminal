@@ -9,7 +9,7 @@ server only through the wire protocol.
 |---|---|---|
 | `pkg/clientcore` | gains the session view model (moved from `internal/ghostty`) and a reconnecting session follower | proto, sockbuf |
 | `internal/keyenc` | gains SGR mouse report decoding next to its key decoder | — |
-| `internal/keymatch` | gains the key router now in `internal/cli/attach_keys.go`, so `attach -b` and the UI share it | keyenc, clientcore |
+| `internal/keymatch` | gains keymap fetching and the server side of performing a binding, now in `internal/cli/attach_keys.go`, so `attach -b` and the UI share them | keyenc, clientcore |
 | `internal/vt` | gains read access to the screen for drawing: cells, cursor, dirty rows, mouse modes | — |
 | `internal/tui/pane` | one pane: its data connection, its VT engine, input, resize, reconnect | clientcore, vt |
 | `internal/tui/layout` | turns a session view and a terminal size into rectangles: tabs, sidebar, status bar, panes, borders, layers | clientcore |

@@ -5,7 +5,8 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
 ## Foundations (shared with `attach -b`, the Ghostty bridge and the native apps)
 - [x] T1 move the session view model from `internal/ghostty` to `pkg/clientcore` (bridge unchanged in
   behaviour)
-- [ ] T2 move the key router from `internal/cli` to `internal/keymatch` (attach unchanged)
+- [x] T2 move keymap fetching and the server side of performing a binding from `internal/cli` to
+  `internal/keymatch` (attach unchanged; the UI gets its own router in T9)
 - [ ] T3 `keyenc`: decode SGR mouse reports
 - [ ] T4 `vt`: screen read access for drawing (cells, cursor, dirty rows, mouse and paste modes), both
   engines, with the same golden tests

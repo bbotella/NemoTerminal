@@ -22,30 +22,14 @@ import (
 // for the rest before it counts as typed by itself.
 const escFlushDelay = 30 * time.Millisecond
 
-// sendKeyAction is the client action attach performs itself: it types a
-// key into the pane.
-const sendKeyAction = "pane.send_key"
-
-// attachKeymap is the part of client.keymap that attach reads.
-type attachKeymap struct {
-	keymatch.Keymap
-	Actions []struct {
-		Name string `json:"name"`
-	} `json:"actions"`
-}
-
 // fetchKeymap asks the server for this client's keymap. It returns nil
 // when nothing is bound, so that attach keeps the raw relay.
 func fetchKeymap(ctx context.Context, c *clientcore.Conn) *keymatch.Matcher {
-	var km attachKeymap
-	if err := c.Call(ctx, "client.keymap", map[string]any{"server_actions": "all"}, &km); err != nil || len(km.Bindings) == 0 {
+	km, m, err := keymatch.FetchKeymap(ctx, c)
+	if err != nil || len(km.Bindings) == 0 {
 		return nil
 	}
-	can := map[string]bool{"client.key.forward": true, sendKeyAction: true}
-	for _, a := range km.Actions {
-		can[a.Name] = true
-	}
-	return keymatch.New(km.Keymap, func(a string) bool { return can[a] })
+	return m
 }
 
 // keyRouter turns attach input into block input and API calls.
@@ -130,29 +114,7 @@ func (r *keyRouter) perform(ctx context.Context, k keyenc.Key, res keymatch.Resu
 	if err := r.flush(ctx); err != nil {
 		return err
 	}
-	b := res.Binding
-	switch b.Action {
-	case "client.key.forward":
-		req := map[string]any{"session_id": r.sessionID, "block_id": r.blockID, "key": k}
-		if len(res.Prefix) > 0 {
-			req["prefix"] = res.Prefix
-		}
-		_ = r.c.Call(ctx, "client.key", req, nil)
-	case sendKeyAction:
-		var args struct {
-			Key string `json:"key"`
-		}
-		_ = json.Unmarshal(b.Args, &args)
-		if ev, err := clientcore.ParseKey(args.Key); err == nil {
-			r.out.Write(keyenc.Encode(keyenc.Key(ev)))
-		}
-	default:
-		req := map[string]any{"action": b.Action, "session_id": r.sessionID, "block_id": r.blockID}
-		if len(b.Args) > 0 {
-			req["args"] = b.Args
-		}
-		_ = r.c.Call(ctx, "client.action", req, nil)
-	}
+	r.out.Write(keymatch.PerformServer(ctx, r.c, r.sessionID, r.blockID, k, res))
 	return nil
 }
 
