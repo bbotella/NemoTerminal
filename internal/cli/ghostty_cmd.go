@@ -39,6 +39,7 @@ func newGhosttyCmd(g *globals) *cobra.Command {
 	}
 	c.Flags().StringVarP(&sess, "session", "s", "", "show session SESSION")
 	c.Flags().BoolVar(&once, "once", false, "mirror the current layout and exit instead of following changes")
+	c.AddCommand(newGhosttyConfigCmd())
 	return c
 }
 

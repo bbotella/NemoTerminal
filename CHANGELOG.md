@@ -34,6 +34,9 @@ Other changes:
   you; `settings.save_clip = false` leaves the copy buffer out. After a crash (not a closed terminal,
   which detaches cleanly) the UI also offers the server its reconnect token, taking back its client
   while the server still holds it.
+- `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
+  the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
+  binds; `--all` lists every cmd and ctrl+shift key of the UI.
 - In the terminal UI, resizing quickly can no longer leave a pane's program at an older size.
 - A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
   reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as

@@ -72,7 +72,13 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     lines are counted from the top of the history, so new output does not move it.
   - The token is cleared on a clean end and skipped while the saving PID lives (SRV-CLIENT-005 takes
     back connected clients too).
-- [ ] T16 `nemo ghostty config`: the lines that free Ghostty's keys for the UI (TUI-KEY-003)
+- [x] T16 `nemo ghostty config`: the lines that free Ghostty's keys for the UI (TUI-KEY-003)
+  - Asks `ghostty +list-keybinds --plain` (the bindings in effect, the user's config included) and
+    prints `keybind = TRIGGER=unbind` for each first key of a UI binding outside modes that uses cmd
+    or ctrl+shift (or ctrl+tab) and that Ghostty binds to an action. Without a Ghostty, or with
+    `--all`, every such key. Ghostty's `+validate-config` accepts both outputs.
+  - Not checked by hand yet: that Ghostty 1.4 then sends the unbound cmd keys to the program
+    through the kitty protocol, which the UI turns on.
 
 ## Templates
 - [ ] T17 templates in `client.lua` and `rex.template` on the server; new tab and session from a

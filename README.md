@@ -52,7 +52,10 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   named, the UI comes back to the session it showed last, with the sidebar as you left it, the
   palette's recent actions, what you copied, and scroll mode where it was. Closing the terminal detaches
   cleanly, as ctrl+shift+q does. What you copied is kept on disk, readable only by you, unless
-  `settings.save_clip = false`. `nemo attach -b PANE` shows a
+  `settings.save_clip = false`. A terminal may keep some of these keys for itself: in Ghostty, `nemo
+  ghostty config` prints the lines that hand them to the UI (cmd+t, cmd+d, cmd+w, cmd+shift+p and
+  others; they then apply to every Ghostty window, so keep them in a file of their own and add it with
+  `config-file`). In other terminals, unbind the same keys in their settings. `nemo attach -b PANE` shows a
   single pane instead. Still in progress: see
   `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and

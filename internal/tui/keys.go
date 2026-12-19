@@ -16,6 +16,10 @@ import (
 // bottom of the stack, under init.lua (CFG-KEYMAP-002).
 const DefaultsLayer = "nemo ui defaults"
 
+// DefaultBindings are the UI's default key bindings, as the defaults
+// layer of its keymap declares them.
+func DefaultBindings() []keymatch.Binding { return defaultBindings() }
+
 // Default bindings use cmd (super) and ctrl+shift, keys programs in a
 // terminal practically never get, so there is no prefix key
 // (TUI-KEY-003). Both reach the UI only through the kitty keyboard
