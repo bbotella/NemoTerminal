@@ -85,6 +85,7 @@ type (
 const (
 	timerFrame = iota
 	timerEsc
+	timerPaste
 	timerClock
 )
 
@@ -121,6 +122,7 @@ type UI struct {
 	pacer      draw.Pacer
 	frameTimer *time.Timer
 	escTimer   *time.Timer
+	pasteTimer *time.Timer
 
 	snapMu sync.Mutex
 	snap   struct {
@@ -237,6 +239,9 @@ func (u *UI) handle(m any) {
 		case timerEsc:
 			u.escTimer = nil
 			u.input(u.router.Flush())
+		case timerPaste:
+			u.pasteTimer = nil
+			u.input(u.router.EndPaste())
 		}
 	case paneMsg:
 		u.paneChanged(m)
@@ -611,9 +616,19 @@ func (u *UI) dirty() {
 	u.frameTimer = time.AfterFunc(wait, func() { u.post(timerMsg(timerFrame)) })
 }
 
+// armEsc starts the timers that end what the input left open: a lone
+// ESC, and a paste whose end marker may never come (restarted by each
+// read while it lasts).
 func (u *UI) armEsc() {
-	if u.router.Pending() && u.escTimer == nil {
+	if u.router.Pending() && !u.router.Pasting() && u.escTimer == nil {
 		u.escTimer = time.AfterFunc(input.EscDelay, func() { u.post(timerMsg(timerEsc)) })
+	}
+	if u.pasteTimer != nil {
+		u.pasteTimer.Stop()
+		u.pasteTimer = nil
+	}
+	if u.router.Pasting() {
+		u.pasteTimer = time.AfterFunc(input.PasteDelay, func() { u.post(timerMsg(timerPaste)) })
 	}
 }
 

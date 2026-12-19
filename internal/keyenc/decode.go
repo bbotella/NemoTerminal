@@ -137,6 +137,22 @@ func (d *Decoder) Flush() []Token {
 	return []Token{{Kind: TokRaw, Raw: b}}
 }
 
+// EndPaste gives up on a bracketed paste whose end marker has not come:
+// the bytes kept back are returned as its last part, and what follows is
+// read as keys again. It returns nil when no paste is open.
+func (d *Decoder) EndPaste() []Token {
+	if !d.inPaste {
+		return nil
+	}
+	d.inPaste = false
+	b := clone(d.buf)
+	d.buf = nil
+	return []Token{{Kind: TokPaste, Raw: b}}
+}
+
+// InPaste reports whether a bracketed paste is open.
+func (d *Decoder) InPaste() bool { return d.inPaste }
+
 func clone(b []byte) []byte { return append([]byte(nil), b...) }
 
 func press(code string, m Mods, text string, cp rune) Key {

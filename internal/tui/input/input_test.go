@@ -114,3 +114,58 @@ func TestEscape(t *testing.T) {
 		t.Fatalf("flushed ESC: %+v", evs)
 	}
 }
+
+// covers: TUI-KEY-001
+func TestPasteCannotEndItself(t *testing.T) {
+	// Taking out the inner marker joins the outer pieces into a new one.
+	text := []byte("a\x1b[20\x1b[201~1~b\x1b[2\x1b[200~00~c")
+	got := PasteBytes(text, true)
+	inner := got[len(pasteStart) : len(got)-len(pasteEnd)]
+	if bytes.Contains(inner, pasteEnd) || bytes.Contains(inner, pasteStart) {
+		t.Errorf("a marker is left inside the paste: %q", got)
+	}
+}
+
+// covers: TUI-KEY-001
+func TestPasteWithoutEnd(t *testing.T) {
+	r := New(matcher(bind("ui.palette", "p")))
+	evs := r.Feed([]byte("\x1b[200~lost end"))
+	if len(evs) != 0 || !r.Pasting() {
+		t.Fatalf("open paste: %+v", evs)
+	}
+	evs = r.EndPaste()
+	if len(evs) != 1 || evs[0].Kind != Paste || string(evs[0].Text) != "lost end" || r.Pasting() {
+		t.Fatalf("ended paste: %+v", evs)
+	}
+	// Keys work again after it.
+	if evs := r.Feed([]byte("p")); len(evs) != 1 || evs[0].Kind != Perform {
+		t.Errorf("after the paste: %+v", evs)
+	}
+	// A huge paste comes out in parts.
+	r.Feed([]byte("\x1b[200~"))
+	big := bytes.Repeat([]byte("x"), MaxPaste+10)
+	evs = r.Feed(big)
+	evs = append(evs, r.Feed([]byte("\x1b[201~"))...)
+	total := 0
+	for _, e := range evs {
+		if e.Kind != Paste || len(e.Text) > MaxPaste {
+			t.Fatalf("part %+v", e.Kind)
+		}
+		total += len(e.Text)
+	}
+	if len(evs) < 2 || total != len(big) {
+		t.Errorf("%d parts, %d bytes, want %d", len(evs), total, len(big))
+	}
+	// And so does one whose end comes in the same read.
+	evs = r.Feed(append(append([]byte("\x1b[200~"), big...), "\x1b[201~"...))
+	total = 0
+	for _, e := range evs {
+		if e.Kind != Paste || len(e.Text) > MaxPaste {
+			t.Fatalf("part %v of %d bytes", e.Kind, len(e.Text))
+		}
+		total += len(e.Text)
+	}
+	if total != len(big) {
+		t.Errorf("%d bytes, want %d", total, len(big))
+	}
+}

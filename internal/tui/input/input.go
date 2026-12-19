@@ -19,6 +19,14 @@ import (
 // it counts as the Escape key.
 const EscDelay = 30 * time.Millisecond
 
+// PasteDelay is how long a bracketed paste may go without input before it
+// is taken as ended, its end marker lost; call EndPaste then.
+const PasteDelay = 2 * time.Second
+
+// MaxPaste is the most a Paste event holds; a longer paste comes as
+// several.
+const MaxPaste = 8 << 20
+
 // Kind says what an Event is.
 type Kind int
 
@@ -85,6 +93,21 @@ func (r *Router) Pending() bool { return r.dec.Pending() }
 // Flush takes what is pending as it stands: a lone ESC is the Escape key.
 func (r *Router) Flush() []Event { return r.events(r.dec.Flush()) }
 
+// Pasting reports whether a bracketed paste is open.
+func (r *Router) Pasting() bool { return r.pasting || r.dec.InPaste() }
+
+// EndPaste ends an open paste whose end marker never came: what was
+// gathered comes out as a Paste, and what follows is read as keys.
+func (r *Router) EndPaste() []Event {
+	out := r.events(r.dec.EndPaste())
+	if r.pasting {
+		r.pasting = false
+		out = append(out, Event{Kind: Paste, Text: append([]byte(nil), r.paste.Bytes()...)})
+		r.paste.Reset()
+	}
+	return out
+}
+
 var (
 	pasteStart = []byte("\x1b[200~")
 	pasteEnd   = []byte("\x1b[201~")
@@ -104,11 +127,17 @@ func (r *Router) events(toks []keyenc.Token) []Event {
 			if bytes.HasSuffix(raw, pasteEnd) {
 				r.paste.Write(bytes.TrimSuffix(raw, pasteEnd))
 				r.pasting = false
+				for r.paste.Len() > MaxPaste {
+					out = append(out, Event{Kind: Paste, Text: append([]byte(nil), r.paste.Next(MaxPaste)...)})
+				}
 				out = append(out, Event{Kind: Paste, Text: append([]byte(nil), r.paste.Bytes()...)})
 				r.paste.Reset()
 				continue
 			}
 			r.paste.Write(raw)
+			for r.paste.Len() >= MaxPaste {
+				out = append(out, Event{Kind: Paste, Text: append([]byte(nil), r.paste.Next(MaxPaste)...)})
+			}
 		case keyenc.TokMouse:
 			out = append(out, Event{Kind: Mouse, Mouse: t.Mouse, Raw: t.Raw})
 		case keyenc.TokKey:
@@ -164,8 +193,12 @@ func kitty(raw []byte) bool {
 // paste markers when the program asked for them, and without any marker
 // of its own inside, so the paste cannot end itself early.
 func PasteBytes(text []byte, bracketed bool) []byte {
-	text = bytes.ReplaceAll(text, pasteEnd, nil)
-	text = bytes.ReplaceAll(text, pasteStart, nil)
+	// Removing one marker can join the bytes around it into another, so
+	// remove until none is left.
+	for bytes.Contains(text, pasteEnd) || bytes.Contains(text, pasteStart) {
+		text = bytes.ReplaceAll(text, pasteEnd, nil)
+		text = bytes.ReplaceAll(text, pasteStart, nil)
+	}
 	if !bracketed {
 		return text
 	}
