@@ -62,6 +62,8 @@ cli run -s work --label one -- $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s 
 until 5s '^active ' cli forward ls -s work
 cli forward ls -s work
 stdoutvar IN '127\.0\.0\.1:(\d+) +127\.0\.0\.1:'$E_PORT' '
+# The server scans for listeners on its own schedule: wait until it has seen this one.
+until 10s '"port": ?'$IN'\b' cli block call -s work -b one ports
 exec $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward open -s work --url-only one &web&
 until 5s '127\.0\.0\.1:\d+ +127\.0\.0\.1:'$IN' ' cli forward ls -s work
 cli forward ls -s work
@@ -78,6 +80,7 @@ stdout '^http://localhost:'$OUT'$'
 # Several ports are listed for picking; none, or no terminal, is an error.
 cli run -s work --label two -- $NEMO_TEST_CLI -S $NEMO_TEST_SOCK forward new -s work -L 0:127.0.0.1:$E_PORT -L 0:127.0.0.1:$E_PORT
 until 5s '(?s)(127\.0\.0\.1:\d+ +127\.0\.0\.1:'$E_PORT' .*){3}' cli forward ls -s work
+until 10s '(?s)("port": ?\d+.*){2}' cli block call -s work -b two ports
 ! cli forward open -s work --url-only two
 stderr 'the programs in block "two" listen on 2 ports; forward one with:'
 stderr '^  (rex|nemo) forward open 127\.0\.0\.1:[0-9]+  \(\S+\)$'

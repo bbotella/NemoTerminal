@@ -2,9 +2,9 @@
 # A server holds at most 64 sessions, a session 64 windows, a window 64 panes.
 
 # Too many windows or panes in one request: refused, and nothing is made.
-cli do -e 'local w = {} for i = 1, 65 do w[i] = {layout = {block = {flavor = "com.superlogical.terminal.shell", options = {command = {"/bin/sleep", "60"}}}}} end local _, err = rex.call("session.create", {label = "wide", initial_windows = w}) return err'
+cli --timeout 30s do -e 'local w = {} for i = 1, 65 do w[i] = {layout = {block = {flavor = "com.superlogical.terminal.shell", options = {command = {"/bin/sleep", "60"}}}}} end local _, err = rex.call("session.create", {label = "wide", initial_windows = w}) return err'
 stdout 'initial_windows\[64\]: limit reached: the session already has its maximum of 64 windows; close one before opening another \(status=409 code=conflict\)'
-cli do -e 'local function chain(n) local b = {block = {flavor = "com.superlogical.terminal.shell", options = {command = {"/bin/sleep", "60"}}}} if n == 1 then return b end return {split = {direction = "horizontal", before = b, after = chain(n - 1)}} end local _, err = rex.call("session.create", {label = "tall", initial_windows = {{layout = chain(65)}}}) return err'
+cli --timeout 30s do -e 'local function chain(n) local b = {block = {flavor = "com.superlogical.terminal.shell", options = {command = {"/bin/sleep", "60"}}}} if n == 1 then return b end return {split = {direction = "horizontal", before = b, after = chain(n - 1)}} end local _, err = rex.call("session.create", {label = "tall", initial_windows = {{layout = chain(65)}}}) return err'
 stdout 'initial_windows\[0\]: limit reached: window window:[0-9a-f-]+ would have 65 panes, more than its maximum of 64; close a pane or use another window \(status=409 code=conflict\)'
 cli ls -q
 ! stdout .
