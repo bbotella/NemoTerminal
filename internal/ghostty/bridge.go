@@ -5,109 +5,26 @@ package ghostty
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
 	"strings"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
-// View is the part of a session view (TREE-M-VIEW-001) the bridge uses.
-type View struct {
-	SessionID      string       `json:"session_id"`
-	ActiveWindowID string       `json:"active_window_id"`
-	Windows        []ViewWindow `json:"windows"`
-}
-
-type ViewWindow struct {
-	WindowID string      `json:"window_id"`
-	Focused  string      `json:"focused_block_id"`
-	Layers   []ViewLayer `json:"layers"`
-}
-
-type ViewLayer struct {
-	Kind   string `json:"kind"`
-	Layout *Node  `json:"layout"`
-}
-
-// Node is a layout node: a leaf with a block, or a split.
-type Node struct {
-	BlockID string `json:"block_id,omitempty"`
-	Split   *Split `json:"split,omitempty"`
-}
-
-// Split divides a node in two.
-type Split struct {
-	Direction string  `json:"direction"` // horizontal: side by side; vertical: stacked
-	Ratio     float64 `json:"ratio"`
-	Before    *Node   `json:"before"`
-	After     *Node   `json:"after"`
-}
-
-func (n *Node) firstLeaf() string {
-	for n != nil && n.Split != nil {
-		n = n.Split.Before
-	}
-	if n == nil {
-		return ""
-	}
-	return n.BlockID
-}
-
-func (n *Node) lastLeaf() string {
-	for n != nil && n.Split != nil {
-		n = n.Split.After
-	}
-	if n == nil {
-		return ""
-	}
-	return n.BlockID
-}
-
-func (w ViewWindow) tiled() *Node {
-	for _, l := range w.Layers {
-		if l.Kind == "tiled" || l.Kind == "" {
-			return l.Layout
-		}
-	}
-	return nil
-}
+// The bridge works on the session view model of the client core.
+type (
+	View       = clientcore.View
+	ViewWindow = clientcore.ViewWindow
+	ViewLayer  = clientcore.ViewLayer
+	Node       = clientcore.Node
+	Split      = clientcore.Split
+)
 
 // ParseView decodes a session view.
-func ParseView(raw []byte) (View, error) {
-	var v View
-	err := json.Unmarshal(raw, &v)
-	return v, err
-}
-
-// shape describes a split tree without its ratios: two trees with the same
-// shape show the same blocks in the same arrangement.
-func (n *Node) shape(b *strings.Builder) {
-	switch {
-	case n == nil:
-		b.WriteString("-")
-	case n.Split == nil:
-		b.WriteString(n.BlockID)
-	default:
-		b.WriteString("(" + n.Split.Direction + " ")
-		n.Split.Before.shape(b)
-		b.WriteString(" ")
-		n.Split.After.shape(b)
-		b.WriteString(")")
-	}
-}
-
-func (n *Node) leaves(out []string) []string {
-	switch {
-	case n == nil:
-	case n.Split == nil:
-		out = append(out, n.BlockID)
-	default:
-		out = n.Split.After.leaves(n.Split.Before.leaves(out))
-	}
-	return out
-}
+func ParseView(raw []byte) (View, error) { return clientcore.ParseView(raw) }
 
 // Size is a block's size as the server has it (terminal method "size"):
 // cells, and a cell's width and height in pixels.
@@ -170,14 +87,14 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	blocks := map[string]bool{}
 	work := false
 	for _, w := range v.Windows {
-		root := w.tiled()
+		root := w.Tiled()
 		if root == nil {
 			continue
 		}
 		var sb strings.Builder
-		root.shape(&sb)
+		root.Shape(&sb)
 		roots[w.WindowID], shapes[w.WindowID] = root, sb.String()
-		for _, id := range root.leaves(nil) {
+		for _, id := range root.Leaves(nil) {
 			blocks[id] = true
 		}
 		if b.shapes[w.WindowID] != shapes[w.WindowID] {
@@ -267,9 +184,9 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 	// in another window: syncing that window takes the block over.
 	b.left = map[string]bool{}
 	for id, old := range b.trees {
-		for _, blk := range old.leaves(nil) {
+		for _, blk := range old.Leaves(nil) {
 			_, ok := b.terms[blk]
-			if ok && b.owner[blk] == id && blocks[blk] && !roots[id].has(blk) {
+			if ok && b.owner[blk] == id && blocks[blk] && !roots[id].Has(blk) {
 				b.left[id] = true
 			}
 		}
@@ -285,7 +202,7 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 			return err
 		}
 		b.shapes[w.WindowID], b.trees[w.WindowID] = shapes[w.WindowID], root
-		for _, blk := range root.leaves(nil) {
+		for _, blk := range root.Leaves(nil) {
 			b.owner[blk] = w.WindowID
 		}
 		if err := b.applyRatios(ctx, root); err != nil {
@@ -305,7 +222,7 @@ func (b *Bridge) Sync(ctx context.Context, v View) error {
 		if w.WindowID != v.ActiveWindowID || w.Focused == "" || w.Focused == b.focused {
 			continue
 		}
-		if r := roots[w.WindowID]; r != nil && len(r.leaves(nil)) == 1 {
+		if r := roots[w.WindowID]; r != nil && len(r.Leaves(nil)) == 1 {
 			b.focused = w.Focused // a lone surface has the focus already
 			continue
 		}
@@ -383,7 +300,7 @@ func (b *Bridge) syncWindow(ctx context.Context, id string, root *Node) error {
 	// Splits cannot reproduce the tree: open the tab again, then close the
 	// old one (closing it first could close the window with it). The old
 	// tab's terminals close with it.
-	for _, blk := range append(root.leaves(nil), b.trees[id].leaves(nil)...) {
+	for _, blk := range append(root.Leaves(nil), b.trees[id].Leaves(nil)...) {
 		if b.owner[blk] == id {
 			delete(b.terms, blk)
 		}
@@ -397,7 +314,7 @@ func (b *Bridge) syncWindow(ctx context.Context, id string, root *Node) error {
 // newTab opens a tab (and the window, when there is none) for a session
 // window and builds its tree.
 func (b *Bridge) newTab(ctx context.Context, id string, root *Node) error {
-	first := root.firstLeaf()
+	first := root.FirstLeaf()
 	var tab, term string
 	var err error
 	if b.window == "" {
@@ -436,7 +353,7 @@ func (b *Bridge) build(ctx context.Context, n *Node, term string) error {
 	if n == nil || n.Split == nil {
 		return nil
 	}
-	first := n.Split.After.firstLeaf()
+	first := n.Split.After.FirstLeaf()
 	t2, err := b.G.Split(ctx, term, direction(n.Split.Direction, false), b.Attach(first))
 	if err != nil {
 		return fmt.Errorf("splitting for %s: %w", first, err)
@@ -459,7 +376,7 @@ func (b *Bridge) shown(blk string) bool {
 // being synced. A block that came from another window has none there yet.
 func (b *Bridge) knownIn(n *Node) int {
 	k := 0
-	for _, blk := range n.leaves(nil) {
+	for _, blk := range n.Leaves(nil) {
 		if b.shown(blk) {
 			k++
 		}
@@ -474,42 +391,9 @@ func (b *Bridge) knownIn(n *Node) int {
 // (Bridge.left).
 func (b *Bridge) kept(old, root *Node) bool {
 	var o, n strings.Builder
-	old.only(b.shown).shape(&o)
-	root.only(b.shown).shape(&n)
+	old.Only(b.shown).Shape(&o)
+	root.Only(b.shown).Shape(&n)
 	return o.String() == n.String()
-}
-
-func (n *Node) has(blk string) bool {
-	for _, l := range n.leaves(nil) {
-		if l == blk {
-			return true
-		}
-	}
-	return false
-}
-
-// only returns the tree with just the blocks keep accepts, closing up the
-// splits left with one side, as Ghostty does when a surface goes away.
-func (n *Node) only(keep func(string) bool) *Node {
-	switch {
-	case n == nil:
-		return nil
-	case n.Split == nil:
-		if keep(n.BlockID) {
-			return n
-		}
-		return nil
-	}
-	before, after := n.Split.Before.only(keep), n.Split.After.only(keep)
-	switch {
-	case before == nil:
-		return after
-	case after == nil:
-		return before
-	}
-	c := *n.Split
-	c.Before, c.After = before, after
-	return &Node{Split: &c}
 }
 
 // growable reports whether splitting terminals turns what Ghostty shows of
@@ -541,7 +425,7 @@ func (b *Bridge) grow(ctx context.Context, n *Node) error {
 	kb, ka := b.knownIn(s.Before), b.knownIn(s.After)
 	switch {
 	case kb > 0 && ka == 0:
-		first := s.After.firstLeaf()
+		first := s.After.FirstLeaf()
 		t, err := b.G.Split(ctx, b.terms[s.Before.BlockID], direction(s.Direction, false), b.Attach(first))
 		if err != nil {
 			return fmt.Errorf("splitting for %s: %w", first, err)
@@ -549,7 +433,7 @@ func (b *Bridge) grow(ctx context.Context, n *Node) error {
 		b.terms[first] = t
 		return b.build(ctx, s.After, t)
 	case ka > 0 && kb == 0:
-		first := s.Before.firstLeaf()
+		first := s.Before.FirstLeaf()
 		t, err := b.G.Split(ctx, b.terms[s.After.BlockID], direction(s.Direction, true), b.Attach(first))
 		if err != nil {
 			return fmt.Errorf("splitting for %s: %w", first, err)
@@ -575,7 +459,7 @@ func (b *Bridge) applyRatios(ctx context.Context, root *Node) error {
 	if b.Size == nil || root == nil || root.Split == nil {
 		return nil
 	}
-	for _, blk := range root.leaves(nil) {
+	for _, blk := range root.Leaves(nil) {
 		if _, ok := b.terms[blk]; !ok {
 			return nil // part of the tree is not shown
 		}
@@ -676,7 +560,7 @@ func (b *Bridge) settle(ctx context.Context, root *Node) (map[string]Size, error
 		}
 		now := map[string]Size{}
 		ready := true
-		for _, blk := range root.leaves(nil) {
+		for _, blk := range root.Leaves(nil) {
 			sz, err := b.Size(ctx, blk)
 			if err != nil {
 				// Best effort: a block can close while the view is

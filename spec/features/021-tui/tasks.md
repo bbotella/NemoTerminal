@@ -3,7 +3,7 @@
 Tests first in each task. Each task is one or a few commits, each reviewed.
 
 ## Foundations (shared with `attach -b`, the Ghostty bridge and the native apps)
-- [ ] T1 move the session view model from `internal/ghostty` to `pkg/clientcore` (bridge unchanged in
+- [x] T1 move the session view model from `internal/ghostty` to `pkg/clientcore` (bridge unchanged in
   behaviour)
 - [ ] T2 move the key router from `internal/cli` to `internal/keymatch` (attach unchanged)
 - [ ] T3 `keyenc`: decode SGR mouse reports
