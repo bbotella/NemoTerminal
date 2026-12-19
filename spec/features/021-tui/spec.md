@@ -83,6 +83,17 @@ label, its program status (OSC 7501, 011), the server's host when it is not this
 Which segments show, their order and their text are set by the configuration (TUI-CFG-002); plugins add
 segments of their own (TUI-PLUG-003).
 
+### TUI-LAYOUT-005: Other sessions
+Verification: conformance
+The UI shows one session at a time; the others are reached two ways. `ui.find_session` opens the finder
+over every session on the server (TUI-PALETTE-002). A sidebar on the left lists the sessions, each with
+its windows beneath it, marking the current session and window and any with activity, a bell or a
+program status. Choosing a session or window there, by keys or a click, switches to it.
+`ui.toggle_sidebar` shows and hides it, and `ui.focus_sidebar` moves the keys into it. The sidebar shows
+by default, hides on its own while the outer terminal is narrower than a set width (by default 100
+columns), and its width, side and contents are settings (TUI-CFG-001). Whether it was shown is kept with
+the UI's state (TUI-STATE-002).
+
 ### TUI-RENDER-001: Pane contents
 Verification: unit
 A pane shows its VT engine's screen: text, colours (256 and RGB, downgraded when the outer terminal
@@ -293,10 +304,3 @@ the plugin is and asks before installing, records the exact commit or checksum i
 plugins, and enables it in the right configuration. `nemo plugin ls`, `update [NAME]` (to the newest
 version the source allows, recording the new pin), `remove NAME` and `enable`/`disable NAME` look after
 them. A plugin whose files no longer match its pin is refused until it is updated or reinstalled.
-
-## Open questions
-
-1. **Prefix key.** TUI-KEY-003 drops the prefix in favour of Cmd and Ctrl+Shift keys, keeping a prefix
-   mode only for terminals that cannot report those keys. To confirm.
-2. **Several sessions at once.** The UI shows one session's windows as tabs. Should other sessions also
-   show (a second row of tabs, or a sidebar), or be reached only through the finder?
