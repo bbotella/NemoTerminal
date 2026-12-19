@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
@@ -170,7 +171,7 @@ func Actions() []Action {
 				if err != nil {
 					return err
 				}
-				set := func(label string) error {
+				set := func(ctx context.Context, label string) error {
 					return e.Call(ctx, "session.set_window_label", map[string]any{"session_id": e.SessionID(), "window_id": w.WindowID, "label": label}, nil)
 				}
 				var a struct {
@@ -178,9 +179,10 @@ func Actions() []Action {
 				}
 				_ = json.Unmarshal(args, &a)
 				if a.Label != nil {
-					return set(*a.Label)
+					return set(ctx, *a.Label)
 				}
-				e.Prompt("Rename tab", w.Label, func(s string) { _ = set(s) })
+				// The answer comes after this action has returned.
+				e.Prompt("Rename tab", w.Label, func(s string) { later(func(ctx context.Context) error { return set(ctx, s) }) })
 				return nil
 			}},
 		{Name: "ui.move_tab_left", Title: "Move tab left", Description: "Move the active window one place to the left.", Category: "Tabs",
@@ -208,7 +210,7 @@ func Actions() []Action {
 				if id == "" {
 					return ErrNoPane
 				}
-				set := func(label string) error {
+				set := func(ctx context.Context, label string) error {
 					return e.Call(ctx, "session.set_block_label", map[string]any{"session_id": e.SessionID(), "block_id": id, "label": label}, nil)
 				}
 				var a struct {
@@ -216,9 +218,9 @@ func Actions() []Action {
 				}
 				_ = json.Unmarshal(args, &a)
 				if a.Label != nil {
-					return set(*a.Label)
+					return set(ctx, *a.Label)
 				}
-				e.Prompt("Rename pane", blockLabel(e, id), func(s string) { _ = set(s) })
+				e.Prompt("Rename pane", blockLabel(e, id), func(s string) { later(func(ctx context.Context) error { return set(ctx, s) }) })
 				return nil
 			}},
 		{Name: "ui.zoom", Title: "Zoom", Description: "Show the focused pane over its whole window, or end the zoom.", Category: "Panes",
@@ -299,6 +301,16 @@ func Actions() []Action {
 	sort.Slice(acts, func(i, j int) bool { return acts[i].Name < acts[j].Name })
 	return acts
 }
+
+// later runs f with a context of its own, for work a prompt's answer
+// starts once the action that asked has returned.
+func later(f func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), laterTimeout)
+	defer cancel()
+	_ = f(ctx)
+}
+
+const laterTimeout = 10 * time.Second
 
 // defaultBounds places a new floating layer in the middle of the window.
 var defaultBounds = []float64{0.15, 0.15, 0.7, 0.7}

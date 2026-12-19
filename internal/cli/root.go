@@ -59,14 +59,17 @@ type globals struct {
 	// sets the short host name, as the reference does, so that a later run
 	// can tell its own machine's blocks apart (FWD-CLI-NEW-002).
 	clientLabel string
-	server      string
-	client      string
-	autostart   bool
-	timeout     time.Duration
-	color       colorMode
-	verbose     int
-	stdout      io.Writer
-	stderr      io.Writer
+	// appClient: the connection is the terminal UI, which says so in its
+	// hello as an app does.
+	appClient bool
+	server    string
+	client    string
+	autostart bool
+	timeout   time.Duration
+	color     colorMode
+	verbose   int
+	stdout    io.Writer
+	stderr    io.Writer
 
 	// resolved is the address that answered for a host label given to -S
 	// (HOSTS-CLI-006).
@@ -352,6 +355,9 @@ func printUsageHint(w io.Writer, cmd *cobra.Command) {
 // clientInfo is how this run identifies itself to servers.
 func (g *globals) clientInfo() proto.ClientInfo {
 	info := clientcore.DefaultClientInfo(Version)
+	if g.appClient {
+		info.Kind, info.Name = "app", "nemo"
+	}
 	info.Label = g.clientLabel
 	return info
 }

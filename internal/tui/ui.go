@@ -1,0 +1,789 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
+
+	"github.com/bbotella/NemoTerminal/internal/keymatch"
+	"github.com/bbotella/NemoTerminal/internal/tui/draw"
+	"github.com/bbotella/NemoTerminal/internal/tui/input"
+	"github.com/bbotella/NemoTerminal/internal/tui/layout"
+	"github.com/bbotella/NemoTerminal/internal/tui/pane"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+)
+
+// Options start the UI.
+type Options struct {
+	// Conn is a connection to the server; the UI owns it from here and
+	// closes it when it ends.
+	Conn      *clientcore.Conn
+	SessionID string
+	// In is the outer terminal's input, already in raw mode; Out its
+	// output.
+	In            io.Reader
+	Out           io.Writer
+	Width, Height int
+	// Resize brings the outer terminal's new size; Stop asks the UI to
+	// detach (SIGHUP, SIGTERM).
+	Resize <-chan [2]int
+	Stop   <-chan struct{}
+	// Env is the environment, for the outer terminal's type and colours.
+	Env     []string
+	Engine  string               // the panes' VT engine; "" is the default
+	Profile colorprofile.Profile // Unknown (zero): detected
+	Timeout time.Duration        // per request; default 10 s
+	// Sidebar shows the session sidebar (when the terminal is wide
+	// enough).
+	Sidebar bool
+
+	keymapLoaded chan<- struct{} // tests: told each time a keymap arrives
+}
+
+// ErrSessionEnded is returned when the session shown is destroyed.
+var ErrSessionEnded = errors.New("the session ended")
+
+// Messages to the event loop.
+type (
+	inputMsg  []byte
+	inputDone struct{ err error }
+	paneMsg   struct {
+		id string
+		ch pane.Change
+	}
+	followMsg clientcore.SessionState
+	eventMsg  clientcore.Event
+	keymapMsg struct{ m *keymatch.Matcher }
+	paneInput struct {
+		id string
+		b  []byte
+	}
+	localMsg struct {
+		name string
+		args json.RawMessage
+	}
+	promptMsg struct {
+		title, initial string
+		done           func(string)
+	}
+	noticeMsg   string
+	sessionsMsg []sessionItem
+	timerMsg    int
+)
+
+const (
+	timerFrame = iota
+	timerEsc
+	timerClock
+)
+
+type sessionItem struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+}
+
+// UI is the running terminal UI. All its fields belong to the event loop
+// but snap, which actions read from their own goroutines.
+type UI struct {
+	o      Options
+	msgs   chan any
+	f      *clientcore.Follower
+	drawer *draw.Drawer
+	router *input.Router
+	acts   []Action
+
+	st       clientcore.SessionState
+	panes    map[string]*pane.Pane
+	lay      layout.Layout
+	w, h     int
+	sidebar  bool
+	sessions []sessionItem
+	activity map[string]bool // window ID: output while not shown
+	bell     map[string]bool
+	kitty    bool
+	notice   string
+	noticeAt time.Time
+	prompt   *prompt
+	quit     bool
+	err      error
+
+	pacer      draw.Pacer
+	frameTimer *time.Timer
+	escTimer   *time.Timer
+
+	snapMu sync.Mutex
+	snap   struct {
+		conn    *clientcore.Conn
+		view    *clientcore.View
+		focused string
+	}
+}
+
+// Run shows the UI until it detaches, the session ends or ctx ends.
+func Run(ctx context.Context, o Options) error {
+	if o.Timeout <= 0 {
+		o.Timeout = 10 * time.Second
+	}
+	u := &UI{o: o, msgs: make(chan any, 1024), acts: Actions(), panes: map[string]*pane.Pane{},
+		activity: map[string]bool{}, bell: map[string]bool{}, sidebar: o.Sidebar, w: o.Width, h: o.Height}
+	u.router = input.New(nil)
+	f, err := clientcore.Follow(ctx, o.Conn, o.SessionID, clientcore.FollowOptions{
+		Timeout: o.Timeout,
+		OnEvent: func(ev clientcore.Event) { u.post(eventMsg(ev)) },
+	})
+	if err != nil {
+		return err
+	}
+	u.f = f
+	u.st = f.State()
+	u.setSnap()
+	u.drawer = draw.New(o.Out, o.Width, o.Height, draw.Options{Env: o.Env, Profile: o.Profile})
+	if err := u.drawer.Start(); err != nil {
+		f.Close()
+		return err
+	}
+	// The kitty keyboard protocol reports cmd and ctrl+shift keys
+	// (TUI-KEY-003); the query tells whether it took, and the device
+	// attributes query, which every terminal answers, ends the wait.
+	io.WriteString(o.Out, input.KittyPush+input.KittyQuery+input.SyncQuery+input.PasteOn+"\x1b[c")
+	defer func() {
+		io.WriteString(o.Out, input.PasteOff+input.KittyPop)
+		u.drawer.Stop()
+	}()
+	go u.readInput()
+	go u.followUpdates()
+	u.afterConnect(u.st)
+	u.reconcile()
+	u.frame()
+	clock := time.NewTicker(time.Minute)
+	defer clock.Stop()
+	for !u.quit {
+		select {
+		case <-ctx.Done():
+			u.quit = true
+		case <-o.Stop:
+			u.quit = true
+		case sz := <-o.Resize:
+			u.w, u.h = sz[0], sz[1]
+			u.drawer.Resize(u.w, u.h)
+			u.reconcile()
+			u.dirty()
+		case <-clock.C:
+			u.dirty()
+		case m := <-u.msgs:
+			u.handle(m)
+		}
+	}
+	for _, p := range u.panes {
+		p.Close()
+	}
+	f.Close()
+	return u.err
+}
+
+// post sends m to the loop without ever blocking the sender for long.
+func (u *UI) post(m any) {
+	select {
+	case u.msgs <- m:
+	default:
+		go func() { u.msgs <- m }()
+	}
+}
+
+func (u *UI) readInput() {
+	buf := make([]byte, 4096)
+	for {
+		n, err := u.o.In.Read(buf)
+		if n > 0 {
+			u.post(inputMsg(append([]byte(nil), buf[:n]...)))
+		}
+		if err != nil {
+			u.post(inputDone{err})
+			return
+		}
+	}
+}
+
+func (u *UI) followUpdates() {
+	for st := range u.f.Updates() {
+		u.post(followMsg(st))
+	}
+}
+
+func (u *UI) handle(m any) {
+	switch m := m.(type) {
+	case inputMsg:
+		u.input(u.router.Feed(m))
+		u.armEsc()
+	case inputDone:
+		// The outer terminal went away: detach.
+		u.quit = true
+	case timerMsg:
+		switch int(m) {
+		case timerFrame:
+			u.frameTimer = nil
+			u.frame()
+		case timerEsc:
+			u.escTimer = nil
+			u.input(u.router.Flush())
+		}
+	case paneMsg:
+		u.paneChanged(m)
+	case followMsg:
+		old := u.st
+		u.st = clientcore.SessionState(m)
+		u.setSnap()
+		switch u.st.Status {
+		case clientcore.Ended:
+			u.quit = true
+			if errors.Is(u.st.Err, clientcore.ErrSessionGone) {
+				u.err = ErrSessionEnded
+			}
+			return
+		case clientcore.Following:
+			if u.st.Epoch != old.Epoch {
+				u.afterConnect(u.st)
+				for _, p := range u.panes {
+					p.Reopen(u.st.Conn)
+				}
+			}
+		}
+		u.reconcile()
+		u.dirty()
+	case eventMsg:
+		u.event(clientcore.Event(m))
+	case keymapMsg:
+		u.router.SetMatcher(m.m)
+		if u.o.keymapLoaded != nil {
+			select {
+			case u.o.keymapLoaded <- struct{}{}:
+			default:
+			}
+		}
+	case paneInput:
+		if p := u.panes[m.id]; p != nil {
+			p.Input(m.b)
+		}
+	case localMsg:
+		u.local(m.name, m.args)
+	case promptMsg:
+		u.prompt = &prompt{title: m.title, text: []rune(m.initial), done: m.done, fresh: m.initial != ""}
+		u.router.SetMatching(false)
+		u.dirty()
+	case noticeMsg:
+		u.say(string(m))
+	case sessionsMsg:
+		u.sessions = m
+		u.dirty()
+	}
+}
+
+// afterConnect declares the UI to a new connection: its actions and keys,
+// and that it follows every session, for the sidebar.
+func (u *UI) afterConnect(st clientcore.SessionState) {
+	c := st.Conn
+	if c == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
+		defer cancel()
+		if _, m, err := FetchKeymap(ctx, c, u.acts, nil); err == nil {
+			u.post(keymapMsg{m})
+		} else {
+			u.post(noticeMsg("could not read the keymap: " + err.Error()))
+		}
+		var all struct {
+			Sessions []sessionItem `json:"sessions"`
+		}
+		if err := c.Call(ctx, "session.attach_all", map[string]any{"event_scope": "session"}, &all); err == nil {
+			u.post(sessionsMsg(all.Sessions))
+		}
+	}()
+}
+
+func (u *UI) refreshSessions() {
+	c := u.st.Conn
+	if c == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
+		defer cancel()
+		var out struct {
+			Sessions []sessionItem `json:"sessions"`
+		}
+		if err := c.Call(ctx, "session.list", nil, &out); err == nil {
+			u.post(sessionsMsg(out.Sessions))
+		}
+	}()
+}
+
+// event acts on an event the follower passed on.
+func (u *UI) event(ev clientcore.Event) {
+	var e struct {
+		Type    string `json:"type"`
+		Payload struct {
+			CallID string          `json:"call_id"`
+			Action string          `json:"action"`
+			Args   json.RawMessage `json:"args"`
+			Event  struct {
+				Type string `json:"type"`
+			} `json:"event"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(ev.Payload, &e) != nil {
+		return
+	}
+	switch e.Type {
+	case "client_perform_requested":
+		u.performRequested(e.Payload.CallID, e.Payload.Action, e.Payload.Args)
+	case "keymap_changed":
+		u.afterConnect(u.st)
+	case "session_created", "session_destroyed":
+		u.refreshSessions()
+	case "session_event":
+		if e.Payload.Event.Type == "session_label_changed" {
+			u.refreshSessions()
+		}
+	}
+}
+
+// performRequested runs an action another client asked for, and answers
+// (CFG-PERFORM-002, -003).
+func (u *UI) performRequested(callID, name string, args json.RawMessage) {
+	c := u.st.Conn
+	a, ok := Find(u.acts, name)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
+		defer cancel()
+		var err error
+		if !ok {
+			err = fmt.Errorf("unknown action %q", name)
+		} else {
+			err = a.Run(ctx, u.env(), args)
+		}
+		reply := map[string]any{"call_id": callID, "result": nil}
+		if err != nil {
+			delete(reply, "result")
+			code := "failed"
+			if !ok {
+				code = "not_supported"
+			}
+			reply["error"] = map[string]any{"code": code, "message": err.Error()}
+		}
+		if c != nil {
+			_ = c.Call(ctx, "client.reply", reply, nil)
+		}
+	}()
+}
+
+// input acts on decoded input.
+func (u *UI) input(evs []input.Event) {
+	for _, e := range evs {
+		if u.prompt != nil {
+			u.promptInput(e)
+			continue
+		}
+		switch e.Kind {
+		case input.Key:
+			if p := u.panes[u.focused()]; p != nil {
+				p.Input(e.PaneBytes())
+			}
+		case input.Paste:
+			if p := u.panes[u.focused()]; p != nil {
+				p.Input(input.PasteBytes(e.Text, p.Modes().BracketedPaste))
+			}
+		case input.Perform:
+			if !e.Used() {
+				u.perform(e)
+			}
+		case input.Report:
+			u.report(e.Raw)
+		case input.Mouse:
+			// T11.
+		}
+	}
+	u.dirty()
+}
+
+// report reads the outer terminal's answers to the start-up queries.
+func (u *UI) report(raw []byte) {
+	if input.KittyReply(raw) {
+		u.kitty = true
+		return
+	}
+	if ok, sup := input.SyncReply(raw); ok {
+		u.drawer.SetSync(sup)
+		return
+	}
+	if len(raw) > 3 && raw[0] == 0x1b && raw[1] == '[' && raw[2] == '?' && raw[len(raw)-1] == 'c' && !u.kitty {
+		// Device attributes came first: no kitty keyboard protocol.
+		u.say("this terminal does not report cmd and ctrl+shift keys: the default bindings need the kitty keyboard protocol")
+	}
+}
+
+// perform runs a matched binding.
+func (u *UI) perform(e input.Event) {
+	b := e.Result.Binding
+	if a, ok := Find(u.acts, b.Action); ok {
+		u.runAction(a, b.Args)
+		return
+	}
+	c, sid, id := u.st.Conn, u.o.SessionID, u.focused()
+	if c == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
+		defer cancel()
+		if in := keymatch.PerformServer(ctx, c, sid, id, e.Key, e.Result); len(in) > 0 {
+			u.post(paneInput{id, in})
+		}
+	}()
+}
+
+// runAction runs a ui.* action off the loop, reporting a failure in the
+// status bar.
+func (u *UI) runAction(a Action, args json.RawMessage) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
+		defer cancel()
+		if err := a.Run(ctx, u.env(), args); err != nil {
+			u.post(noticeMsg(a.Title + ": " + err.Error()))
+		}
+	}()
+}
+
+// local runs the actions that only the UI's own state is part of.
+func (u *UI) local(name string, _ json.RawMessage) {
+	switch name {
+	case "ui.detach":
+		u.quit = true
+	case "ui.toggle_sidebar":
+		u.sidebar = !u.sidebar
+		u.reconcile()
+	case "ui.redraw":
+		u.drawer.Redraw()
+	default:
+		u.say(name + " is not available yet")
+	}
+	u.dirty()
+}
+
+func (u *UI) say(s string) {
+	u.notice, u.noticeAt = s, time.Now()
+	u.dirty()
+}
+
+func (u *UI) focused() string {
+	if u.lay.Zoomed != "" {
+		return u.lay.Zoomed
+	}
+	v := u.st.View
+	if v == nil {
+		return ""
+	}
+	w, _ := v.Window(v.ActiveWindowID)
+	return w.Focused
+}
+
+func (u *UI) setSnap() {
+	u.snapMu.Lock()
+	defer u.snapMu.Unlock()
+	u.snap.conn, u.snap.view = u.st.Conn, u.st.View
+	u.snap.focused = ""
+	if v := u.st.View; v != nil {
+		w, _ := v.Window(v.ActiveWindowID)
+		u.snap.focused = w.Focused
+	}
+}
+
+func (u *UI) layoutOptions() layout.Options {
+	return layout.Options{Width: u.w, Height: u.h, Sidebar: u.sidebar}
+}
+
+// reconcile lays the session out again and keeps one pane per block of
+// the session, each sized to its place in its own window.
+func (u *UI) reconcile() {
+	v := u.st.View
+	u.lay = layout.Compute(v, u.layoutOptions())
+	if v == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, w := range v.Windows {
+		var lay layout.Layout
+		if w.WindowID == v.ActiveWindowID {
+			lay = u.lay
+		} else {
+			other := *v
+			other.ActiveWindowID = w.WindowID
+			lay = layout.Compute(&other, u.layoutOptions())
+		}
+		for _, l := range w.Layers {
+			for _, id := range l.Layout.Leaves(nil) {
+				seen[id] = true
+				r, shown := lay.Pane(id)
+				p := u.panes[id]
+				if p == nil && u.st.Conn != nil {
+					cols, rows := 80, 24
+					if shown && !r.Rect.Empty() {
+						cols, rows = r.Rect.W, r.Rect.H
+					}
+					id := id
+					p = pane.New(u.st.Conn, pane.Options{SessionID: u.o.SessionID, BlockID: id, Cols: cols, Rows: rows,
+						Engine: u.o.Engine, Timeout: u.o.Timeout,
+						Notify: func(ch pane.Change) { u.post(paneMsg{id, ch}) }})
+					u.panes[id] = p
+				} else if p != nil && shown && !r.Rect.Empty() {
+					p.Resize(r.Rect.W, r.Rect.H)
+				}
+			}
+		}
+	}
+	for id, p := range u.panes {
+		if !seen[id] {
+			p.Close()
+			delete(u.panes, id)
+		}
+	}
+	for id := range u.activity {
+		if _, ok := v.Window(id); !ok {
+			delete(u.activity, id)
+		}
+	}
+	delete(u.activity, v.ActiveWindowID)
+	delete(u.bell, v.ActiveWindowID)
+}
+
+// windowOf returns the window holding block id.
+func (u *UI) windowOf(id string) string {
+	if v := u.st.View; v != nil {
+		for _, w := range v.Windows {
+			for _, l := range w.Layers {
+				if l.Layout.Has(id) {
+					return w.WindowID
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (u *UI) paneChanged(m paneMsg) {
+	w := u.windowOf(m.id)
+	shown := u.st.View != nil && w == u.st.View.ActiveWindowID
+	switch m.ch {
+	case pane.Screen:
+		if !shown && w != "" {
+			u.activity[w] = true
+		}
+	case pane.Bell:
+		if !shown && w != "" {
+			u.bell[w] = true
+		}
+	}
+	u.dirty()
+}
+
+// dirty asks for a frame, drawn at once or when the pacer allows.
+func (u *UI) dirty() {
+	if u.frameTimer != nil {
+		return
+	}
+	ok, wait := u.pacer.Request(time.Now())
+	if ok {
+		u.frame()
+		return
+	}
+	u.frameTimer = time.AfterFunc(wait, func() { u.post(timerMsg(timerFrame)) })
+}
+
+func (u *UI) armEsc() {
+	if u.router.Pending() && u.escTimer == nil {
+		u.escTimer = time.AfterFunc(input.EscDelay, func() { u.post(timerMsg(timerEsc)) })
+	}
+}
+
+// frame draws the scene now.
+func (u *UI) frame() {
+	u.pacer.Drew(time.Now())
+	s := u.scene()
+	if err := u.drawer.Frame(s); err != nil {
+		u.quit, u.err = true, err
+	}
+}
+
+// scene gathers what one frame shows.
+func (u *UI) scene() *draw.Scene {
+	s := &draw.Scene{Layout: u.lay, Panes: map[string]draw.Source{}, Focused: u.focused(), LayerLabels: map[string]string{}}
+	for id, p := range u.panes {
+		s.Panes[id] = p
+	}
+	v := u.st.View
+	if v == nil {
+		s.Message = "connecting…"
+		return s
+	}
+	for i, w := range v.Windows {
+		label := w.Label
+		if label == "" {
+			label = fmt.Sprint(i + 1)
+		}
+		s.Tabs = append(s.Tabs, draw.Tab{Label: label, Active: w.WindowID == v.ActiveWindowID,
+			Activity: u.activity[w.WindowID], Bell: u.bell[w.WindowID], Zoomed: w.ZoomedBlockID != ""})
+		if w.WindowID == v.ActiveWindowID {
+			for _, l := range w.Layers {
+				if l.Kind == "floating" {
+					s.LayerLabels[l.LayerID] = u.blockLabel(l, l.Layout.FirstLeaf())
+				}
+			}
+		}
+	}
+	if len(u.lay.Panes) == 0 && !u.lay.TooSmall {
+		s.Message = "this window has no pane"
+	}
+	// Status bar: the session and the focused pane on the left; a notice,
+	// the connection and the time on the right.
+	label := v.Label
+	if label == "" {
+		label = shortID(v.SessionID)
+	}
+	s.StatusLeft = []draw.Segment{{Text: " " + label + " ", Style: uv.Style{Attrs: uv.AttrBold}}}
+	if id := u.focused(); id != "" {
+		t := ""
+		if p := u.panes[id]; p != nil {
+			t = p.Title()
+			if st, code, _ := p.State(); st == pane.Exited {
+				t += fmt.Sprintf(" [exited %d]", code)
+			}
+		}
+		if t == "" {
+			t = u.blockLabelByID(id)
+		}
+		s.StatusLeft = append(s.StatusLeft, draw.Segment{Text: " " + t})
+	}
+	var right string
+	switch {
+	case u.st.Status == clientcore.Reconnecting:
+		right = "reconnecting… "
+	case u.notice != "" && time.Since(u.noticeAt) < 10*time.Second:
+		right = u.notice + "  "
+	}
+	s.StatusRight = []draw.Segment{{Text: right}, {Text: time.Now().Format("15:04") + " "}}
+	s.Sidebar = u.sidebarItems()
+	if u.prompt != nil {
+		s.Overlays = append(s.Overlays, u.prompt)
+	}
+	return s
+}
+
+func (u *UI) sidebarItems() []draw.SidebarItem {
+	v := u.st.View
+	items := []draw.SidebarItem{}
+	list := append([]sessionItem(nil), u.sessions...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Label < list[j].Label })
+	if len(list) == 0 && v != nil {
+		list = []sessionItem{{SessionID: v.SessionID, Label: v.Label}}
+	}
+	for _, s := range list {
+		label := s.Label
+		if label == "" {
+			label = shortID(s.SessionID)
+		}
+		cur := v != nil && s.SessionID == v.SessionID
+		items = append(items, draw.SidebarItem{Text: label, Current: cur})
+		if !cur {
+			continue
+		}
+		for i, w := range v.Windows {
+			wl := w.Label
+			if wl == "" {
+				wl = fmt.Sprint(i + 1)
+			}
+			mark := ""
+			if u.bell[w.WindowID] {
+				mark = "!"
+			} else if u.activity[w.WindowID] {
+				mark = "•"
+			}
+			items = append(items, draw.SidebarItem{Text: wl, Indent: 1, Current: w.WindowID == v.ActiveWindowID, Mark: mark})
+		}
+	}
+	return items
+}
+
+func (u *UI) blockLabel(l clientcore.ViewLayer, id string) string {
+	for _, b := range l.Blocks {
+		if b.BlockID == id {
+			return b.Label
+		}
+	}
+	return ""
+}
+
+func (u *UI) blockLabelByID(id string) string {
+	for _, b := range u.st.Blocks {
+		if b.BlockID == id {
+			return b.Label
+		}
+	}
+	return ""
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[len(id)-8:]
+	}
+	return id
+}
+
+// env is the Env actions see.
+func (u *UI) env() Env { return uiEnv{u} }
+
+type uiEnv struct{ u *UI }
+
+func (e uiEnv) Call(ctx context.Context, method string, payload, out any) error {
+	e.u.snapMu.Lock()
+	c := e.u.snap.conn
+	e.u.snapMu.Unlock()
+	if c == nil {
+		return errors.New("not connected: reconnecting")
+	}
+	return c.Call(ctx, method, payload, out)
+}
+
+func (e uiEnv) SessionID() string { return e.u.o.SessionID }
+
+func (e uiEnv) View() *clientcore.View {
+	e.u.snapMu.Lock()
+	defer e.u.snapMu.Unlock()
+	return e.u.snap.view
+}
+
+func (e uiEnv) Focused() string {
+	e.u.snapMu.Lock()
+	defer e.u.snapMu.Unlock()
+	return e.u.snap.focused
+}
+
+func (e uiEnv) Prompt(title, initial string, done func(string)) {
+	e.u.post(promptMsg{title, initial, done})
+}
+
+func (e uiEnv) Local(name string, args json.RawMessage) error {
+	e.u.post(localMsg{name, args})
+	return nil
+}

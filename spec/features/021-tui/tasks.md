@@ -21,10 +21,12 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   output (TUI-RENDER-002)
 - [x] T9 `tui/input` and the `ui.*` actions for windows, panes, focus, zoom, layers; default bindings
   without a prefix; declared to the server (TUI-KEY-001..003)
-- [ ] T10 `nemo attach` without `-b`: open, detach, signals, nesting refused, reconnect
+- [x] T10 `nemo attach` without `-b`: open, detach, signals, nesting refused, reconnect
   (TUI-OPEN-001..004); the fake-terminal test harness and first scenarios
-  - also: the kitty keyboard query at start, the one-time notice and the optional prefix mode when the
-    outer terminal cannot report the default keys (TUI-KEY-003)
+  - done: the kitty keyboard query at start and the one-time notice; still to do: the optional prefix
+    mode for terminals that cannot report the default keys (TUI-KEY-003), with T14's settings
+  - the harness is Go tests in `internal/tui` (a pipe for keys, a VT engine for the screen, an
+    in-process server); txtar scenarios need a pty driver and come with T23
 - [ ] T11 mouse (TUI-MOUSE-001, -002)
 
 ## Finding and scrolling

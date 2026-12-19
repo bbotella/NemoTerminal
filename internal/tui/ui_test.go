@@ -1,0 +1,268 @@
+// Copyright 2026 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package tui
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/colorprofile"
+
+	"github.com/bbotella/NemoTerminal/internal/vt"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+)
+
+// The harness: the UI runs against an in-process server, reading keys
+// from a pipe and drawing into a VT engine that stands in for the outer
+// terminal, which the test reads back.
+
+type harness struct {
+	t      *testing.T
+	ep     clientcore.Endpoint
+	c      *clientcore.Conn // the test's own client
+	sid    string
+	keys   *io.PipeWriter
+	screen vt.Terminal
+	stop   chan struct{}
+	resize chan [2]int
+	done   chan error
+	keymap chan struct{}
+}
+
+func startUI(t *testing.T, argv ...string) *harness {
+	t.Helper()
+	h := &harness{t: t, ep: testServer(t), stop: make(chan struct{}), resize: make(chan [2]int, 1), done: make(chan error, 1), keymap: make(chan struct{}, 4)}
+	h.c = testDial(t, h.ep, "test")
+	layout := map[string]any{"block": map[string]any{"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"command": argv}}}
+	var cr struct {
+		SessionID string `json:"session_id"`
+	}
+	h.call("session.create", map[string]any{"label": "work", "initial_windows": []any{map[string]any{"layout": layout}}}, &cr)
+	h.sid = cr.SessionID
+	h.call("session.attach", map[string]any{"session_id": h.sid}, nil)
+
+	h.screen = vt.New(vt.Options{Cols: 110, Rows: 30, Engine: "cvt"})
+	t.Cleanup(func() { h.screen.Close() })
+	pr, pw := io.Pipe()
+	h.keys = pw
+	uc := testDial(t, h.ep, "nemo-ui")
+	go func() {
+		h.done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: h.screen,
+			Width: 110, Height: 30, Resize: h.resize, Stop: h.stop, Env: []string{"TERM=xterm-256color"},
+			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: h.keymap})
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-h.stop:
+		default:
+			close(h.stop)
+		}
+		pw.Close()
+		select {
+		case <-h.done:
+		case <-time.After(5 * time.Second):
+			t.Error("the UI did not end")
+		}
+	})
+	select {
+	case <-h.keymap:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the UI never loaded its keymap")
+	}
+	return h
+}
+
+func (h *harness) call(method string, payload, out any) {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.c.Call(ctx, method, payload, out); err != nil {
+		h.t.Fatalf("%s: %v", method, err)
+	}
+}
+
+func (h *harness) send(s string) {
+	h.t.Helper()
+	if _, err := io.WriteString(h.keys, s); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) text() string {
+	var lines []string
+	vt.ViewOf(h.screen).View(true, func(_ int, row []vt.Cell) {
+		var b strings.Builder
+		for _, c := range row {
+			if c.Width > 0 {
+				b.WriteString(c.Content)
+			}
+		}
+		lines = append(lines, strings.TrimRight(b.String(), " "))
+	})
+	return strings.Join(lines, "\n")
+}
+
+func (h *harness) waitFor(what string, ok func(string) bool) {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok(h.text()) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("waiting for %s; the screen:\n%s", what, h.text())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func (h *harness) waitText(s string) {
+	h.t.Helper()
+	h.waitFor(strings.TrimSpace(s), func(t string) bool { return strings.Contains(t, s) })
+}
+
+func (h *harness) view() clientcore.View {
+	var raw clientcore.View
+	h.call("session.view", map[string]any{"session_id": h.sid}, &raw)
+	return raw
+}
+
+// kitty is a key as the kitty keyboard protocol reports it: ctrl+shift
+// and the key's codepoint.
+func kitty(r rune) string { return "\x1b[" + itoa(int(r)) + ";6u" }
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoa(n/10) + string(rune('0'+n%10))
+}
+
+// covers: TUI-OPEN-001 TUI-RENDER-001 TUI-KEY-001 TUI-LAYOUT-001 TUI-LAYOUT-004 TUI-LAYOUT-005
+func TestUIShowsAndTypes(t *testing.T) {
+	h := startUI(t, "/bin/sh", "-c", `printf 'hello\r\n'; exec cat`)
+	h.waitText("hello")
+	h.waitText(" work ") // the status bar and the sidebar
+	h.send("typed\r")
+	h.waitFor("the echo", func(s string) bool { return strings.Count(s, "typed") >= 2 })
+	// A paste reaches the pane whole.
+	h.send("\x1b[200~pasted\x1b[201~\r")
+	h.waitFor("the pasted text", func(s string) bool { return strings.Count(s, "pasted") >= 2 })
+}
+
+// covers: TUI-KEY-002 TUI-KEY-003 TUI-LAYOUT-002
+func TestUIKeys(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	// ctrl+shift+d splits; the new pane shows beside the first.
+	h.send(kitty('d'))
+	h.waitFor("the split", func(string) bool {
+		v := h.view()
+		w, _ := v.Window(v.ActiveWindowID)
+		return len(w.Tiled().Leaves(nil)) == 2
+	})
+	h.waitText("│")
+	// ctrl+shift+t opens a tab; ctrl+shift+r asks for its name.
+	h.send(kitty('t'))
+	h.waitFor("the new tab", func(s string) bool {
+		return len(h.view().Windows) == 2 && strings.Count(strings.SplitN(s, "\n", 2)[0], "Window") == 2
+	})
+	h.send(kitty('r'))
+	h.waitText("Rename tab")
+	h.send("logs\r")
+	h.waitText(" logs ")
+	if v := h.view(); v.Windows[1].Label != "logs" || v.ActiveWindowID != v.Windows[1].WindowID {
+		t.Errorf("renamed the wrong window: %+v", v.Windows)
+	}
+	// ctrl+shift+1 goes back to the first.
+	h.send(kitty('1'))
+	h.waitFor("the first tab", func(string) bool { v := h.view(); return v.ActiveWindowID == v.Windows[0].WindowID })
+}
+
+// covers: TUI-KEY-002
+func TestUIPerformedFromOutside(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	var clients struct {
+		Clients []struct {
+			ID string `json:"client_id"`
+		} `json:"clients"`
+	}
+	h.call("client.list", nil, &clients)
+	ui := ""
+	for _, c := range clients.Clients {
+		if c.ID != h.c.Welcome.Client.ID {
+			ui = c.ID
+		}
+	}
+	h.call("client.perform", map[string]any{"client_id": ui, "action": "ui.new_tab"}, nil)
+	h.waitFor("the tab", func(string) bool { return len(h.view().Windows) == 2 })
+}
+
+// covers: TUI-OPEN-002
+func TestUIDetach(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	h.waitText(" work ")
+	if !h.screen.AltScreen() {
+		t.Error("the UI is not on the alternate screen")
+	}
+	h.send(kitty('q'))
+	select {
+	case err := <-h.done:
+		if err != nil {
+			t.Errorf("detach: %v", err)
+		}
+		h.done <- err // for the cleanup
+	case <-time.After(5 * time.Second):
+		t.Fatal("ctrl+shift+q did not detach")
+	}
+	if h.screen.AltScreen() {
+		t.Error("the outer terminal was left on the alternate screen")
+	}
+	// The session keeps running.
+	if v := h.view(); len(v.Windows) != 1 {
+		t.Errorf("the session changed: %+v", v)
+	}
+}
+
+// covers: TUI-OPEN-002
+func TestUIStop(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	close(h.stop)
+	select {
+	case err := <-h.done:
+		if err != nil {
+			t.Errorf("stop: %v", err)
+		}
+		h.done <- err
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not detach")
+	}
+}
+
+// covers: TUI-OPEN-001
+func TestUISessionEnds(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	h.call("session.destroy", map[string]any{"session_id": h.sid}, nil)
+	select {
+	case err := <-h.done:
+		if !errors.Is(err, ErrSessionEnded) {
+			t.Errorf("ended with %v", err)
+		}
+		h.done <- err
+	case <-time.After(5 * time.Second):
+		t.Fatal("the UI outlived its session")
+	}
+}
+
+// covers: TUI-RENDER-003
+func TestUIResize(t *testing.T) {
+	h := startUI(t, "/bin/cat")
+	h.waitText(" work ")
+	h.screen.Resize(15, 4)
+	h.resize <- [2]int{15, 4}
+	h.waitText("make the")
+	h.screen.Resize(110, 30)
+	h.resize <- [2]int{110, 30}
+	h.waitText(" work ")
+}

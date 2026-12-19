@@ -29,9 +29,18 @@ func newAttachCmd(g *globals) *cobra.Command {
 	var sess, blk string
 	c := &cobra.Command{
 		Use:   "attach",
-		Short: "Show one pane in this terminal; Ctrl-] detaches",
-		Args:  cobra.NoArgs,
+		Short: "Show a session in this terminal, or one pane with -b",
+		Long: `Show a session in this terminal: its windows as tabs, its panes, the
+sessions beside it. Every key it takes is an action that can be rebound;
+super+shift+p or ctrl+shift+p finds and runs any of them, and
+ctrl+shift+q detaches. The session keeps running.
+
+With -b, show only that pane, relayed as it is; Ctrl-] detaches.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if blk == "" {
+				return attachUI(cmd, g, sess)
+			}
 			return attachBlock(cmd, g, sess, blk)
 		},
 	}

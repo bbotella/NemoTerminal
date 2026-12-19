@@ -4,6 +4,16 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
+Changes that can break a script:
+- `nemo attach` without `-b` now opens the terminal UI on the session instead of showing its focused pane;
+  `nemo attach -b PANE` shows one pane as before.
+
+Other changes:
+- The terminal UI (work in progress, spec/features/021-tui): tabs, tiled and floating panes, a session
+  sidebar, a status bar, keys with no prefix (cmd and ctrl+shift, through the kitty keyboard protocol),
+  every key an action that other clients can run with `client.perform`, and reconnection after a dropped
+  connection.
+
 ## 0.2.0
 
 Servers on other machines over SSH, file copies and port forwards, and a faster server.

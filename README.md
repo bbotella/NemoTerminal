@@ -36,7 +36,11 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   self-describing (`nemo api list`, `nemo api describe`).
 - **Ghostty as the window manager.** `nemo ghostty` shows a session as Ghostty tabs and splits and keeps
   them in step with the layout and focus.
-- **Attach anywhere.** `nemo attach` shows one pane in the current terminal.
+- **A session in any terminal.** `nemo attach` shows a whole session in the terminal you are in: its
+  windows as tabs, its panes and floating panes, the other sessions in a sidebar. It has no prefix key:
+  its keys use cmd and ctrl+shift (with a terminal that speaks the kitty keyboard protocol), and every
+  one is an action you can rebind. `nemo attach -b PANE` shows a single pane instead. Still in progress:
+  see `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
   copy files to and from it with `nemo cp`, and forward ports and sockets either way with `nemo forward`.
 
@@ -96,7 +100,8 @@ nemo split -s work --split right -- tail -f /var/log/system.log
 nemo ls                                # list sessions
 nemo send -s work 'make test' && nemo send-key -s work enter
 nemo capture -s work                   # print the focused pane's screen and scrollback
-nemo attach -s work                    # show a pane here; Ctrl-] detaches
+nemo attach -s work                    # show the session here; ctrl+shift+q detaches
+nemo attach -s work -b editor          # show one pane here; Ctrl-] detaches
 nemo ghostty -s work                   # mirror the session into Ghostty
 ```
 

@@ -51,6 +51,7 @@ type Event struct {
 type Router struct {
 	dec     keyenc.Decoder
 	m       *keymatch.Matcher
+	off     bool // keys are not matched (a prompt has them)
 	pasting bool
 	paste   bytes.Buffer
 }
@@ -65,6 +66,10 @@ func (r *Router) SetMatcher(m *keymatch.Matcher) {
 	}
 	r.m = m
 }
+
+// SetMatching turns matching keys against the keymap on or off; while it
+// is off every key comes out as a Key event.
+func (r *Router) SetMatching(on bool) { r.off = !on }
 
 // Matcher is the current matcher, or nil.
 func (r *Router) Matcher() *keymatch.Matcher { return r.m }
@@ -117,7 +122,7 @@ func (r *Router) events(toks []keyenc.Token) []Event {
 
 func (r *Router) key(t keyenc.Token) Event {
 	e := Event{Kind: Key, Key: t.Key, Raw: t.Raw}
-	if r.m == nil || t.Key.Action == "release" {
+	if r.m == nil || r.off || t.Key.Action == "release" {
 		return e
 	}
 	res := r.m.Key(t.Key)
