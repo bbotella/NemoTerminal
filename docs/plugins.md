@@ -79,7 +79,9 @@ finder call has 30 seconds. The differences:
   do nothing, as in Rex. Handlers run one at a time, in order, on the plugin's own thread. They call
   the API as the plugin, which sees every session without attaching. While a handler's API call
   runs, its plugin hears no events, so a handler is never handed what its own calls caused: a
-  `window_created` handler that opens a tab does not run again for that tab. A plugin whose handlers
+  `window_created` handler that opens a tab does not run again for that tab. The rule goes by time:
+  other clients' events in that moment are missed too, and an event that comes after the call
+  returned (a program's exit, say) is heard. A plugin whose handlers
   fall behind by 256 events misses the next ones; `nemo api nemo.plugin.list` counts them as
   `dropped_events`.
 - `rex.storage` keeps the plugin's values across restarts, in the server's state directory:
@@ -173,7 +175,9 @@ ui.bind("ctrl+shift+v", "wave")
 
 A plugin that fails to load is turned off and reported, and everything else carries on. A plugin that
 fails three times in a row (actions, handlers or finder sources) is also turned off. It stays off until
-the configuration is loaded again: for a server plugin `nemo config reload` or a server restart, for a
+the configuration is loaded again: for a server plugin `nemo config reload` or a server restart (a
+handler of the old configuration that is running when it reloads finishes on its own, after the
+reload), for a
 client plugin `ui.reload_config` or a new `nemo attach`. Client plugins run each call within 10 seconds,
 and loading within 2. `nemo config check`
 lists the plugins and their state, and the UI shows the problems with the configuration's.
@@ -192,7 +196,11 @@ nemo plugin remove NAME
 `install` fetches the plugin, shows its manifest and where it goes, and asks before installing
 (`--yes` skips the question). A git source is anything `git clone` takes; `@REF` or `--ref` names a tag,
 branch or commit. A tarball may hold the plugin's files or one directory with them, and only plain
-files and directories: links, devices and paths that leave the plugin are refused.
+files and directories: links, devices and paths that leave the plugin are refused. Sources over plain
+`http://` or `git://`, which anyone on the network path could change, are refused unless they are on
+this machine or `--insecure` is given (to `install` and `update` alike); https, ssh and local paths
+are taken. git runs with your own git configuration, so your credentials and URL rewrites apply, and
+so do any content filters you set up globally (git-lfs, for one).
 
 Where it goes depends on its kind: a server plugin next to the server's `init.lua`, a client plugin
 next to `client.lua`, and a `both` plugin to each (once, when the two are the same directory).

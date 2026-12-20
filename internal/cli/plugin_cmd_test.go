@@ -301,6 +301,25 @@ func TestPluginInstallTarball(t *testing.T) {
 		t.Errorf("update:\n%s", out)
 	}
 
+	// Plain http to another machine is refused, or taken with --insecure.
+	if err := checkTransport("http://example.org/x.tgz", false); err == nil {
+		t.Error("plain http to another host was taken")
+	}
+	for _, s := range []string{"https://example.org/x.tgz", "git@example.org:x.git", "/srv/x.git", "http://[::1]:8/x.tgz"} {
+		if err := checkTransport(s, false); err != nil {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+	if code, _, errs := nemo(t, "plugin", "install", "-y", "git://example.org/x.git"); code == 0 || !strings.Contains(errs, "--insecure") {
+		t.Errorf("git://: %d %s", code, errs)
+	}
+	// A redirect to plain http elsewhere is refused too.
+	redirect := httptest.NewServer(http.RedirectHandler("http://example.invalid/x.tgz", http.StatusFound))
+	defer redirect.Close()
+	if code, _, errs := nemo(t, "plugin", "install", "-y", redirect.URL+"/x.tgz"); code == 0 || !strings.Contains(errs, "--insecure") {
+		t.Errorf("redirect: %d %s", code, errs)
+	}
+
 	for path, want := range map[string]string{
 		"/escape.tgz":  "outside the plugin",
 		"/link.tgz":    "not a file or a directory",

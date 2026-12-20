@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -157,9 +158,28 @@ func isTarball(s string) bool {
 	return strings.HasSuffix(p, ".tar.gz") || strings.HasSuffix(p, ".tgz") || strings.HasSuffix(p, ".tar")
 }
 
+// checkTransport refuses a source fetched over a transport anyone on the
+// network path could tamper with (http, git), unless it is to this
+// machine or insecure says to accept that. https, ssh and paths pass.
+func checkTransport(source string, insecure bool) error {
+	u, err := url.Parse(source)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "git") || insecure {
+		return nil
+	}
+	h := u.Hostname()
+	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return nil
+	}
+	return fmt.Errorf("%s is fetched over %s://, which anyone on the network path could change: use https or ssh, or --insecure to take that risk",
+		source, u.Scheme)
+}
+
 // fetchPlugin fetches source at ref into a scratch directory and reads
 // its manifest.
-func fetchPlugin(ctx context.Context, source, ref string) (*fetched, error) {
+func fetchPlugin(ctx context.Context, source, ref string, insecure bool) (*fetched, error) {
+	if err := checkTransport(source, insecure); err != nil {
+		return nil, err
+	}
 	tmp, err := os.MkdirTemp("", "nemo-plugin-")
 	if err != nil {
 		return nil, err
@@ -172,7 +192,7 @@ func fetchPlugin(ctx context.Context, source, ref string) (*fetched, error) {
 		if ref != "" {
 			err = errors.New("a tarball has no tag or commit to ask for")
 		} else {
-			f.sha256, err = fetchTarball(ctx, source, src)
+			f.sha256, err = fetchTarball(ctx, source, src, insecure)
 		}
 	} else {
 		f.commit, err = fetchGit(ctx, source, ref, src)
@@ -238,12 +258,19 @@ func fetchGit(ctx context.Context, source, ref, dst string) (string, error) {
 	return commit, nil
 }
 
-func fetchTarball(ctx context.Context, source, dst string) (string, error) {
+func fetchTarball(ctx context.Context, source, dst string, insecure bool) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client := &http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		// No redirect from https to plain http.
+		return checkTransport(r.URL.String(), insecure)
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -513,7 +540,7 @@ func oneLine(s string) string {
 }
 
 func newPluginInstallCmd(g *globals, dirs func() pluginDirs) *cobra.Command {
-	var yes, force bool
+	var yes, force, insecure bool
 	var ref string
 	c := &cobra.Command{
 		Use:   "install SOURCE",
@@ -524,7 +551,9 @@ SOURCE is a git repository (any URL or path git clones, with @REF or --ref
 for a tag, branch or commit) or the http(s) URL of a .tar, .tar.gz or .tgz
 file. The exact commit, or the tarball's sha256, goes in plugins.lock with
 a checksum of the installed files; files that stop matching it are refused
-until nemo plugin update. Only plain files and directories are taken.`,
+until nemo plugin update. Only plain files and directories are taken.
+Sources over plain http:// or git:// are refused unless they are on this
+machine or --insecure is given.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source, r := splitSource(args[0])
@@ -534,7 +563,7 @@ until nemo plugin update. Only plain files and directories are taken.`,
 			if ref != "" {
 				r = ref
 			}
-			f, err := fetchPlugin(cmd.Context(), source, r)
+			f, err := fetchPlugin(cmd.Context(), source, r, insecure)
 			if err != nil {
 				return err
 			}
@@ -564,6 +593,7 @@ until nemo plugin update. Only plain files and directories are taken.`,
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "install without asking")
 	c.Flags().BoolVar(&force, "force", false, "replace a plugin of the same name")
 	c.Flags().StringVar(&ref, "ref", "", "the tag, branch or commit `REF` of a git source")
+	c.Flags().BoolVar(&insecure, "insecure", false, "accept a source over plain http:// or git://")
 	return c
 }
 
@@ -673,7 +703,7 @@ func installed(d pluginDirs, name string) ([]string, error) {
 }
 
 func newPluginUpdateCmd(g *globals, dirs func() pluginDirs) *cobra.Command {
-	var yes bool
+	var yes, insecure bool
 	c := &cobra.Command{
 		Use:   "update [NAME]",
 		Short: "Fetch installed plugins again from their sources",
@@ -715,7 +745,7 @@ longer match its pin is put back. Asks before replacing any.`,
 					}
 					continue
 				}
-				if err := updatePlugin(cmd, g, d, j.dir, j.name, j.e, yes); err != nil {
+				if err := updatePlugin(cmd, g, d, j.dir, j.name, j.e, yes, insecure); err != nil {
 					fmt.Fprintf(g.stderr, "%s: %v\n", j.name, err)
 					failed = true
 				}
@@ -727,11 +757,12 @@ longer match its pin is put back. Asks before replacing any.`,
 		},
 	}
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "update without asking")
+	c.Flags().BoolVar(&insecure, "insecure", false, "accept sources over plain http:// or git://")
 	return c
 }
 
-func updatePlugin(cmd *cobra.Command, g *globals, d pluginDirs, dir, name string, e *clientcore.LockEntry, yes bool) error {
-	f, err := fetchPlugin(cmd.Context(), e.Source, e.Ref)
+func updatePlugin(cmd *cobra.Command, g *globals, d pluginDirs, dir, name string, e *clientcore.LockEntry, yes, insecure bool) error {
+	f, err := fetchPlugin(cmd.Context(), e.Source, e.Ref, insecure)
 	if err != nil {
 		return err
 	}
