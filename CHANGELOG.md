@@ -2,7 +2,7 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.3.0
 
 Changes that can break a script:
 - `nemo attach` without `-b` now opens the terminal UI on the session instead of showing its focused pane;
@@ -67,6 +67,11 @@ Other changes:
 - A data stream's snapshot now sets the modes that decide how input is sent (cursor keys, mouse
   reports, focus reports, bracketed paste): a client attaching to a program that had set them, such as
   an editor, used to send it keys and clicks the program did not expect.
+- A data stream's snapshot now sets the title too, so a client that attaches after the program set it
+  (the terminal UI's tabs and status bar, `nemo attach -b`) shows it.
+- When a block closes right after its program ended, its `rex.data.terminal.v1` connections now get the
+  program's last output and `child_exited` before the close, instead of losing them.
+- `nemo plugin` tells what loads a plugin again by the plugin's kind.
 
 ## 0.2.0
 

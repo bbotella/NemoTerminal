@@ -12,7 +12,7 @@ nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
 ## Status
 
-Phase 0, a Rex-compatible server and CLI, is complete and released as 0.1.0 (see
+Phase 0, a Rex-compatible server and CLI, is complete; it was first released as 0.1.0 (see
 [`CHANGELOG.md`](CHANGELOG.md)): every feature in
 [`spec/roadmap.md`](spec/roadmap.md) is implemented and tested, and the conformance suite passes
 against both nemo and Rex 1.0.1. Every known difference from Rex is listed, with its reason, in
@@ -78,7 +78,7 @@ archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and
 and put `nemo` on your `PATH`, for example:
 
 ```sh
-v=0.1.0 t=darwin-arm64
+v=0.3.0 t=darwin-arm64
 curl -fsSLO https://github.com/bbotella/NemoTerminal/releases/download/v$v/nemo-$v-$t.tar.gz
 tar -xzf nemo-$v-$t.tar.gz
 install nemo-$v-$t/nemo ~/.local/bin/
@@ -286,7 +286,7 @@ PKG_CONFIG_PATH=<the path it prints> go build -tags ghostty -o nemo ./cmd/nemo
 
 With libghostty-vt, nemo also serves Rex's own attach stream (`rex.data.terminal.v1`), and compresses a
 quiet pane's history: eight full scrollbacks take about 41 MiB once quiet, against 154 MiB with cvt.
-Release binaries will be built with it; see
+Release binaries are built with it; see
 [`spec/architecture/libghostty-vt.md`](spec/architecture/libghostty-vt.md) for the measurements and the plan.
 
 ## Development
