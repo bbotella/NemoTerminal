@@ -72,7 +72,14 @@ client configuration, templates and plugins; it uses
 
 ## Install
 
-nemo runs on macOS and Linux. Each [release](https://github.com/bbotella/NemoTerminal/releases) has
+nemo runs on macOS and Linux. With [Homebrew](https://brew.sh), one command installs it (the server
+and the CLI are one binary) and its shell completions:
+
+```sh
+brew install bbotella/tap/nemo
+```
+
+Otherwise, each [release](https://github.com/bbotella/NemoTerminal/releases) has
 archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and arm64 (`linux-amd64`,
 `linux-arm64`, static binaries that need no libraries), built with the libghostty-vt engine. Unpack one
 and put `nemo` on your `PATH`, for example:
@@ -307,7 +314,10 @@ Releases are made by pushing a tag `vX.Y.Z` (`vX.Y.Z-rc.N` for a pre-release): t
 (`.github/workflows/release.yml`) builds each archive with `tools/release/build.sh`, smoke-tests it and
 publishes the release with `SHA256SUMS` and the tag's section of `CHANGELOG.md` as its notes.
 `tools/release/build.sh VERSION TARGET` builds one archive locally; the Linux targets cross-compile from
-any host with the pinned Zig.
+any host with the pinned Zig. The Homebrew tap, [bbotella/homebrew-tap](https://github.com/bbotella/homebrew-tap),
+checks every hour for a new release (pre-releases aside), writes its formula with
+`tools/release/formula.sh VERSION SHA256SUMS`, tests it on macOS and Linux and commits it; run its
+update workflow by hand (`gh workflow run update.yml -R bbotella/homebrew-tap`) to skip the wait.
 
 The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
 the real Rex, each in an isolated server with its own home and socket; it never touches a server you are

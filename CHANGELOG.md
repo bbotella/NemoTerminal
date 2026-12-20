@@ -4,6 +4,9 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
+- Homebrew: `brew install bbotella/tap/nemo` installs nemo from the release archives, with bash, zsh
+  and fish completions. The tap picks up each release by itself; `tools/release/formula.sh` writes the
+  formula.
 - Onboarding blocks (spec/features/022-onboarding): `session.new_block` and layouts make them, with their
   `state` and `set_step` methods and `step_changed` event, and they are kept across restarts. nemo now
   makes every block flavor Rex has, which closes the last open difference from Rex (DEV-052).
