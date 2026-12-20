@@ -18,8 +18,10 @@ Phase 0, a Rex-compatible server and CLI, is complete and released as 0.1.0 (see
 against both nemo and Rex 1.0.1. Every known difference from Rex is listed, with its reason, in
 [`spec/deviations.md`](spec/deviations.md).
 
-Next is phase 1: a shared Go client core and native apps for macOS, iOS, Linux and Windows. It starts by
-adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal engine.
+Phase 1 is a shared Go client core and native apps for macOS, iOS, Linux and Windows. Its first client,
+the full-session terminal UI of `nemo attach` (Option A in the roadmap), is implemented, with its
+client configuration, templates and plugins; it uses
+[libghostty-vt](spec/architecture/libghostty-vt.md) as its terminal engine in builds that have it.
 
 ## Features
 
@@ -35,7 +37,7 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
 - **Agent-friendly.** `nemo skill setup` teaches coding agents how to drive nemo; the server's API is
   self-describing (`nemo api list`, `nemo api describe`).
 - **Ghostty as the window manager.** `nemo ghostty` shows a session as Ghostty tabs and splits and keeps
-  them in step with the layout and focus.
+  them in step with the layout and focus, reconnecting when the connection drops.
 - **A session in any terminal.** `nemo attach` shows a whole session in the terminal you are in: its
   windows as tabs, its panes and floating panes, the other sessions in a sidebar. It has no prefix key:
   its keys use cmd and ctrl+shift (with a terminal that speaks the kitty keyboard protocol), and every
@@ -60,8 +62,10 @@ adopting [libghostty-vt](spec/architecture/libghostty-vt.md) as the terminal eng
   A terminal may keep some of these keys for itself: in Ghostty, `nemo
   ghostty config` prints the lines that hand them to the UI (cmd+t, cmd+d, cmd+w, cmd+shift+p and
   others; they then apply to every Ghostty window, so keep them in a file of their own and add it with
-  `config-file`). In other terminals, unbind the same keys in their settings. `nemo attach -b PANE` shows a
-  single pane instead. Still in progress: see
+  `config-file`). In other terminals, unbind the same keys in their settings. Plugins add status-bar
+  segments, panels, finder sources (ctrl+shift+g) and actions (see [Configuration](#configuration)).
+  A dropped connection is retried until it comes back, keeping the screen. It works with a Rex server
+  too, in builds with libghostty-vt. `nemo attach -b PANE` shows a single pane instead. The design is in
   `spec/features/021-tui`.
 - **Other machines.** Reach a server over SSH by address or by a host's label, install one there, and
   copy files to and from it with `nemo cp`, and forward ports and sockets either way with `nemo forward`.
@@ -228,6 +232,9 @@ write one.
   follows its window; focus, paste, mouse and wheel events reach the program as in a local terminal. Panes
   of the cvt engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
   nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
+- The other way round, `nemo attach -S unix:///path/to/rex/server.sock` shows a Rex server's sessions:
+  it reads Rex's terminal stream, so it needs a build with libghostty-vt. Templates, finder sources and
+  server plugins are nemo's own, and are absent there.
 
 ### Performance
 

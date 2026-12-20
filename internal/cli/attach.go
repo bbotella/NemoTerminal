@@ -33,7 +33,14 @@ func newAttachCmd(g *globals) *cobra.Command {
 		Long: `Show a session in this terminal: its windows as tabs, its panes, the
 sessions beside it. Every key it takes is an action that can be rebound;
 super+shift+p or ctrl+shift+p finds and runs any of them, and
-ctrl+shift+q detaches. The session keeps running.
+ctrl+shift+q detaches. The session keeps running, and a dropped connection
+is retried until it comes back.
+
+Its settings, colours, texts, key bindings and templates live in client.lua
+(nemo config client writes one with every default; nemo config check
+--client checks it); client plugins beside it add more (nemo plugin). With
+no session named it reopens the one it showed last. On a Rex server, panes
+need a build with libghostty-vt.
 
 With -b, show only that pane, relayed as it is; Ctrl-] detaches.`,
 		Args: cobra.NoArgs,

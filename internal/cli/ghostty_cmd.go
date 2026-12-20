@@ -25,7 +25,12 @@ func newGhosttyCmd(g *globals) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "ghostty",
 		Short: "Show a session in Ghostty: tabs for windows, splits for panes",
-		Args:  cobra.NoArgs,
+		Long: `Mirror a session into Ghostty: each window becomes a tab and each pane a
+split running nemo attach -b, kept in step with the layout and focus until
+the session is destroyed or the command is interrupted. If its link to the
+server is lost it says so and dials again, leaving Ghostty as it is
+meanwhile. macOS only, through Ghostty's AppleScript support.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if runtime.GOOS != "darwin" {
 				return fmt.Errorf("nemo ghostty needs Ghostty's AppleScript support, which is macOS only")

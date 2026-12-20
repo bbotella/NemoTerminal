@@ -1,6 +1,6 @@
 # 021: the full-session terminal UI
 
-Status: draft. Source: nemo-extension (Rex 1.0.1 has no terminal UI; its apps play this role).
+Status: implemented. Source: nemo-extension (Rex 1.0.1 has no terminal UI; its apps play this role).
 
 `nemo attach` without `-b` shows a whole session in the terminal it runs in: its windows as tabs, each
 window's panes tiled with borders, floating layers on top, a status bar, and a command palette. It is the
@@ -346,3 +346,10 @@ the plugin is and asks before installing, records the exact commit or checksum i
 plugins, and enables it in the right configuration. `nemo plugin ls`, `update [NAME]` (to the newest
 version the source allows, recording the new pin), `remove NAME` and `enable`/`disable NAME` look after
 them. A plugin whose files no longer match its pin is refused until it is updated or reinstalled.
+
+## Changelog
+- 2026-12-19: draft; the open questions settled (no prefix key, client.lua, plugins on both sides,
+  templates, finder and sidebar, in this repository behind ARCH-BOUNDARY-002).
+- 2026-12-20: implemented (tasks.md T1–T23); TUI-RENDER-004 added for Rex servers' panes. Checked by
+  tests only: that Ghostty hands the cmd keys it does not bind to the UI (`nemo ghostty config`) still
+  wants a check by hand.

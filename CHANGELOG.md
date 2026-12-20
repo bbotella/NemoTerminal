@@ -9,7 +9,7 @@ Changes that can break a script:
   `nemo attach -b PANE` shows one pane as before.
 
 Other changes:
-- The terminal UI (work in progress, spec/features/021-tui): tabs, tiled and floating panes, a session
+- The terminal UI (spec/features/021-tui): tabs, tiled and floating panes, a session
   sidebar, a status bar, keys with no prefix (cmd and ctrl+shift, through the kitty keyboard protocol),
   every key an action that other clients can run with `client.perform`, and reconnection after a dropped
   connection.
@@ -58,6 +58,8 @@ Other changes:
   `enable`/`disable NAME` look after installed plugins.
 - The terminal UI shows panes of a Rex server: it reads the stream Rex serves (`rex.data.terminal.v1`),
   in builds with libghostty-vt (the `ghostty` tag; other builds show such panes as lost and say why).
+- `nemo ghostty` reconnects when its connection to the server drops, instead of exiting, and goes on
+  mirroring the session.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

@@ -155,4 +155,5 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   (GHOSTTY-FOLLOW-002): `runGhostty` mirrors each view the follower publishes, reads surface sizes on
   its current connection, and reports reconnecting and reconnected on stderr; tested by cutting the
   connection with a proxy socket
-- [ ] T23 README, CHANGELOG, help text; mark the requirements implemented
+- [x] T23 README, CHANGELOG, help text; mark the requirements implemented (every TUI-* requirement is
+  covered by a test, spectrace)
