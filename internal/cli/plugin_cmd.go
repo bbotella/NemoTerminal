@@ -158,12 +158,17 @@ func isTarball(s string) bool {
 	return strings.HasSuffix(p, ".tar.gz") || strings.HasSuffix(p, ".tgz") || strings.HasSuffix(p, ".tar")
 }
 
-// checkTransport refuses a source fetched over a transport anyone on the
-// network path could tamper with (http, git), unless it is to this
-// machine or insecure says to accept that. https, ssh and paths pass.
+// checkTransport takes sources over transports that authenticate the
+// far end (https, ssh), local ones, and scp-style user@host:path. Others
+// (http, git, ftp, …), which anyone on the network path could tamper
+// with, only to this machine or when insecure says to accept that.
 func checkTransport(source string, insecure bool) error {
 	u, err := url.Parse(source)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "git") || insecure {
+	if err != nil || len(u.Scheme) <= 1 || insecure {
+		return nil // a path, or user@host:path
+	}
+	switch u.Scheme {
+	case "https", "ssh", "git+ssh", "ssh+git", "file":
 		return nil
 	}
 	h := u.Hostname()

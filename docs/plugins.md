@@ -197,7 +197,8 @@ nemo plugin remove NAME
 (`--yes` skips the question). A git source is anything `git clone` takes; `@REF` or `--ref` names a tag,
 branch or commit. A tarball may hold the plugin's files or one directory with them, and only plain
 files and directories: links, devices and paths that leave the plugin are refused. Sources over plain
-`http://` or `git://`, which anyone on the network path could change, are refused unless they are on
+`http://`, `git://` or any other transport that does not check the far end, which anyone on the network
+path could change, are refused unless they are on
 this machine or `--insecure` is given (to `install` and `update` alike); https, ssh and local paths
 are taken. git runs with your own git configuration, so your credentials and URL rewrites apply, and
 so do any content filters you set up globally (git-lfs, for one).
