@@ -37,14 +37,19 @@ ui.action{ name = "bump", title = "Bump", run = function() hits = hits + 10 end 
 	h.waitText("ready")
 	h.waitText("hits:0")
 	h.waitText("◆")
-	// The keymap with the plugin's binding, declared once it loaded.
-	select {
-	case <-h.keymap:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no keymap with the plugin's binding")
+	// The plugin's binding is in once a keymap built after it loaded is:
+	// that may be the first keymap or a later one, so the key is pressed
+	// until the panel opens.
+	deadline := time.Now().Add(10 * time.Second)
+	for opened := false; !opened; {
+		h.send(kitty('e'))
+		for end := time.Now().Add(time.Second); !opened && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			opened = strings.Contains(h.text(), "pressed 0")
+		}
+		if !opened && time.Now().After(deadline) {
+			t.Fatalf("the plugin's binding never opened its panel; the screen:\n%s", h.text())
+		}
 	}
-	h.send(kitty('e'))
-	h.waitText("pressed 0")
 	h.send("x")
 	h.waitText("pressed 1")
 	h.waitText("hits:1")
