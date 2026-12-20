@@ -61,6 +61,7 @@ type Options struct {
 	initLua      string          // tests: the test server's init.lua
 	// tests: input.PasteDelay and input.PasteGiveUp, when set
 	pasteDelay, pasteGiveUp time.Duration
+	paneProtocol            string // tests: the panes' stream, instead of asking the server
 }
 
 // ErrSessionEnded is returned when the session shown is destroyed.
@@ -171,6 +172,7 @@ type UI struct {
 	exiting      bool // the loop ended: the state saved last says so
 	held         []input.Event
 	plugins      *plugin.Manager // the client plugins (TUI-PLUG-003)
+	protocol     string          // the panes' stream: pane.ProtocolNemo, or ProtocolRex on a Rex server
 	pluginSeq    int             // counts plugin loads, so an overtaken one is dropped
 	kmSeq        int             // counts keymap requests
 	kmApplied    int             // the request whose keymap is in
@@ -192,6 +194,24 @@ type UI struct {
 }
 
 // Run shows the UI until it detaches, the session ends or ctx ends.
+// paneProtocolOf picks the panes' stream: nemo's own, unless the server
+// is Rex, which serves only rex.data.terminal.v1 (TUI-RENDER-004). A
+// nemo server says nemo_version in server.version.
+func paneProtocolOf(ctx context.Context, c *clientcore.Conn, timeout time.Duration) string {
+	if c == nil {
+		return pane.ProtocolNemo
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var v struct {
+		Nemo *string `json:"nemo_version"`
+	}
+	if err := c.Call(ctx, "server.version", nil, &v); err == nil && v.Nemo == nil {
+		return pane.ProtocolRex
+	}
+	return pane.ProtocolNemo
+}
+
 func Run(ctx context.Context, o Options) error {
 	if o.Timeout <= 0 {
 		o.Timeout = 10 * time.Second
@@ -206,6 +226,10 @@ func Run(ctx context.Context, o Options) error {
 		activity: map[string]bool{}, bell: map[string]bool{}, sidebar: o.Sidebar, w: o.Width, h: o.Height}
 	u.router = input.New(nil)
 	u.plugins = plugin.Load("", nil, uiHost{u})
+	u.protocol = o.paneProtocol
+	if u.protocol == "" {
+		u.protocol = paneProtocolOf(ctx, o.Conn, o.Timeout)
+	}
 	u.requests = make(chan func(context.Context, Env) error, 1)
 	go u.runRequests()
 	defer close(u.requests)
@@ -806,7 +830,7 @@ func (u *UI) reconcile() {
 					}
 					id := id
 					p = pane.New(u.st.Conn, pane.Options{SessionID: u.o.SessionID, BlockID: id, Cols: cols, Rows: rows, Unsized: unsized,
-						Engine: u.o.Engine, Timeout: u.o.Timeout,
+						Engine: u.o.Engine, Timeout: u.o.Timeout, Protocol: u.protocol,
 						Notify: func(ch pane.Change) { u.post(paneMsg{id, ch}) }})
 					u.panes[id] = p
 				} else if p != nil && shown && !r.Rect.Empty() {

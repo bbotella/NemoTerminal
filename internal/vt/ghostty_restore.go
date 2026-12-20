@@ -15,6 +15,13 @@ import (
 // where the snapshot stopped, even inside a sequence. It is a viewer: it
 // sends no replies and runs no handlers.
 func RestoreNativeSnapshot(b []byte) (Terminal, error) {
+	return RestoreNativeSnapshotWith(b, Options{})
+}
+
+// RestoreNativeSnapshotWith is RestoreNativeSnapshot, calling o.OnTitle
+// and o.OnBell as the output written to it sets the title or rings the
+// bell. The other options are the snapshot's.
+func RestoreNativeSnapshotWith(b []byte, o Options) (Terminal, error) {
 	d, err := libghostty.NewSnapshotDecoderBytesCopy(b)
 	if err != nil {
 		return nil, err
@@ -28,6 +35,14 @@ func RestoreNativeSnapshot(b []byte) (Terminal, error) {
 	g.title, _ = t.Title()
 	t.SetEffectTitleChanged(func(t *libghostty.Terminal) {
 		g.title, _ = t.Title() // inside Write, with g.mu held
+		if o.OnTitle != nil {
+			o.OnTitle(g.title)
+		}
+	})
+	t.SetEffectBell(func(*libghostty.Terminal) {
+		if o.OnBell != nil {
+			o.OnBell()
+		}
 	})
 	return g, nil
 }

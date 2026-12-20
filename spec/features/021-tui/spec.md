@@ -112,6 +112,19 @@ Verification: conformance
 When the outer terminal is resized, the UI lays everything out again and resizes the panes. Below a
 minimum size (by default 20×5), it shows only a message asking for more room.
 
+### TUI-RENDER-004: Panes of a Rex server
+Verification: unit
+The UI asks `server.version` when it opens: a server whose reply has no `nemo_version` is a Rex server,
+which serves only `rex.data.terminal.v1` (DATA-TERM-001). There each pane opens that stream: it restores
+the first message, a native snapshot, into a libghostty-vt engine, then writes the output that follows to
+it, and reads the stream's in-band events (DATA-TERM-004..006): `child_exited` ends the pane as exited
+with its code, and `resize` gives a pane with no place on screen the block's size. Keys and sizes go to
+the block with `block.method` `write` and `resize` on the control connection. A connection closed with
+1013 is opened again for a fresh snapshot. A build without libghostty-vt (the `ghostty` tag) cannot read
+the snapshot: such a pane is shown as lost, with a message saying so. Against a nemo server the UI keeps
+`nemo.data.terminal.v1`. nemo-only methods (templates, finder sources, plugin lists) that a Rex server
+lacks leave their lists empty.
+
 ## Keys and actions
 
 ### TUI-KEY-001: Routing

@@ -56,6 +56,8 @@ Other changes:
   commit) or a tarball URL: it shows the manifest, asks, and records the exact commit or sha256 and a
   checksum of the files in `plugins.lock`. `nemo plugin ls`, `update [NAME]`, `remove NAME` and
   `enable`/`disable NAME` look after installed plugins.
+- The terminal UI shows panes of a Rex server: it reads the stream Rex serves (`rex.data.terminal.v1`),
+  in builds with libghostty-vt (the `ghostty` tag; other builds show such panes as lost and say why).
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

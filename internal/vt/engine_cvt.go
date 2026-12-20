@@ -10,3 +10,16 @@ package vt
 const Engine = "cvt"
 
 var engines = map[string]func(Options) Terminal{"cvt": newCVT}
+
+// ErrNoNativeSnapshots: this build cannot read libghostty-vt's snapshots,
+// the first message of rex.data.terminal.v1 (DATA-TERM-001).
+var ErrNoNativeSnapshots = errNoNative{}
+
+type errNoNative struct{}
+
+func (errNoNative) Error() string {
+	return "this nemo was built without libghostty-vt (the ghostty tag), which reading a Rex server's panes needs"
+}
+
+// RestoreNativeSnapshotWith needs libghostty-vt: without it, it fails.
+func RestoreNativeSnapshotWith([]byte, Options) (Terminal, error) { return nil, ErrNoNativeSnapshots }

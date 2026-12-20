@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/bbotella/NemoTerminal/internal/tui/pane"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
@@ -73,7 +74,7 @@ func (h *harness) open(o Options) {
 		done <- Run(context.Background(), Options{Conn: uc, SessionID: h.sid, In: pr, Out: screen,
 			Width: 110, Height: 30, Resize: h.resize, Stop: stop, Env: []string{"TERM=xterm-256color"},
 			Profile: colorprofile.TrueColor, Timeout: 5 * time.Second, Sidebar: true, keymapLoaded: keymap,
-			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp, ConfigPath: o.ConfigPath,
+			pasteDelay: o.pasteDelay, pasteGiveUp: o.pasteGiveUp, ConfigPath: o.ConfigPath, paneProtocol: o.paneProtocol,
 			StatePath: o.StatePath, State: o.State})
 	}()
 	t.Cleanup(func() {
@@ -344,5 +345,16 @@ func TestUIKeysAfterAction(t *testing.T) {
 	h.waitFor("the palette to close", func(s string) bool { return !strings.Contains(s, "Actions") })
 	if strings.Contains(h.text(), "zoom") {
 		t.Error("keys meant for the palette reached the pane")
+	}
+}
+
+// A nemo server is told apart from a Rex server by server.version.
+//
+// covers: TUI-RENDER-004
+func TestPaneProtocolOf(t *testing.T) {
+	ep := testServerWith(t, "")
+	c := testDial(t, ep, "test")
+	if p := paneProtocolOf(context.Background(), c, 5*time.Second); p != pane.ProtocolNemo {
+		t.Errorf("%q", p)
 	}
 }

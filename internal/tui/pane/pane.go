@@ -9,8 +9,11 @@
 package pane
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,6 +28,47 @@ import (
 type Opener interface {
 	OpenTerminal(ctx context.Context, sessionID, blockID string) (*clientcore.DataConn, error)
 }
+
+// RexOpener also opens rex.data.terminal.v1, the stream of Rex servers,
+// and calls methods for the input and size that stream does not carry.
+type RexOpener interface {
+	Opener
+	OpenRexTerminal(ctx context.Context, sessionID, blockID string) (*clientcore.DataConn, error)
+	Call(ctx context.Context, method string, payload, out any) error
+}
+
+// Protocols of Options.Protocol.
+const (
+	ProtocolNemo = "nemo" // nemo.data.terminal.v1, the default
+	ProtocolRex  = "rex"  // rex.data.terminal.v1 (needs the ghostty build)
+)
+
+// stream is an open data stream: where input and sizes go.
+type stream interface {
+	Input(ctx context.Context, p []byte) error
+	Resize(ctx context.Context, cols, rows int) error
+	Close() error
+}
+
+// rexStream sends input and sizes as block.method calls, which is how a
+// rex.data.terminal.v1 client types (DATA-TERM-004).
+type rexStream struct {
+	d        *clientcore.DataConn
+	op       RexOpener
+	sid, bid string
+}
+
+func (r *rexStream) Input(ctx context.Context, p []byte) error {
+	return r.op.Call(ctx, "block.method", map[string]any{"session_id": r.sid, "block_id": r.bid,
+		"method": "write", "args": map[string]any{"data": string(p)}}, nil)
+}
+
+func (r *rexStream) Resize(ctx context.Context, cols, rows int) error {
+	return r.op.Call(ctx, "block.method", map[string]any{"session_id": r.sid, "block_id": r.bid,
+		"method": "resize", "args": map[string]any{"columns": cols, "rows": rows}}, nil)
+}
+
+func (r *rexStream) Close() error { return r.d.Close() }
 
 // State is where a pane's stream is.
 type State int
@@ -67,7 +111,11 @@ type Options struct {
 	// showing the block do not see it change for a pane nobody sees.
 	Unsized bool
 	// Engine names the VT engine (vt.KnownEngines); "" is the default.
+	// A rex.data.terminal.v1 pane always uses libghostty-vt.
 	Engine string
+	// Protocol is the stream to open: ProtocolNemo ("" too) or
+	// ProtocolRex, for a Rex server, whose Opener must be a RexOpener.
+	Protocol string
 	// Notify is called from the pane's goroutines when something changed.
 	// Screen changes are coalesced: after one, the next comes only once
 	// View has been called. It must not block or call into the pane.
@@ -89,7 +137,7 @@ type Pane struct {
 	exitCode int
 	err      error
 	title    string
-	data     *clientcore.DataConn
+	data     stream
 	gen      int // counts streams, so a stale reader's end is ignored
 	closed   bool
 
@@ -162,7 +210,19 @@ func (p *Pane) Reopen(op Opener) {
 func (p *Pane) run(op Opener, gen int) {
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), p.o.Timeout)
-		d, err := op.OpenTerminal(ctx, p.o.SessionID, p.o.BlockID)
+		var d *clientcore.DataConn
+		var s stream
+		var err error
+		rop, isRex := op.(RexOpener)
+		if p.o.Protocol == ProtocolRex {
+			if !isRex {
+				err = errors.New("pane: this connection cannot open rex.data.terminal.v1")
+			} else if d, err = rop.OpenRexTerminal(ctx, p.o.SessionID, p.o.BlockID); err == nil {
+				s = &rexStream{d, rop, p.o.SessionID, p.o.BlockID}
+			}
+		} else if d, err = op.OpenTerminal(ctx, p.o.SessionID, p.o.BlockID); err == nil {
+			s = d
+		}
 		cancel()
 		if err != nil {
 			p.end(gen, Lost, 0, err)
@@ -174,12 +234,12 @@ func (p *Pane) run(op Opener, gen int) {
 			d.Close()
 			return
 		}
-		p.data = d
+		p.data = s
 		// The block takes the pane's size (ATTACH-SIZE-001 rules apply),
 		// through the same queue as Resize so the two keep their order.
 		start := false
 		if p.sized {
-			p.resizeNext = &resizeReq{d, p.cols, p.rows}
+			p.resizeNext = &resizeReq{s, p.cols, p.rows}
 			start = !p.resizing
 			p.resizing = true
 		}
@@ -187,7 +247,12 @@ func (p *Pane) run(op Opener, gen int) {
 		if start {
 			go p.sendResizes()
 		}
-		retry, err := p.read(d, gen)
+		var retry bool
+		if p.o.Protocol == ProtocolRex {
+			retry, err = p.readRex(d, gen)
+		} else {
+			retry, err = p.read(d, gen)
+		}
 		if !retry {
 			if err != nil {
 				p.end(gen, Lost, 0, err)
@@ -247,6 +312,99 @@ func (p *Pane) read(d *clientcore.DataConn, gen int) (retry bool, err error) {
 			p.end(gen, Exited, f.ExitCode, nil)
 			return false, nil
 		}
+	}
+}
+
+// readRex feeds the engine from a rex.data.terminal.v1 stream: a native
+// snapshot, then output and in-band events (DATA-TERM-001, -004..-006).
+// It reports whether to open the stream again at once.
+func (p *Pane) readRex(d *clientcore.DataConn, gen int) (retry bool, err error) {
+	stale := func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.closed || gen != p.gen
+	}
+	lost := func(err error) (bool, error) {
+		if stale() {
+			return false, nil
+		}
+		// 1013: the server wants a new connection and a fresh snapshot.
+		return clientcore.CloseCode(err) == 1013, err
+	}
+	snap, err := d.ReadRaw(context.Background())
+	if err != nil {
+		return lost(err)
+	}
+	t, err := vt.RestoreNativeSnapshotWith(snap, vt.Options{
+		OnTitle: func(s string) {
+			p.mu.Lock()
+			p.title = s
+			p.mu.Unlock()
+			p.o.Notify(Title)
+		},
+		OnBell: func() { p.o.Notify(Bell) },
+	})
+	if err != nil {
+		return false, err
+	}
+	p.mu.Lock()
+	if p.closed || gen != p.gen {
+		p.mu.Unlock()
+		t.Close()
+		return false, nil
+	}
+	old := p.term
+	p.term = t
+	p.title = t.Title()
+	cols, rows := t.Size()
+	if !p.sized {
+		p.cols, p.rows = cols, rows
+	} else if cols != p.cols || rows != p.rows {
+		t.Resize(p.cols, p.rows) // until the block takes our size
+	}
+	p.state, p.err = Live, nil
+	p.mu.Unlock()
+	old.Close()
+	p.o.Notify(StateChanged)
+	p.o.Notify(Title)
+	p.changed()
+	prefix := []byte("\x1b_rex1;" + strconv.FormatUint(d.Accept.Nonce, 10) + ";")
+	for {
+		b, err := d.ReadRaw(context.Background())
+		if err != nil {
+			return lost(err)
+		}
+		if bytes.HasPrefix(b, prefix) && bytes.HasSuffix(b, []byte("\x1b\\")) {
+			var ev struct {
+				Type     string `json:"type"`
+				ExitCode int    `json:"exit_code"`
+				Cols     int    `json:"cols"`
+				Rows     int    `json:"rows"`
+			}
+			if json.Unmarshal(b[len(prefix):len(b)-2], &ev) != nil {
+				continue
+			}
+			switch ev.Type {
+			case "child_exited":
+				p.end(gen, Exited, ev.ExitCode, nil)
+				return false, nil
+			case "resize":
+				// A pane with no place on screen follows the block's size.
+				p.mu.Lock()
+				follow := !p.sized && ev.Cols > 0 && ev.Rows > 0 && gen == p.gen
+				if follow {
+					p.cols, p.rows = ev.Cols, ev.Rows
+				}
+				p.mu.Unlock()
+				if follow {
+					t.Resize(ev.Cols, ev.Rows)
+					p.changed()
+				}
+			}
+			continue
+		}
+		t.Write(b)
+		p.changed()
 	}
 }
 
@@ -344,7 +502,7 @@ func (p *Pane) Resize(cols, rows int) {
 }
 
 type resizeReq struct {
-	d          *clientcore.DataConn
+	d          stream
 	cols, rows int
 }
 

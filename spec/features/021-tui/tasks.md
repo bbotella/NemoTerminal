@@ -144,6 +144,12 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
   - Manifest text is shown with control characters blanked.
 
 ## Finishing
-- [ ] T22 Rex servers: `rex.data.terminal.v1` panes in the libghostty-vt build
+- [x] T22 Rex servers: `rex.data.terminal.v1` panes in the libghostty-vt build (TUI-RENDER-004)
+  - `server.version` without `nemo_version` → panes open `rex.data.terminal.v1`
+    (`clientcore.Conn.OpenRexTerminal`); `vt.RestoreNativeSnapshotWith` restores the snapshot with title
+    and bell callbacks (a stub without the tag fails with `vt.ErrNoNativeSnapshots`); events are
+    recognised by the ACCEPT nonce; input and size through `block.method`.
+  - Tested against nemo's own server, which serves that stream for libghostty-vt blocks; no Rex app or
+    server is driven by the tests. `make ghostty-test` now runs `internal/tui/...` too.
 - [ ] T22b the Ghostty bridge follows with the `clientcore` follower, so it survives a dropped connection
 - [ ] T23 README, CHANGELOG, help text; mark the requirements implemented

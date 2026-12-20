@@ -50,6 +50,6 @@ ghostty:
 
 ghostty-test:
 	pc=$$(tools/ghostty/build-libghostty-vt.sh | sed -n 's/^PKG_CONFIG_PATH=//p') && \
-	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) $(GO) test -tags ghostty -count=1 ./internal/vt/ ./internal/server/ && \
+	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) $(GO) test -tags ghostty -count=1 ./internal/vt/ ./internal/server/ ./internal/tui/... && \
 	PKG_CONFIG_PATH=$$pc CGO_ENABLED=1 $(CLEAN_ENV) NEMO_IMPL=nemo $(GO) test -tags ghostty -count=1 ./conformance/ && \
 	$(GO) run ./tools/licenses -tags ghostty >/dev/null

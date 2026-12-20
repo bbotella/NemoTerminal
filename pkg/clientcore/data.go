@@ -22,16 +22,27 @@ type DataConn struct {
 // OpenTerminal asks for a ticket on c (which must be attached to the
 // session) and opens a nemo.data.terminal.v1 connection with it.
 func (c *Conn) OpenTerminal(ctx context.Context, sessionID, blockID string) (*DataConn, error) {
+	return c.openTerminal(ctx, sessionID, blockID, proto.DataTerminalNemo)
+}
+
+// OpenRexTerminal opens a rex.data.terminal.v1 connection, the one Rex
+// servers offer (DATA-TERM-001): its first message is a native snapshot,
+// and the program's input and size go through block.method.
+func (c *Conn) OpenRexTerminal(ctx context.Context, sessionID, blockID string) (*DataConn, error) {
+	return c.openTerminal(ctx, sessionID, blockID, proto.DataTerminalRex)
+}
+
+func (c *Conn) openTerminal(ctx context.Context, sessionID, blockID, sub string) (*DataConn, error) {
 	var tk struct {
 		Ticket string `json:"ticket"`
 	}
 	if err := c.Call(ctx, "data.connect", map[string]string{
 		"session_id": sessionID, "block_id": blockID,
-		"data_ref_id": proto.DataRefTerminal, "subprotocol": proto.DataTerminalNemo,
+		"data_ref_id": proto.DataRefTerminal, "subprotocol": sub,
 	}, &tk); err != nil {
 		return nil, err
 	}
-	return DialData(ctx, c.endpoint, tk.Ticket, proto.DataTerminalNemo)
+	return DialData(ctx, c.endpoint, tk.Ticket, sub)
 }
 
 // DialData opens /api/data and performs the ticket handshake.
