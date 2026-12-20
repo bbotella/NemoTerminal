@@ -485,6 +485,21 @@ func (sub *subscriber) closeWith(code websocket.StatusCode, reason string) {
 	sub.closeLocked(code, reason)
 }
 
+// closeAfter ends a rex.data.terminal.v1 connection with code and reason
+// once what it has queued is sent: the program's last output and its
+// child_exited come before a block's close. Events still waiting for the
+// output to leave a sequence are dropped; the output never will.
+func (sub *subscriber) closeAfter(code websocket.StatusCode, reason string) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.closed {
+		return
+	}
+	sub.closed, sub.closeCode, sub.closeReason = true, code, reason
+	sub.waiting = nil
+	sub.signal()
+}
+
 func (sub *subscriber) closeLocked(code websocket.StatusCode, reason string) {
 	if sub.closed {
 		return

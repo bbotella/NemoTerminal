@@ -136,7 +136,10 @@ Source: rex-observed, except where marked. The server closes a `rex.data.termina
 | No snapshot can be taken, after ACCEPT (Rex: an unfinished sequence between 60,000 and 70,000 bytes long; nemo keeps 64 KiB of one) | 1011 | `data provider failed` |
 | nemo-choice: the client is too slow (DATA-TERM-003) | 1013 | `data reconnect required` |
 
-A client closing its connection ends only that connection; the block and its program go on.
+A client closing its connection ends only that connection; the block and its program go on. nemo-choice:
+when the block closes, each connection first gets what was already queued for it, so the program's last
+output and `child_exited` come before the 4000 close; an event still waiting for the output to leave a
+sequence is dropped.
 
 ### DATA-TERM-002: nemo.data.terminal.v1
 Verification: unit
@@ -144,7 +147,7 @@ Source: nemo-choice. Frames after ACCEPT, each one WebSocket message:
 
 | Byte 0 | Direction | Body |
 |---|---|---|
-| `0x10` SNAPSHOT | server→client | u16le cols, u16le rows, then ANSI bytes that repaint the screen from a reset terminal: scrollback is not included; cursor position, the alternate screen and the modes that decide how input is sent (cursor and keypad keys, mouse reports and their encoding, focus reports, bracketed paste) are |
+| `0x10` SNAPSHOT | server→client | u16le cols, u16le rows, then ANSI bytes that repaint the screen from a reset terminal: scrollback is not included; cursor position, the alternate screen, the title (OSC 2, without control characters) and the modes that decide how input is sent (cursor and keypad keys, mouse reports and their encoding, focus reports, bracketed paste) are |
 | `0x11` OUTPUT | server→client | bytes the program wrote, in order, with nothing dropped after the snapshot |
 | `0x12` EXIT | server→client | i32le exit code; the stream ends after it |
 | `0x20` INPUT | client→server | bytes to write to the program, as `block.method write` |

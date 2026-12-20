@@ -254,7 +254,7 @@ func (t *termBlock) rexExitLocked() {
 }
 
 // endRexStreams closes every rex.data.terminal.v1 connection to the block
-// and refuses new ones (the block is closing).
+// and refuses new ones (the block is closing), after what each has queued.
 func (t *termBlock) endRexStreams(code websocket.StatusCode, reason string) {
 	if t == nil {
 		return
@@ -264,7 +264,7 @@ func (t *termBlock) endRexStreams(code websocket.StatusCode, reason string) {
 	t.ended = true
 	for sub := range t.subs {
 		if sub.rex {
-			sub.closeWith(code, reason)
+			sub.closeAfter(code, reason)
 			delete(t.subs, sub)
 		}
 	}

@@ -262,6 +262,7 @@ func (t *cvtTerm) Snapshot() []byte {
 		b.WriteString("\x1b[?25h")
 	}
 	writeInputModes(&b, func(n int) bool { return t.modeSet(mode{number: n}) })
+	writeTitle(&b, t.title)
 	return []byte(b.String())
 }
 

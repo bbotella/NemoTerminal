@@ -434,6 +434,7 @@ func (g *ghosttyTerm) Snapshot() []byte {
 		set, err := g.t.Mode(libghostty.NewMode(uint16(n), false))
 		return err == nil && set
 	})
+	writeTitle(&b, g.title)
 	return []byte(b.String())
 }
 

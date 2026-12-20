@@ -207,6 +207,22 @@ func (t *cvtTerm) Modes() []ModeInfo {
 // which a client showing it from a snapshot must know (DATA-TERM-002).
 var inputModes = []int{1, 9, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 2004}
 
+// writeTitle writes the sequence that sets the title, when there is one,
+// so a client showing a snapshot has the title set before it opened
+// (DATA-TERM-002). Control characters are left out: they would end it.
+func writeTitle(b *strings.Builder, title string) {
+	if title == "" {
+		return
+	}
+	b.WriteString("\x1b]2;")
+	for _, r := range title {
+		if r >= 0x20 && r != 0x7f && (r < 0x80 || r >= 0xa0) {
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString("\x1b\\")
+}
+
 // writeInputModes writes the sequences that set the input modes that are
 // on, as set reports them.
 func writeInputModes(b *strings.Builder, set func(number int) bool) {

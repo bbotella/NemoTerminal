@@ -261,3 +261,25 @@ func TestSnapshotInputModes(t *testing.T) {
 		})
 	}
 }
+
+// The snapshot sets the title, so a client that opened after the program
+// set it still has it; control characters in it are left out.
+//
+// covers: DATA-TERM-002
+func TestSnapshotTitle(t *testing.T) {
+	src := New(Options{Cols: 10, Rows: 3})
+	defer src.Close()
+	src.Write([]byte("x\x1b]2;my \u0085title\x07"))
+	var got string
+	dst := New(Options{Cols: 10, Rows: 3, OnTitle: func(s string) { got = s }})
+	defer dst.Close()
+	dst.Write(src.Snapshot())
+	if got != "my title" || dst.Title() != "my title" {
+		t.Errorf("title %q / %q", got, dst.Title())
+	}
+	empty := New(Options{Cols: 10, Rows: 3})
+	defer empty.Close()
+	if strings.Contains(string(empty.Snapshot()), "\x1b]2;") {
+		t.Error("an empty title was written")
+	}
+}
