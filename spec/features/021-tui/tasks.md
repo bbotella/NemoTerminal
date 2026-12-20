@@ -151,5 +151,8 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     recognised by the ACCEPT nonce; input and size through `block.method`.
   - Tested against nemo's own server, which serves that stream for libghostty-vt blocks; no Rex app or
     server is driven by the tests. `make ghostty-test` now runs `internal/tui/...` too.
-- [ ] T22b the Ghostty bridge follows with the `clientcore` follower, so it survives a dropped connection
+- [x] T22b the Ghostty bridge follows with the `clientcore` follower, so it survives a dropped connection
+  (GHOSTTY-FOLLOW-002): `runGhostty` mirrors each view the follower publishes, reads surface sizes on
+  its current connection, and reports reconnecting and reconnected on stderr; tested by cutting the
+  connection with a proxy socket
 - [ ] T23 README, CHANGELOG, help text; mark the requirements implemented

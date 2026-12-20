@@ -82,10 +82,19 @@ remaining ratios wait for the next change of the tree.
 
 ### GHOSTTY-FOLLOW-001: Lifetime
 Verification: conformance
-The bridge follows the session until the session is destroyed, the connection ends or it is
-interrupted, and then exits 0 (1 when the connection ends). A destroyed session can report view changes
+The bridge follows the session until the session is destroyed or it is interrupted, and then exits 0; a
+dropped connection does not end it (GHOSTTY-FOLLOW-002). A destroyed session can report view changes
 before it reports its destruction; when re-reading the view finds no such session, the bridge exits as if
 the session had been destroyed. `--once` mirrors the current layout and exits.
+
+### GHOSTTY-FOLLOW-002: A dropped connection
+Verification: unit
+When its connection drops, the bridge says on standard error that it is reconnecting and connects again
+with its reconnect token (SRV-CLIENT-005), through the same session follower as the terminal UI
+(TUI-OPEN-003): it attaches again, reads the view and mirrors it, and says that it is back. Ghostty's
+tabs and splits stay as they were meanwhile; each surface's own `nemo attach -b` copes with the drop on
+its own (ATTACH-*). It keeps retrying, waiting longer each time up to 10 seconds, until it is back, the
+session turns out to be gone, or it is interrupted.
 
 ### GHOSTTY-PERM-001: Permissions
 Verification: manual

@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/bbotella/NemoTerminal/internal/ghostty"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
-	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/spf13/cobra"
 )
 
@@ -43,9 +41,9 @@ func newGhosttyCmd(g *globals) *cobra.Command {
 	return c
 }
 
-// runGhostty mirrors a session through scripter until ctx ends, the session
-// is destroyed or the connection closes; with once it mirrors once and
-// returns (GHOSTTY-FOLLOW-001). Sync errors while following go to errw.
+// runGhostty mirrors a session through scripter until ctx ends or the
+// session is destroyed, reconnecting when the connection drops; with once
+// it mirrors once and returns (GHOSTTY-FOLLOW-001, GHOSTTY-FOLLOW-002). Sync errors while following go to errw.
 func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string, once bool, scripter ghostty.Scripter) error {
 	rctx, cancel := context.WithTimeout(ctx, g.timeout)
 	c, err := g.dial(rctx, true)
@@ -75,83 +73,64 @@ func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string
 	if err != nil {
 		return fmt.Errorf("cannot script Ghostty (is Ghostty 1.4+ installed, and automation allowed in System Settings > Privacy & Security > Automation?): %w", err)
 	}
+	// The follower attaches, reads the view on every change, and comes
+	// back with the reconnect token when the connection drops
+	// (GHOSTTY-FOLLOW-002); it owns c from here.
+	f, err := clientcore.Follow(ctx, c, sid, clientcore.FollowOptions{Timeout: g.timeout})
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	b := &ghostty.Bridge{G: gh, Attach: func(blockID string) ghostty.Surface {
 		return ghostty.Surface{Command: []string{self, "-S", ep.String(), "attach", "-s", sid, "-b", blockID}}
 	}, Size: func(ctx context.Context, blockID string) (ghostty.Size, error) {
 		// GHOSTTY-RATIO-001: the server's view of each surface's size.
 		var sz ghostty.Size
+		c := f.State().Conn
+		if c == nil {
+			return sz, errors.New("reconnecting to the server")
+		}
 		err := c.Call(ctx, "block.method", map[string]any{"session_id": sid, "block_id": blockID, "method": "size"}, &sz)
 		return sz, err
 	}}
-	sync := func(raw json.RawMessage) error {
-		v, err := ghostty.ParseView(raw)
-		if err != nil {
-			return err
+	sync := func(v *clientcore.View) error {
+		if v == nil {
+			return nil
 		}
 		sctx, scancel := context.WithTimeout(ctx, g.timeout)
 		defer scancel()
-		return b.Sync(sctx, v)
+		return b.Sync(sctx, *v)
 	}
-	var att struct {
-		View json.RawMessage `json:"view"`
-	}
-	actx, acancel := context.WithTimeout(ctx, g.timeout)
-	err = c.Call(actx, "session.attach", map[string]string{"session_id": sid}, &att)
-	acancel()
-	if err != nil {
+	st := f.State()
+	if err := sync(st.View); err != nil || once {
 		return err
 	}
-	if err := sync(att.View); err != nil || once {
-		return err
-	}
-	// Follow: every revision change re-reads the view (GHOSTTY-FOLLOW-001).
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case ev, ok := <-c.Events():
-			if !ok {
-				return fmt.Errorf("connection to the server closed")
-			}
-			switch eventType(ev) {
-			case "session_destroyed":
+	// Follow: every new view is mirrored (GHOSTTY-FOLLOW-001).
+	last, lost := st.View, false
+	for st := range f.Updates() {
+		switch st.Status {
+		case clientcore.Ended:
+			if st.Err == nil || errors.Is(st.Err, clientcore.ErrSessionGone) || ctx.Err() != nil {
 				return nil
-			case "session_view_changed":
-				vctx, vcancel := context.WithTimeout(ctx, g.timeout)
-				raw, err := c.CallRaw(vctx, "session.view", map[string]string{"session_id": sid})
-				vcancel()
-				var pe *proto.Error
-				if errors.As(err, &pe) && pe.Code == "session_not_found" {
-					// Destroyed: its view changes can come before
-					// session_destroyed.
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				if err := sync(raw); err != nil {
+			}
+			return st.Err
+		case clientcore.Reconnecting:
+			if !lost {
+				fmt.Fprintf(errw, "nemo ghostty: %v; reconnecting\n", st.Err)
+				lost = true
+			}
+		case clientcore.Following:
+			if lost {
+				fmt.Fprintln(errw, "nemo ghostty: reconnected")
+				lost = false
+			}
+			if st.View != last {
+				last = st.View
+				if err := sync(st.View); err != nil {
 					fmt.Fprintln(errw, "nemo ghostty:", err)
 				}
 			}
 		}
 	}
-}
-
-// eventType returns a session event's type, or a server event's.
-func eventType(ev clientcore.Event) string {
-	var e struct {
-		Type    string `json:"type"`
-		Payload struct {
-			Event struct {
-				Type string `json:"type"`
-			} `json:"event"`
-		} `json:"payload"`
-	}
-	if json.Unmarshal(ev.Payload, &e) != nil {
-		return ""
-	}
-	if e.Type == "session_event" {
-		return e.Payload.Event.Type
-	}
-	return e.Type
+	return nil
 }

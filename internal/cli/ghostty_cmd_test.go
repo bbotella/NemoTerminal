@@ -6,10 +6,12 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -222,15 +224,107 @@ func TestGhosttyInterrupt(t *testing.T) {
 	}
 }
 
-// covers: GHOSTTY-FOLLOW-001
-func TestGhosttyEventType(t *testing.T) {
-	for raw, want := range map[string]string{
-		`{"type":"session_event","payload":{"session_id":"s","event":{"type":"session_view_changed"}}}`: "session_view_changed",
-		`{"type":"session_destroyed","payload":{"session_id":"s"}}`:                                     "session_destroyed",
-		`not json`: "",
-	} {
-		if got := eventType(clientcore.Event{Payload: json.RawMessage(raw)}); got != want {
-			t.Errorf("eventType(%s) = %q, want %q", raw, got, want)
-		}
+// cutProxy forwards a unix socket to the server's and can cut every
+// connection through it, as a lost network would.
+type cutProxy struct {
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func newCutProxy(t *testing.T, target string) (*cutProxy, string) {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(target), "p.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { ln.Close() })
+	p := &cutProxy{}
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("unix", target)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, in, out)
+			p.mu.Unlock()
+			go func() { io.Copy(out, in); out.Close() }()
+			go func() { io.Copy(in, out); in.Close() }()
+		}
+	}()
+	t.Cleanup(p.cut)
+	return p, path
+}
+
+func (p *cutProxy) cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		c.Close()
+	}
+	p.conns = nil
+}
+
+// The bridge survives a dropped connection: it comes back and goes on
+// mirroring the session.
+//
+// covers: GHOSTTY-FOLLOW-002
+func TestGhosttyReconnects(t *testing.T) {
+	var sock string
+	g, c := ghosttyServerWith(t, func(dir string, cfg *server.Config) { sock = cfg.Listen })
+	sid, bid := ghSession(t, c)
+	p, psock := newCutProxy(t, sock)
+	g.server = psock
+	f := &ghostty.Fake{}
+	var errb syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runGhostty(ctx, &errb, g, sid, false, f) }()
+	waitCommand(t, f, "window")
+
+	p.cut()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(errb.String(), "reconnected") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no reconnect; stderr: %s", errb.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Changes after the drop still reach Ghostty.
+	ghCall(t, c, "session.new_split", map[string]any{"session_id": sid, "anchor_id": bid,
+		"direction": "horizontal", "side": "after", "layout": sleeper}, nil)
+	waitCommand(t, f, "split S1 right")
+	select {
+	case err := <-done:
+		t.Fatalf("the bridge ended: %v", err)
+	default:
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
