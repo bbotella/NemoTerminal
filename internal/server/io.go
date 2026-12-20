@@ -43,6 +43,9 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 	if b.tun != nil {
 		return b.tun.method(req.Method)
 	}
+	if b.ob != nil {
+		return s.onboardingMethod(sess, b, req.Method, req.Args)
+	}
 	t := b.term
 	if t == nil {
 		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)
@@ -113,6 +116,9 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return o("columns", cols, "rows", rows, "cell_width_px", cw, "cell_height_px", ch,
 			"owner", owner, "desired", desired), nil
+	}
+	if !creatorDefines(b.Creator, req.Method) {
+		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)
 	}
 	return nil, proto.Errorf("not_supported", "block method %q is not supported yet", req.Method)
 }

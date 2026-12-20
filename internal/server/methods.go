@@ -347,7 +347,7 @@ func (s *Server) mSessionHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
 type layoutReq struct {
 	Block *struct {
 		Flavor  string          `json:"flavor"`
-		Options TerminalOptions `json:"options"`
+		Options json.RawMessage `json:"options"`
 		Label   string          `json:"label"`
 	} `json:"block"`
 	Split *struct {
@@ -434,18 +434,9 @@ func layoutInputErr(r *layoutReq) *proto.Error {
 	return proto.Errorf("bad_request", "input: validating: %s", msg)
 }
 
-// unimplementedFlavors are the reference's block flavors nemo cannot
-// create yet (DEV-052).
-var unimplementedFlavors = map[string]bool{
-	"com.superlogical.onboarding.onboarding": true,
-}
-
-// flavorErr is the error for a flavor nemo cannot create: one of the
-// reference's is not_supported, any other is not found (TREE-M-LAYOUT-001).
+// flavorErr is the error for a flavor that is not one of the reference's
+// (TREE-M-LAYOUT-001).
 func flavorErr(flavor string) *proto.Error {
-	if unimplementedFlavors[flavor] {
-		return proto.Errorf("not_supported", "nemo cannot create blocks of flavor %q yet", flavor)
-	}
 	return proto.Errorf("not_found", "block flavor not found: %q", flavor)
 }
 
@@ -498,22 +489,8 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 }
 
 // newLayoutBlock starts a block that a layout places in a window.
-func (s *Server) newLayoutBlock(sess *Session, flavor string, opts TerminalOptions, label string) (*Block, *proto.Error) {
-	if flavor == FSFlavor || flavor == TunnelDial || flavor == TunnelListen {
-		// Only session.new_block makes these (DEV-052).
-		return nil, proto.Errorf("not_supported", "nemo cannot place blocks of flavor %q in a window yet", flavor)
-	}
-	if flavor != TerminalShellFlavor {
-		return nil, flavorErr(flavor)
-	}
-	if label == "" {
-		label = "shell" // TREE-LABEL-001
-	}
-	b := &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: flavor, created: time.Now()}
-	if err := s.startTerminal(b, sess, opts); err != nil {
-		return nil, creationError(flavor, err)
-	}
-	return b, nil
+func (s *Server) newLayoutBlock(sess *Session, flavor string, opts json.RawMessage, label string) (*Block, *proto.Error) {
+	return s.newBlockOf(sess, flavor, label, opts, false)
 }
 
 // announceBlocks emits the creation events of new blocks (TREE-M-NEWWIN-001).

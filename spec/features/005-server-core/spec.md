@@ -110,16 +110,18 @@ Verification: conformance
 `flavors` (full flavor names) and `methods`. Each method entry has `name` (short), `invoke.method` (the full
 `CREATOR.NAME`), the schemas recorded in `spec/api/blocks/` (`args_schema`, then `output_schema`) and,
 for a method that offers actions, `actions` in the form of TREE-M-BLOCKS-002. The reference's
-`validation_notes` are not carried. Only `com.superlogical.terminal` is listed, because it is the only
-creator nemo has.
+`validation_notes` are not carried. All four creators are listed (fs, onboarding, terminal, tunnel), sorted
+by name, each with its flavors as `spec/api/blocks/CREATOR/_flavors.json` records them.
 
 ### SRV-CREATOR-001: block_creator.list
 Verification: conformance
-`block_creator.list` returns `{"creators":[…]}`, one entry per creator nemo implements, sorted by name. An
+`block_creator.list` returns `{"creators":[…]}`, one entry per creator, sorted by name. An
 entry has `name`, `title`, `description`, `host_id` (the server's host ID), `flavors` (each with `name`,
 `flavor`, `title`, `description` and `options_schema`) and `api` (the same object `describe_block`
-reports). Titles and descriptions are nemo's own words. The reference also lists the `fs`, `onboarding`
-and `tunnel` creators, which nemo does not have.
+reports). Titles and descriptions are nemo's own words. nemo lists the four creators the reference does:
+`com.superlogical.fs`, `com.superlogical.onboarding`, `com.superlogical.terminal` and
+`com.superlogical.tunnel`. Options schemas and events are those `spec/api/blocks/` records
+(`_flavors.json`, `_events.json`), except the shell's options schema, which lists the options nemo acts on.
 
 ### SRV-HOSTS-001: hosts.list
 Verification: conformance

@@ -18,14 +18,14 @@ Verification: conformance
 `session.new_block` with flavor `com.superlogical.fs.fs` makes a detached block (creator
 `com.superlogical.fs`, label `fs` unless given) owned by the caller. Its one option, `working_dir`, is an
 absolute path or starts with `~` (the server's home directory; absent, null or empty means `~`); other
-options are ignored. A bad one fails with `bad_request`, the message `creating "com.superlogical.fs.fs":
+options are ignored. A layout places one the same way (TREE-FLAVOR-001). A bad one fails with `bad_request`, the message `creating "com.superlogical.fs.fs":
 working_dir: ` and then `"D" is not an absolute path and does not start with ~`, the error of looking it up
-(`stat D: no such file or directory`), or `D is not a directory`. A layout cannot hold an fs block
-(`not_supported`, DEV-052).
+(`stat D: no such file or directory`), or `D is not a directory`.
 
 ### FS-BLOCK-002: Not kept
 Verification: unit
-fs blocks are left out of saved sessions, so none comes back after a restart. `block.method` on one offers
+fs blocks are left out of saved sessions, so none comes back after a restart; one that was in a window
+leaves its split to the other side, and a window that held only fs blocks is not restored. `block.method` on one offers
 only the methods below; any other is `method_not_found` `method not found: "M"`.
 
 ### FS-UP-001: upload_begin
@@ -117,8 +117,7 @@ prints `N of M bytes (P%)` on standard error as it goes.
 Verification: conformance
 `session.new_block` with flavor `com.superlogical.tunnel.dial` or `com.superlogical.tunnel.listen` makes a
 detached block of creator `com.superlogical.tunnel`, labelled `dial` or `listen` unless the request gives a
-label, owned by the client that made it. Tunnel blocks are made only this way: in a layout they are
-`not_supported` (DEV-052).
+label, owned by the client that made it. A layout places them the same way (TREE-FLAVOR-001).
 
 ### FWD-BLOCK-002: Options
 Verification: conformance

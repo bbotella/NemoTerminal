@@ -126,8 +126,11 @@ type UI struct {
 	router *input.Router
 	acts   []Action
 
-	st        clientcore.SessionState
-	panes     map[string]*pane.Pane
+	st    clientcore.SessionState
+	panes map[string]*pane.Pane
+	// others are the panes whose blocks are not terminals: they show what
+	// they are instead of a screen (TUI-RENDER-005).
+	others    map[string]*otherPane
 	lay       layout.Layout
 	w, h      int
 	sidebar   bool
@@ -227,7 +230,7 @@ func Run(ctx context.Context, o Options) error {
 	if o.pasteGiveUp <= o.pasteDelay {
 		o.pasteGiveUp = max(input.PasteGiveUp, o.pasteDelay*2)
 	}
-	u := &UI{o: o, msgs: make(chan any, 1024), acts: Actions(), panes: map[string]*pane.Pane{},
+	u := &UI{o: o, msgs: make(chan any, 1024), acts: Actions(), panes: map[string]*pane.Pane{}, others: map[string]*otherPane{},
 		activity: map[string]bool{}, bell: map[string]bool{}, sidebar: o.Sidebar, w: o.Width, h: o.Height}
 	u.router = input.New(nil)
 	u.plugins = plugin.Load("", nil, uiHost{u})
@@ -828,6 +831,14 @@ func (u *UI) reconcile() {
 		for _, l := range w.Layers {
 			for _, id := range l.Layout.Leaves(nil) {
 				seen[id] = true
+				if b := viewBlock(l, id); b != nil && b.Flavor != "" && b.Flavor != clientcore.ShellFlavor {
+					label := b.Label
+					if label == "" {
+						label = shortID(id)
+					}
+					u.others[id] = &otherPane{text: u.text("message.not_terminal", "label", label, "flavor", b.Flavor)}
+					continue
+				}
 				r, shown := lay.Pane(id)
 				p := u.panes[id]
 				if p == nil && u.st.Conn != nil {
@@ -852,6 +863,11 @@ func (u *UI) reconcile() {
 		if !seen[id] {
 			p.Close()
 			delete(u.panes, id)
+		}
+	}
+	for id := range u.others {
+		if !seen[id] {
+			delete(u.others, id)
 		}
 	}
 	for id := range u.activity {
@@ -961,6 +977,9 @@ func (u *UI) frame() {
 func (u *UI) scene() *draw.Scene {
 	s := &draw.Scene{Layout: u.lay, Panes: map[string]draw.Source{}, Focused: u.focused(), LayerLabels: map[string]string{}}
 	for id, p := range u.panes {
+		s.Panes[id] = p
+	}
+	for id, p := range u.others {
 		s.Panes[id] = p
 	}
 	if sc := u.scroll; sc != nil && sc.eng != nil {

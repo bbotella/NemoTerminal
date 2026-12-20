@@ -1,0 +1,53 @@
+[
+  {
+    "flavor": "com.superlogical.tunnel.dial",
+    "name": "dial",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_address": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "flavor": "com.superlogical.tunnel.listen",
+    "name": "listen",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "client_target": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ssh_agent": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  }
+]

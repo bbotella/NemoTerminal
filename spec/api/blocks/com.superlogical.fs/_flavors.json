@@ -1,0 +1,15 @@
+[
+  {
+    "flavor": "com.superlogical.fs.fs",
+    "name": "fs",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "working_dir": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  }
+]

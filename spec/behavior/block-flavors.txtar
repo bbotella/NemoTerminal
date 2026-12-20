@@ -1,0 +1,109 @@
+# covers: TREE-FLAVOR-001 SRV-CREATOR-001 ONBOARD-BLOCK-001 ONBOARD-BLOCK-002 ONBOARD-METHOD-001 ONBOARD-METHOD-002
+# Every flavor can be placed in a window, and onboarding blocks keep a step.
+
+cli new work
+cli ls -q
+stdoutvar SID
+cli block ls -s work -q
+stdoutvar SHELL
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+
+# fs, tunnel and onboarding blocks in layouts, as session.new_block makes them.
+ctl call w session.new_window '{"session_id":"'$SID'","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.fs.fs","label":"files","options":{"working_dir":"/"}}},"after":{"block":{"flavor":"com.superlogical.tunnel.listen"}}}}}'
+stdout '"block_ids": \['
+ctl call w session.new_split '{"session_id":"'$SID'","anchor_id":"'$SHELL'","direction":"vertical","side":"after","layout":{"block":{"flavor":"com.superlogical.onboarding.onboarding","options":{"step":"theme"}}}}'
+stdoutvar OB '"block_ids": \[\s*"(block:[^"]+)"'
+ctl call w session.create '{"label":"other","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.fs.fs"}}}]}'
+stdout '"initial_windows"'
+cli block ls -s work
+stdout '^1 .*com.superlogical.onboarding.onboarding +onboarding +placed'
+stdout '^2 .*com.superlogical.fs.fs +files +placed'
+stdout '^2 .*com.superlogical.tunnel.listen +listen +placed'
+
+# Their options are checked as session.new_block checks them.
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"flavor":"com.superlogical.fs.fs","options":{"working_dir":"rel"}}}}'
+stdout '"message": "creating \\"com.superlogical.fs.fs\\": working_dir: \\"rel\\" is not an absolute path and does not start with ~"'
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"connect":"x"}}}}'
+stdout '"message": "creating \\"com.superlogical.tunnel.dial\\": decoding flavor options: json: unknown field \\"connect\\""'
+! ctl call w session.new_window '{"session_id":"'$SID'","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":3}}}}'
+stdout '"message": "creating \\"com.superlogical.terminal.shell\\": decoding flavor options: json: cannot unmarshal number into Go struct field ShellOptions.command of type \[\]string"'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.terminal.shell","options":{"command":3}}'
+stdout '"message": "creating \\"com.superlogical.terminal.shell\\": decoding flavor options: json: cannot unmarshal number into Go struct field ShellOptions.command of type \[\]string"'
+! ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.onboarding.onboarding","options":{"step":3}}'
+stdout '"message": "creating \\"com.superlogical.onboarding.onboarding\\": decoding flavor options: json: cannot unmarshal number into Go struct field Options.step of type string"'
+
+# Made detached, an onboarding block ignores options it does not know.
+ctl call w session.new_block '{"session_id":"'$SID'","flavor":"com.superlogical.onboarding.onboarding","options":{"nope":1}}'
+stdoutvar DET '"block_id": "(block:[^"]+)"'
+cli block ls -s work
+stdout '^- .*com.superlogical.onboarding.onboarding +onboarding +detached'
+
+# Its state is the step it started on, at generation 0; no step is the first.
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"state","args":{}}'
+cmp stdout state0.json
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$DET'","method":"state"}'
+cmp stdout gen0.json
+
+# set_step changes it, announces it, and goes up one generation; the same
+# step again changes nothing.
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"set_step","args":{"step":"keys"}}'
+cmp stdout keys1.json
+ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"set_step","args":{"step":"keys"}}'
+cmp stdout keys1.json
+ctl call w com.superlogical.onboarding.set_step '{"session_id":"'$SID'","block_id":"'$OB'","args":{"step":""}}'
+cmp stdout gen2.json
+ctl call w com.superlogical.onboarding.state '{"session_id":"'$SID'","block_id":"'$OB'","args":{"x":1}}'
+cmp stdout gen2.json
+ctl events w block_event
+stdout -count=2 '"name":"step_changed"'
+stdout '"creator_name":"com.superlogical.onboarding","name":"step_changed","payload":\{"generation":1,"step":"keys"\}'
+stdout '"name":"step_changed","payload":\{"generation":2\}'
+
+# Its methods' mistakes.
+! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"set_step","args":{}}'
+stdout '"message": "validating input: validating root: required: missing properties: \[\\"step\\"\]"'
+! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"set_step","args":{"step":3}}'
+stdout '"message": "decoding input: json: cannot unmarshal number into Go struct field SetStepReq.step of type string"'
+! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$OB'","method":"nope"}'
+stdout '"code": "method_not_found"'
+stdout '"message": "method not found: \\"nope\\""'
+! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$SHELL'","method":"set_step","args":{"step":"a"}}'
+stdout '"code": "method_not_found"'
+stdout '"message": "method not found: \\"set_step\\""'
+
+# Described, it shows its own methods and events, not a terminal's.
+ctl call w session.describe_block '{"session_id":"'$SID'","block_id":"'$OB'"}'
+stdout '"flavor": "com.superlogical.onboarding.onboarding"'
+stdout '"set_step": \{'
+stdout '"step_changed": \{'
+! stdout '"write": \{'
+ctl call w block_creator.list
+stdout '"name": "com.superlogical.fs"'
+stdout '"name": "com.superlogical.onboarding"'
+stdout '"name": "com.superlogical.tunnel"'
+stdout '"flavor": "com.superlogical.tunnel.listen"'
+
+# It has no data stream.
+! ctl call w data.connect '{"session_id":"'$SID'","block_id":"'$OB'","data_ref_id":"terminal","subprotocol":"rex.data.terminal.v1"}'
+stdout '"code": "not_found"'
+stdout '"message": "block data provider not found: '$OB'"'
+
+-- state0.json --
+{
+  "generation": 0,
+  "step": "theme"
+}
+-- gen0.json --
+{
+  "generation": 0
+}
+-- keys1.json --
+{
+  "generation": 1,
+  "step": "keys"
+}
+-- gen2.json --
+{
+  "generation": 2
+}

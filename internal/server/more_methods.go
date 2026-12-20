@@ -9,6 +9,8 @@ package server
 
 import (
 	"encoding/json"
+	"io/fs"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
+	apispec "github.com/bbotella/NemoTerminal/spec/api"
 )
 
 func init() {
@@ -354,24 +357,60 @@ func (s *Server) mBlockCreatorList(c *conn, payload json.RawMessage) (any, *prot
 	if err := decode(payload, &struct{}{}); err != nil {
 		return nil, err
 	}
-	flavor := o("name", "shell", "flavor", TerminalCreator+".shell", "title", "Shell",
-		"description", "Runs your login shell, or a program you name, in a terminal.",
-		"options_schema", json.RawMessage(terminalOptionsSchema))
-	return o("creators", []any{o(
-		"name", TerminalCreator,
-		"title", "Terminal",
-		"description", "Terminals that run programs on the server's machine.",
-		"host_id", s.hostID,
-		"flavors", []any{flavor},
-		"api", terminalAPI(),
-	)}), nil
+	out := []any{}
+	for _, creator := range creatorNames() {
+		var fls []struct {
+			Name    string          `json:"name"`
+			Flavor  string          `json:"flavor"`
+			Options json.RawMessage `json:"options_schema"`
+		}
+		if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", creator, "_flavors.json")); err == nil {
+			_ = json.Unmarshal(b, &fls)
+		}
+		flavors := []any{}
+		for _, f := range fls {
+			opts := f.Options
+			if f.Flavor == TerminalShellFlavor {
+				opts = json.RawMessage(terminalOptionsSchema) // with nemo's descriptions
+			}
+			t := creatorText[f.Flavor]
+			flavors = append(flavors, o("name", f.Name, "flavor", f.Flavor, "title", t.title, "description", t.description, "options_schema", opts))
+		}
+		t := creatorText[creator]
+		out = append(out, o("name", creator, "title", t.title, "description", t.description, "host_id", s.hostID,
+			"flavors", flavors, "api", creatorAPI(creator)))
+	}
+	return o("creators", out), nil
+}
+
+// creatorNames are the block types spec/api records, sorted by name: nemo
+// makes every one of them (TREE-FLAVOR-001).
+func creatorNames() []string {
+	var out []string
+	entries, _ := fs.ReadDir(apispec.FS, "blocks")
+	for _, e := range entries {
+		if e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // blockTypesHelp is help.all's block_types list (SRV-API-002).
 func blockTypesHelp() []any {
+	out := []any{}
+	for _, creator := range creatorNames() {
+		out = append(out, creatorHelp(creator))
+	}
+	return out
+}
+
+// creatorHelp is one block type's entry in help.all's block_types.
+func creatorHelp(creator string) any {
 	ms := []any{}
-	for _, m := range terminalMethods() {
-		entry := o("name", m.Name, "description", blockMethodDescriptions[m.Name], "invoke", m.Invoke)
+	for _, m := range creatorMethods(creator) {
+		entry := o("name", m.Name, "description", methodDescription(creator, m.Name), "invoke", m.Invoke)
 		if m.Args != nil {
 			entry = append(entry, kv{"args_schema", m.Args})
 		}
@@ -383,5 +422,15 @@ func blockTypesHelp() []any {
 		}
 		ms = append(ms, entry)
 	}
-	return []any{o("creator", TerminalCreator, "flavors", []string{TerminalCreator + ".shell"}, "methods", ms)}
+	var flavors []string
+	if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", creator, "_flavors.json")); err == nil {
+		var fls []struct {
+			Flavor string `json:"flavor"`
+		}
+		_ = json.Unmarshal(b, &fls)
+		for _, f := range fls {
+			flavors = append(flavors, f.Flavor)
+		}
+	}
+	return o("creator", creator, "flavors", flavors, "methods", ms)
 }

@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -164,21 +165,38 @@ func TestBlockCreatorList(t *testing.T) {
 				Title   string          `json:"title"`
 				Options json.RawMessage `json:"options_schema"`
 			} `json:"flavors"`
-			API struct {
+			Title string `json:"title"`
+			API   struct {
+				Events  map[string]any `json:"events"`
 				Methods map[string]any `json:"methods"`
 			} `json:"api"`
 		} `json:"creators"`
 	}
 	a.call("block_creator.list", map[string]any{}, &out)
-	if len(out.Creators) != 1 || out.Creators[0].Name != TerminalCreator || out.Creators[0].HostID == "" {
-		t.Fatalf("creators %+v, want the terminal creator only", out.Creators)
+	var names []string
+	for _, cr := range out.Creators {
+		names = append(names, cr.Name)
+		if cr.HostID == "" || cr.Title == "" || len(cr.Flavors) == 0 || len(cr.API.Methods) == 0 {
+			t.Errorf("creator %+v", cr)
+		}
+		for _, f := range cr.Flavors {
+			if f.Title == "" || !json.Valid(f.Options) {
+				t.Errorf("flavor %+v", f)
+			}
+		}
 	}
-	cr := out.Creators[0]
-	if len(cr.Flavors) != 1 || cr.Flavors[0].Flavor != TerminalCreator+".shell" || cr.Flavors[0].Title == "" || !json.Valid(cr.Flavors[0].Options) {
-		t.Errorf("flavors %+v", cr.Flavors)
+	if strings.Join(names, " ") != FSCreator+" "+OnboardingCreator+" "+TerminalCreator+" "+TunnelCreator {
+		t.Fatalf("creators %v, want the four, sorted", names)
 	}
-	if cr.API.Methods["format"] == nil {
-		t.Errorf("api methods %v, want format among them", cr.API.Methods)
+	if out.Creators[2].API.Methods["format"] == nil || out.Creators[1].API.Events["step_changed"] == nil {
+		t.Errorf("terminal methods %v, onboarding events %v", out.Creators[2].API.Methods, out.Creators[1].API.Events)
+	}
+	// The shell lists the options nemo acts on, not the reference's.
+	var shell, mine any
+	_ = json.Unmarshal(out.Creators[2].Flavors[0].Options, &shell)
+	_ = json.Unmarshal([]byte(terminalOptionsSchema), &mine)
+	if !reflect.DeepEqual(shell, mine) {
+		t.Errorf("the shell's options schema is %s", out.Creators[2].Flavors[0].Options)
 	}
 }
 
@@ -199,11 +217,11 @@ func TestHelpBlockTypes(t *testing.T) {
 		} `json:"block_types"`
 	}
 	a.call("help.all", nil, &out)
-	if len(out.BlockTypes) != 1 || out.BlockTypes[0].Creator != TerminalCreator {
+	if len(out.BlockTypes) != 4 || out.BlockTypes[2].Creator != TerminalCreator || out.BlockTypes[3].Flavors[1] != TunnelListen {
 		t.Fatalf("block_types %+v", out.BlockTypes)
 	}
 	found := false
-	for _, m := range out.BlockTypes[0].Methods {
+	for _, m := range out.BlockTypes[2].Methods {
 		if m.Name == "pwd" && m.Invoke.Method == TerminalCreator+".pwd" {
 			found = true
 		}

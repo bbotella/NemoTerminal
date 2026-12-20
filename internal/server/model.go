@@ -194,8 +194,9 @@ type Block struct {
 	Flavor  string
 	win     *Window
 	term    *termBlock
-	fs      *fsBlock     // an fs block has no terminal (fs.go)
-	tun     *tunnelBlock // nor has a tunnel block (tunnel.go)
+	fs      *fsBlock         // an fs block has no terminal (fs.go)
+	tun     *tunnelBlock     // nor has a tunnel block (tunnel.go)
+	ob      *onboardingBlock // nor an onboarding block (onboarding.go)
 	// lastOwner is the ID of the client that owned it most recently
 	// (FWD-INFO-001).
 	lastOwner string

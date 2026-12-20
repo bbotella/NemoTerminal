@@ -22,7 +22,7 @@ type applyNode struct {
 	BlockID string `json:"block_id"`
 	Block   *struct {
 		Flavor  string          `json:"flavor"`
-		Options TerminalOptions `json:"options"`
+		Options json.RawMessage `json:"options"`
 		Label   string          `json:"label"`
 	} `json:"block"`
 	Split *struct {

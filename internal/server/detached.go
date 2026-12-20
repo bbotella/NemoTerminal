@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,51 +35,71 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if perr != nil {
 		return nil, perr
 	}
-	var b *Block
-	switch req.Flavor {
-	case FSFlavor: // FS-BLOCK-001
-		f, err := newFSBlock(req.Options)
-		if err != nil {
-			return nil, creationError(req.Flavor, err)
-		}
-		label := req.Label
-		if label == "" {
-			label = "fs"
-		}
-		// Not saved: a copy does not outlive its server (FS-BLOCK-002).
-		b = &Block{ID: proto.NewID("block"), Label: label, Creator: FSCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: true, fs: f}
-	case TunnelDial, TunnelListen: // FWD-BLOCK-001
-		t, perr := s.newTunnel(req.Flavor, req.Options, sess.ID)
-		if perr != nil {
-			return nil, perr
-		}
-		label := req.Label
-		if label == "" {
-			label = strings.TrimPrefix(req.Flavor, TunnelCreator+".")
-		}
-		b = &Block{ID: proto.NewID("block"), Label: label, Creator: TunnelCreator, Flavor: req.Flavor, created: time.Now(), tun: t}
-		t.start(b)
-	case TerminalShellFlavor:
-		var opts TerminalOptions
-		if len(req.Options) > 0 && string(req.Options) != "null" {
-			if err := decode(req.Options, &opts); err != nil {
-				return nil, err
-			}
-		}
-		label := req.Label
-		if label == "" {
-			label = "shell" // TREE-LABEL-001
-		}
-		b = &Block{ID: proto.NewID("block"), Label: label, Creator: TerminalCreator, Flavor: req.Flavor, created: time.Now(), ephemeral: opts.Ephemeral}
-		if err := s.startTerminal(b, sess, opts); err != nil {
-			return nil, creationError(req.Flavor, err)
-		}
-	default:
-		return nil, flavorErr(req.Flavor)
+	b, perr := s.newBlockOf(sess, req.Flavor, req.Label, req.Options, true)
+	if perr != nil {
+		return nil, perr
 	}
 	sess.Detached = append(sess.Detached, b)
 	s.announceBlocks(sess, c, []*Block{b})
 	s.requestSave()
 	// No view changes: the reply carries the current revision.
 	return o("block_id", b.ID, "revision", sess.Revision), nil
+}
+
+// ShellOptions is TerminalOptions under the name the reference's decoding
+// errors give (TREE-M-LAYOUT-001).
+type ShellOptions TerminalOptions
+
+// newBlockOf makes a block of any flavor, for session.new_block (detached)
+// or for a layout: the two make the same blocks (TREE-FLAVOR-001). Called
+// with s.mu held.
+func (s *Server) newBlockOf(sess *Session, flavor, label string, raw json.RawMessage, detached bool) (*Block, *proto.Error) {
+	given := len(raw) > 0 && string(raw) != "null"
+	b := &Block{ID: proto.NewID("block"), Label: label, Flavor: flavor, created: time.Now()}
+	switch flavor {
+	case FSFlavor: // FS-BLOCK-001
+		f, err := newFSBlock(raw)
+		if err != nil {
+			return nil, creationError(flavor, err)
+		}
+		// Not saved: a copy does not outlive its server (FS-BLOCK-002).
+		b.Creator, b.fs, b.ephemeral = FSCreator, f, true
+	case TunnelDial, TunnelListen: // FWD-BLOCK-001
+		t, perr := s.newTunnel(flavor, raw, sess.ID)
+		if perr != nil {
+			return nil, perr
+		}
+		b.Creator, b.tun = TunnelCreator, t
+		if b.Label == "" {
+			b.Label = strings.TrimPrefix(flavor, TunnelCreator+".")
+		}
+		t.start(b)
+	case OnboardingFlavor: // ONBOARD-BLOCK-001
+		ob, err := newOnboarding(raw)
+		if err != nil {
+			return nil, creationError(flavor, err)
+		}
+		b.Creator, b.ob = OnboardingCreator, ob
+	case TerminalShellFlavor:
+		var opts ShellOptions
+		if given {
+			if err := json.Unmarshal(raw, &opts); err != nil {
+				return nil, creationError(flavor, fmt.Errorf("decoding flavor options: %v", err))
+			}
+		}
+		b.Creator = TerminalCreator
+		b.ephemeral = detached && opts.Ephemeral // only session.new_block takes it (TREE-DETACHED-003)
+		if b.Label == "" {
+			b.Label = "shell" // TREE-LABEL-001
+		}
+		if err := s.startTerminal(b, sess, TerminalOptions(opts)); err != nil {
+			return nil, creationError(flavor, err)
+		}
+	default:
+		return nil, flavorErr(flavor)
+	}
+	if b.Label == "" {
+		b.Label = strings.TrimPrefix(flavor, b.Creator+".")
+	}
+	return b, nil
 }

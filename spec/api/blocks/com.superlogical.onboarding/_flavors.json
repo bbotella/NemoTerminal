@@ -1,0 +1,15 @@
+[
+  {
+    "flavor": "com.superlogical.onboarding.onboarding",
+    "name": "onboarding",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  }
+]

@@ -115,11 +115,12 @@ of `session.create` are checked in full before any block is created.
   nesting adds `layout split before: ` or `layout split after: ` in front of the message. The whole
   message is prefixed with `input: validating: `, or with `initial_windows[N]: ` in `session.create`.
 - **Unknown flavor.** A flavor that is not one of the reference's is `not_found` (404) `block flavor not
-  found: "F"`. The reference's flavor that nemo cannot create yet
-  (`com.superlogical.onboarding.onboarding`) is `not_supported`, and so are `com.superlogical.fs.fs`,
-  `com.superlogical.tunnel.dial` and `com.superlogical.tunnel.listen` in a layout (`session.new_block` makes
-  them, 020 FS-BLOCK-001, FWD-BLOCK-001). In `session.create` either error names its window (`initial_windows[N]: `), as
-  any failure to build a window does.
+  found: "F"`; every one of the reference's can be placed (TREE-FLAVOR-001). In `session.create` the error
+  names its window (`initial_windows[N]: `), as any failure to build a window does.
+- **Options.** Each block's options are decoded when that block is made, after the whole layout has been
+  checked, as `session.new_block` decodes them: a terminal's that do not decode fail with `bad_request`
+  `creating "com.superlogical.terminal.shell": decoding flavor options: ` and the decoding error, which
+  names the field as `ShellOptions.FIELD`.
 
 ### TREE-M-LIST-001: session.list
 Verification: diff
@@ -569,8 +570,9 @@ Verification: unit
 `session.new_block {session_id, flavor, label?, options?}` creates a block that belongs to the session but
 to no window (a detached block). Rex 1.0.1 offers no CLI command for it (`block new` is not implemented,
 CLI-STUB-001), only this method. `flavor` is required (`bad_request` without it); a flavor nemo cannot
-create is `not_found` with `block flavor not found: "FLAVOR"`. Options are those of a terminal block
-(TERM-SPAWN-001, TERM-SHELL-001). The session may have no windows. Events: `block_created`,
+create is `not_found` with `block flavor not found: "FLAVOR"`. Options are those of the flavor: a terminal
+block's (TERM-SPAWN-001, TERM-SHELL-001), an fs block's (FS-BLOCK-001), a tunnel's (FWD-BLOCK-002) or an
+onboarding block's (ONBOARD-BLOCK-001); TREE-FLAVOR-001 says how blocks that are not terminals differ. The session may have no windows. Events: `block_created`,
 `block_owner_changed {reason: "create"}` when the caller is attached, then `block_event process_changed`;
 the view does not change, and the reply is `{"block_id","revision"}` with the session's current revision.
 `target.resolve` finds detached blocks by ID, label and ID suffix; the target has no `window_id`, and
@@ -599,6 +601,18 @@ block by the server and only the creating request can set it; neither the label 
 clears it, and nothing reports it. Layout requests (`session.create`, `session.new_window`,
 `session.new_split`) ignore the option, and `block_creator.list` leaves it out of `options_schema`, which
 keeps listing only the options shared with the reference.
+
+### TREE-FLAVOR-001: Every flavor, detached or placed
+Verification: conformance
+Every flavor the reference has can be made by `session.new_block` and placed by a layout
+(`session.create`, `session.new_window`, `session.new_split`, and nemo's `nemo.window.apply_layout`): the
+terminal, fs (020), the two tunnels (020) and onboarding (022). Both ways make the same block, with the same default
+label and the same checks of its options, and give it to the creating client. Blocks that are not
+terminals have no program and no screen: they take their own block methods, and a terminal's methods
+called on one are `method_not_found`; in a window they are split, focused, zoomed, moved, swapped and
+closed like any pane. `session.describe_block` gives each block the `api` of its own creator. A terminal
+block asked for a method the terminal does not have answers `method_not_found` `method not found: "M"`,
+as any block does.
 
 ## Attachment
 

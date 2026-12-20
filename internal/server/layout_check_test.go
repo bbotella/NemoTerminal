@@ -42,9 +42,6 @@ func TestLayoutProblem(t *testing.T) {
 	if msg, _ := layoutProblem(nil); msg != "" {
 		t.Errorf("no layout: %q", msg)
 	}
-	if e := flavorErr("com.superlogical.onboarding.onboarding"); e.Code != "not_supported" {
-		t.Errorf("onboarding flavor: %+v", e)
-	}
 	if e := flavorErr("x.y"); e.Code != "not_found" || e.Message != `block flavor not found: "x.y"` {
 		t.Errorf("unknown flavor: %+v", e)
 	}

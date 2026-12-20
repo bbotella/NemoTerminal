@@ -34,6 +34,7 @@ var formats = []format{
 	{"status.time", "{time:%H:%M} ", "the clock at the right of the status bar", []string{"time"}},
 	{"message.connecting", "connecting…", "the screen before the session arrives", nil},
 	{"message.no_pane", "this window has no pane", "an empty window", nil},
+	{"message.not_terminal", "{label}\n{flavor}\nnot a terminal: nothing to show here", "a pane whose block is not a terminal; each line of it on a line of the pane", []string{"label", "flavor"}},
 	{"message.too_small", "make the terminal larger", "the screen when the terminal is below min_width or min_height", nil},
 	{"message.no_kitty", "this terminal does not report cmd and ctrl+shift keys: the default bindings need the kitty keyboard protocol (settings.prefix offers another way)",
 		"said once when the outer terminal cannot report the default keys", nil},

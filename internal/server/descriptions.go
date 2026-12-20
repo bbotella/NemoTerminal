@@ -112,3 +112,41 @@ var blockActionText = map[string]struct{ title, description, keywords string }{
 	"clear": {"Clear Terminal", "Wipe the screen and the scrollback, leaving the line being typed.", "terminal clear wipe screen scrollback history erase"},
 	"reset": {"Reset Terminal", "Put the terminal back as it started, wiping the screen and the scrollback.", "terminal reset restart emulator scrollback wipe ris"},
 }
+
+// otherMethodDescriptions are nemo's summaries of the methods of the block
+// types other than the terminal.
+var otherMethodDescriptions = map[string]map[string]string{
+	FSCreator: {
+		"download_begin": "Get a ticket for a stream that sends files from the server's machine, as a tar.",
+		"upload_begin":   "Get a ticket for a stream that writes a tar of files on the server's machine.",
+	},
+	TunnelCreator: {
+		"info": "Say where the tunnel leads, who owns it and how many connections it carries.",
+	},
+	OnboardingCreator: {
+		"set_step": "Move the walkthrough to a step, announcing it when it changes.",
+		"state":    "Say which step the walkthrough is on.",
+	},
+}
+
+// methodDescription is nemo's summary of a block type's method.
+func methodDescription(creator, method string) string {
+	if d, ok := otherMethodDescriptions[creator][method]; ok {
+		return d
+	}
+	return blockMethodDescriptions[method]
+}
+
+// creatorText are nemo's titles and descriptions of the block types and
+// their flavors, for block_creator.list (SRV-CREATOR-001).
+var creatorText = map[string]struct{ title, description string }{
+	FSCreator:           {"Files", "Handles on the server's files, for copying them to and from clients."},
+	FSFlavor:            {"Filesystem", "Reads and writes files on the server's machine for a client."},
+	OnboardingCreator:   {"Onboarding", "A walkthrough's place, which a graphical client draws."},
+	OnboardingFlavor:    {"Onboarding", "Keeps the step of a walkthrough that sets up the app."},
+	TerminalCreator:     {"Terminal", "Terminals that run programs on the server's machine."},
+	TerminalShellFlavor: {"Shell", "Runs your login shell, or a program you name, in a terminal."},
+	TunnelCreator:       {"Tunnel", "Carries connections between the server's machine and a client."},
+	TunnelDial:          {"Dial", "Opens a connection on the server's side for each stream its owner starts."},
+	TunnelListen:        {"Listen", "Accepts connections on the server's side and has its owner carry each."},
+}

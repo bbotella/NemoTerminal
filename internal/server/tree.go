@@ -310,7 +310,7 @@ func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.E
 		}
 		return nil, perr
 	}
-	return o("block", s.placedBlockJSON(b), "api", terminalAPI()), nil
+	return o("block", s.placedBlockJSON(b), "api", creatorAPI(b.Creator)), nil
 }
 
 func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {

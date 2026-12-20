@@ -1,0 +1,165 @@
+[
+  {
+    "flavor": "com.superlogical.terminal.shell",
+    "name": "shell",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              {
+                "const": false
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "exit": {
+          "additionalProperties": false,
+          "properties": {
+            "on_completion": {
+              "default": true,
+              "type": [
+                "null",
+                "boolean"
+              ]
+            },
+            "quick_exit_threshold_ms": {
+              "default": 250,
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "initial_input": {
+          "type": "string"
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "login": {
+          "type": [
+            "null",
+            "boolean"
+          ]
+        },
+        "path_prepend": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "shell": {
+          "type": "string"
+        },
+        "size": {
+          "additionalProperties": false,
+          "properties": {
+            "cell_height_px": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "cell_width_px": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "columns": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rows": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "theme": {
+          "additionalProperties": false,
+          "properties": {
+            "background": {
+              "type": "string"
+            },
+            "cursor": {
+              "type": "string"
+            },
+            "foreground": {
+              "type": "string"
+            },
+            "palette": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "scheme": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  }
+]

@@ -12,5 +12,5 @@ import "embed"
 // blocks/*/*.json, with the blocks/*/_events.json files that a directory
 // pattern alone would leave out.
 //
-//go:embed index.json session_help.json methods blocks blocks/*/_events.json
+//go:embed index.json session_help.json methods blocks blocks/*/_events.json blocks/*/_flavors.json
 var FS embed.FS

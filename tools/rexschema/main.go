@@ -115,6 +115,22 @@ func main() {
 	} else {
 		write(filepath.Join(*specDir, "blocks", "com.superlogical.terminal", "_events.json"), strip(ev))
 	}
+	// block_creator.list adds each flavor's options and the events of the
+	// creators other than the terminal (whose come from describe_block).
+	if cs, err := creators(*server, *rawDir); err != nil {
+		log.Printf("block creators not recorded: %v", err)
+	} else {
+		for _, c := range cs {
+			var fl []any
+			for _, f := range c.Flavors {
+				fl = append(fl, map[string]any{"name": f.Name, "flavor": f.Flavor, "options_schema": strip(f.Options)})
+			}
+			write(filepath.Join(*specDir, "blocks", c.Name, "_flavors.json"), fl)
+			if c.Name != "com.superlogical.terminal" && len(c.API.Events) > 0 {
+				write(filepath.Join(*specDir, "blocks", c.Name, "_events.json"), strip(c.API.Events))
+			}
+		}
+	}
 	// session.help is a session's own view of the API: fewer methods, in
 	// its own order, with some schemas that differ from api list's.
 	if sh, err := sessionHelp(*server); err != nil {
@@ -170,6 +186,37 @@ func sessionHelp(server string) (map[string]any, error) {
 
 // terminalEvents creates a scratch session on the isolated server, reads its
 // terminal block's event schemas from block inspect, and destroys it.
+type creatorEntry struct {
+	Name    string `json:"name"`
+	Flavors []struct {
+		Name    string `json:"name"`
+		Flavor  string `json:"flavor"`
+		Options any    `json:"options_schema"`
+	} `json:"flavors"`
+	API struct {
+		Events map[string]any `json:"events"`
+	} `json:"api"`
+}
+
+// creators asks block_creator.list, keeping the raw reply under rawDir.
+func creators(server, rawDir string) ([]creatorEntry, error) {
+	cmd := exec.Command("rex", "-S", server, "--autostart=false", "api", "call", "block_creator.list")
+	cmd.Env = difftest.CleanEnv(os.Environ())
+	cmd.Stderr = os.Stderr
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	must(os.WriteFile(filepath.Join(rawDir, "block-creators.json"), raw, 0o644))
+	var out struct {
+		Creators []creatorEntry `json:"creators"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || len(out.Creators) == 0 {
+		return nil, fmt.Errorf("unexpected reply to block_creator.list: %.200s", raw)
+	}
+	return out.Creators, nil
+}
+
 func terminalEvents(server string) (map[string]any, error) {
 	rex := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("rex", append([]string{"-S", server, "--autostart=false"}, args...)...)

@@ -126,6 +126,13 @@ connection closed with 1013 is opened again for a fresh snapshot. A build withou
 a nemo server the UI keeps `nemo.data.terminal.v1`. nemo-only methods (templates, finder sources,
 plugin lists) that a Rex server lacks leave their lists empty.
 
+### TUI-RENDER-005: Panes that are not terminals
+Verification: unit
+A window can hold blocks that are not terminals: fs, tunnel and onboarding blocks (TREE-FLAVOR-001). The UI
+opens no stream for them; such a pane shows the format `message.not_terminal` instead, one line of it per
+line of the pane (by default the block's label, its flavor, and a line saying there is nothing to show).
+Keys typed while it is focused go nowhere. It is split, focused, moved and closed like any pane.
+
 ## Keys and actions
 
 ### TUI-KEY-001: Routing
@@ -354,3 +361,4 @@ them. A plugin whose files no longer match its pin is refused until it is update
 - 2026-12-20: implemented (tasks.md T1–T23); TUI-RENDER-004 added for Rex servers' panes. Everything is
   checked by tests except one thing, which still wants a check by hand: that Ghostty hands the UI the
   cmd keys it does not bind (`nemo ghostty config`).
+- 2026-12-20: TUI-RENDER-005, for panes whose blocks are not terminals.

@@ -103,8 +103,11 @@ type blockMethodSpec struct {
 }
 
 // terminalMethods reads the terminal block methods of spec/api, by name.
-func terminalMethods() []blockMethodSpec {
-	dir := path.Join("blocks", TerminalCreator)
+func terminalMethods() []blockMethodSpec { return creatorMethods(TerminalCreator) }
+
+// creatorMethods reads a block type's methods from spec/api, by name.
+func creatorMethods(creator string) []blockMethodSpec {
+	dir := path.Join("blocks", creator)
 	entries, _ := fs.ReadDir(apispec.FS, dir)
 	var out []blockMethodSpec
 	for _, e := range entries {
@@ -138,17 +141,22 @@ func (m blockMethodSpec) actionsJSON() []any {
 // terminalAPI is the api object describe_block returns for terminal blocks
 // (TREE-M-BLOCKS-002): per method its description (nemo's own words),
 // input_schema, output_schema and, when it offers any, actions.
-func terminalAPI() map[string]any {
+func terminalAPI() map[string]any { return creatorAPI(TerminalCreator) }
+
+// creatorAPI is a block type's "api" object: its events and its methods,
+// with nemo's descriptions and the schemas spec/api records
+// (SRV-CREATOR-001, TREE-M-DESCRIBE-001).
+func creatorAPI(creator string) map[string]any {
 	api := map[string]any{"events": map[string]any{}, "methods": map[string]any{}}
-	if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", TerminalCreator, "_events.json")); err == nil {
+	if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", creator, "_events.json")); err == nil {
 		var ev map[string]any
 		if json.Unmarshal(b, &ev) == nil {
 			api["events"] = ev
 		}
 	}
 	ms := map[string]any{}
-	for _, m := range terminalMethods() {
-		entry := o("description", blockMethodDescriptions[m.Name], "input_schema", orEmptySchema(m.Args), "output_schema", orEmptySchema(m.Output))
+	for _, m := range creatorMethods(creator) {
+		entry := o("description", methodDescription(creator, m.Name), "input_schema", orEmptySchema(m.Args), "output_schema", orEmptySchema(m.Output))
 		if len(m.Actions) > 0 {
 			entry = append(entry, kv{"actions", m.actionsJSON()})
 		}

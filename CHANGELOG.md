@@ -2,6 +2,20 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- Onboarding blocks (spec/features/022-onboarding): `session.new_block` and layouts make them, with their
+  `state` and `set_step` methods and `step_changed` event, and they are kept across restarts. nemo now
+  makes every block flavor Rex has, which closes the last open difference from Rex (DEV-052).
+- fs and tunnel blocks can be placed in windows by layouts, not only made detached. An fs block in a
+  window does not come back after a restart; its split gives way to the other side.
+- `block_creator.list` and `help.all` list the fs, onboarding and tunnel creators too, and
+  `session.describe_block` gives each block its own creator's methods and events instead of a
+  terminal's.
+- A terminal block asked for a method it does not have answers `method_not_found`, as Rex does; bad
+  terminal options in a layout or in `session.new_block` fail with Rex's message.
+- In the terminal UI, a pane whose block is not a terminal says what it is instead of showing as lost.
+
 ## 0.3.0
 
 Changes that can break a script:

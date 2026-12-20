@@ -88,6 +88,9 @@ type Block struct {
 	Resume []ResumeRecord `json:"resume,omitempty"`
 	// Options are a tunnel block's options, as they were given (FWD-BLOCK-004).
 	Options json.RawMessage `json:"options,omitempty"`
+	// Step and Generation are an onboarding block's state (ONBOARD-BLOCK-003).
+	Step       string `json:"step,omitempty"`
+	Generation int64  `json:"generation,omitempty"`
 }
 
 // ResumeRecord is a saved resume record with what the rules need to judge

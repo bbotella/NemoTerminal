@@ -1,0 +1,22 @@
+{
+  "connection_requested": {
+    "additionalProperties": false,
+    "properties": {
+      "client": {
+        "type": "string"
+      },
+      "peer": {
+        "type": "string"
+      },
+      "ref": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ref",
+      "peer",
+      "client"
+    ],
+    "type": "object"
+  }
+}

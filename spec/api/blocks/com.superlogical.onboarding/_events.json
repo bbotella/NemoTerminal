@@ -1,0 +1,18 @@
+{
+  "step_changed": {
+    "additionalProperties": false,
+    "properties": {
+      "generation": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "step": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "generation"
+    ],
+    "type": "object"
+  }
+}

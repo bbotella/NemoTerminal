@@ -127,6 +127,9 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 		// opens (FWD-DATA-001).
 		return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
 	}
+	if b != nil && b.ob != nil {
+		return nil, proto.Errorf("not_found", "block data provider not found: %s", req.BlockID) // ONBOARD-BLOCK-002
+	}
 	if b == nil || b.term == nil {
 		return nil, proto.Errorf("not_found", "block %s not found in session %s", req.BlockID, sess.ID)
 	}

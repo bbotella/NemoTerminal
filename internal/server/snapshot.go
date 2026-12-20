@@ -143,6 +143,13 @@ func (s *Server) restoreBlock(pb *persist.Block, w *Window, sess *Session) *Bloc
 	if b.created.IsZero() {
 		b.created = time.Now()
 	}
+	switch b.Creator {
+	case OnboardingCreator: // ONBOARD-BLOCK-003
+		b.ob = &onboardingBlock{step: pb.Step, gen: pb.Generation}
+		return b
+	case FSCreator: // never saved (FS-BLOCK-002)
+		return nil
+	}
 	if b.Creator == TunnelCreator {
 		// Listening again, on a new port if it had asked for port 0
 		// (FWD-BLOCK-004).
@@ -248,6 +255,9 @@ func (s *Server) saveSnapshot() {
 		if b.tun != nil {
 			pb.Options = b.tun.options
 		}
+		if b.ob != nil {
+			pb.Step, pb.Generation = b.ob.step, b.ob.gen
+		}
 		if b.term != nil {
 			pb.Cols, pb.Rows = b.term.vt.Size()
 			cwds = append(cwds, pending{pb, b.term})
@@ -260,9 +270,19 @@ func (s *Server) saveSnapshot() {
 			return nil
 		}
 		if b := n.Block; b != nil {
+			if b.fs != nil {
+				return nil // its split gives way to the other side (FS-BLOCK-002)
+			}
 			return &persist.Node{Block: block(b)}
 		}
-		return &persist.Node{SplitID: n.SplitID, Direction: n.Direction, Ratio: n.Ratio, Before: node(n.Before), After: node(n.After)}
+		before, after := node(n.Before), node(n.After)
+		switch {
+		case before == nil:
+			return after
+		case after == nil:
+			return before
+		}
+		return &persist.Node{SplitID: n.SplitID, Direction: n.Direction, Ratio: n.Ratio, Before: before, After: after}
 	}
 	for _, sess := range s.sessions {
 		ps := persist.Session{ID: sess.ID, Label: sess.Label, Active: sess.Active, Created: sess.created}

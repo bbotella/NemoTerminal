@@ -95,12 +95,21 @@ func TestTerminalAPIMethods(t *testing.T) {
 func TestBlockTypesHelpSchemas(t *testing.T) {
 	raw, _ := json.Marshal(blockTypesHelp())
 	var bts []struct {
+		Creator string                       `json:"creator"`
+		Flavors []string                     `json:"flavors"`
 		Methods []map[string]json.RawMessage `json:"methods"`
 	}
-	if err := json.Unmarshal(raw, &bts); err != nil || len(bts) != 1 {
+	if err := json.Unmarshal(raw, &bts); err != nil || len(bts) != 4 {
 		t.Fatalf("block types: %v %s", err, raw)
 	}
-	for _, m := range bts[0].Methods {
+	var all []map[string]json.RawMessage
+	for _, bt := range bts {
+		if len(bt.Flavors) == 0 || len(bt.Methods) == 0 {
+			t.Errorf("%s: flavors %v, %d methods", bt.Creator, bt.Flavors, len(bt.Methods))
+		}
+		all = append(all, bt.Methods...)
+	}
+	for _, m := range all {
 		if m["args_schema"] == nil || m["output_schema"] == nil || m["invoke"] == nil {
 			t.Errorf("method %s lacks a schema or invoke", m["name"])
 		}

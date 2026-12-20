@@ -48,6 +48,8 @@ The validation infrastructure is built first, so every later feature starts by w
   and the matching control methods.
 - [x] **018-terminfo**: `nemo terminfo status|setup|remove|show`, nemo's own `xterm-rex` entry, and the TERM
   a new pane gets.
+- [x] **022-onboarding**: onboarding blocks, and every block flavor placed in windows as well as detached
+  (DEV-052).
 
 ## M5: a full-session terminal UI (Option A)
 - [x] **021-tui**: `nemo attach` without `-b`: the whole session in one terminal, drawn from the
@@ -58,7 +60,7 @@ The validation infrastructure is built first, so every later feature starts by w
 ## Phase 0 status
 Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
 and nemo. Known open items, none blocking:
-- The open deviation is DEV-052: block flavors.
+- No deviation is open: DEV-052 (block flavors) closed with 022, onboarding blocks.
   DEV-061 (the order of two mistakes in one request) is accepted. The
   ones left for later are DEV-025, DEV-026 and DEV-060. See `deviations.md`.
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
