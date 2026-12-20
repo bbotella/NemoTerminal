@@ -84,19 +84,25 @@ func (d pluginDirs) forKind(m clientcore.PluginManifest) []string {
 	return out
 }
 
-// hint says what loads a plugin changed in dir.
-func (d pluginDirs) hint(w io.Writer, dirs []string) {
+// hint says what loads a plugin of the manifest's kind again.
+func hint(w io.Writer, m clientcore.PluginManifest) {
+	if m.Server() {
+		fmt.Fprintln(w, "The server loads server plugins on nemo config reload, or when it starts.")
+	}
+	if m.Client() {
+		fmt.Fprintln(w, "nemo attach loads client plugins when it starts, or on ui.reload_config.")
+	}
+}
+
+// installedKind is the manifest of plugin name in the first of dirs that
+// has a readable one.
+func installedKind(dirs []string, name string) clientcore.PluginManifest {
 	for _, dir := range dirs {
-		if d.only != "" {
-			return
-		}
-		if dir == d.server {
-			fmt.Fprintln(w, "The server loads server plugins on nemo config reload, or when it starts.")
-		}
-		if dir == d.client {
-			fmt.Fprintln(w, "nemo attach loads client plugins when it starts, or on ui.reload_config.")
+		if m, err := clientcore.ReadPluginManifest(filepath.Join(dir, name)); err == nil {
+			return m
 		}
 	}
+	return clientcore.PluginManifest{}
 }
 
 func newPluginCmd(g *globals) *cobra.Command {
@@ -606,7 +612,7 @@ machine or --insecure is given.`,
 				}
 			}
 			fmt.Fprintf(g.stdout, "installed %s %s\n", f.manifest.Name, f.manifest.Version)
-			d.hint(g.stdout, targets)
+			hint(g.stdout, f.manifest)
 			return nil
 		},
 	}
@@ -810,7 +816,7 @@ func updatePlugin(cmd *cobra.Command, g *globals, d pluginDirs, dir, name string
 		return err
 	}
 	fmt.Fprintf(g.stdout, "updated %s to %s\n", name, f.manifest.Version)
-	d.hint(g.stdout, []string{dir})
+	hint(g.stdout, f.manifest)
 	return nil
 }
 
@@ -834,6 +840,7 @@ state directory.`,
 			for _, dir := range where {
 				fmt.Fprintf(g.stdout, "  %s\n", filepath.Join(dir, name))
 			}
+			m := installedKind(where, name)
 			if !ask(cmd, g, yes, "Delete "+name+"?") {
 				return exitErr(1, errors.New("stopped; nothing was deleted"))
 			}
@@ -851,7 +858,7 @@ state directory.`,
 				}
 			}
 			fmt.Fprintf(g.stdout, "removed %s\n", name)
-			d.hint(g.stdout, where)
+			hint(g.stdout, m)
 			return nil
 		},
 	}
@@ -895,7 +902,7 @@ func newPluginEnableCmd(g *globals, dirs func() pluginDirs, on bool) *cobra.Comm
 				state = "off"
 			}
 			fmt.Fprintf(g.stdout, "%s is %s\n", name, state)
-			d.hint(g.stdout, where)
+			hint(g.stdout, installedKind(where, name))
 			return nil
 		},
 	}

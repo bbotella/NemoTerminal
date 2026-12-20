@@ -64,11 +64,13 @@ and nemo. Known open items, none blocking:
 - To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
   the docs.
 
-## In progress: remote hosts (019)
-The `ssh://` transport, `server start`, the host list, `nemo hosts`, `-S LABEL` and `terminfo host` are
-done, and so is `server install` (here or `ssh://`); `cp` and `forward new`/`ls`/`close` are done (020); `forward open`, `share` and `ssh-agent` too. `-H` waits for a reference release that has it. See
+## Remote hosts (019, 020)
+Done: the `ssh://` transport, `server start`, the host list, `nemo hosts`, `-S LABEL`, `terminfo host`,
+`server install` (here or `ssh://`), `cp`, and `forward new`/`ls`/`close`/`open`/`share`/`ssh-agent`. Left
+for later: `-H` (blocks on another host's server) waits for a reference release that has it; the
+terminal's file-drop methods (DEV-026) come with the first native app. See
 `features/019-remote-hosts/tasks.md`.
 
 ## Later (not phase 0)
-The Tailscale transport, the shared and login servers, device policy, the terminal's file-drop methods (DEV-026), `terminfo setup --system` (DEV-025), Windows, the
-compositor TUI (Option A), and phase 1 onwards (client core and native apps).
+The Tailscale transport, the shared and login servers, device policy, the terminal's file-drop methods (DEV-026), `terminfo setup --system` (DEV-025), Windows, and
+the rest of phase 1 (the native apps; the client core's first user, the terminal UI, is M5 above).

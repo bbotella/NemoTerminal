@@ -1,6 +1,6 @@
 # 019: remote hosts over SSH
 
-Status: in progress. Source: rex-observed (Rex 1.0.1, run against a private `sshd` on 127.0.0.1 whose
+Status: implemented, except `-H` (below), which waits for the reference. Source: rex-observed (Rex 1.0.1, run against a private `sshd` on 127.0.0.1 whose
 sessions get an empty environment, with an `ssh` wrapper on `PATH` that logs each command line) unless
 stated.
 

@@ -275,7 +275,7 @@ func TestPluginInstallTarball(t *testing.T) {
 	defer srv.Close()
 
 	code, out, errs := nemo(t, "plugin", "install", "-y", srv.URL+"/glance.tar.gz")
-	if code != 0 || !strings.Contains(out, "pin: sha256 ") {
+	if code != 0 || !strings.Contains(out, "pin: sha256 ") || strings.Contains(out, "server plugins") {
 		t.Fatalf("%d\n%s\n%s", code, out, errs)
 	}
 	e := readLock(t, cdir).Plugins["glance"]

@@ -1,6 +1,6 @@
 # 020: copying files
 
-Status: in progress. Source: rex-observed (Rex 1.0.1 behind `sockproxy`, with `rex cp` in each direction and
+Status: implemented; the terminal's own file methods are DEV-026, for the native apps. Source: rex-observed (Rex 1.0.1 behind `sockproxy`, with `rex cp` in each direction and
 `session.new_block`/`block.method` called directly) unless stated.
 
 A session can hold fs blocks: handles on the server's files with no terminal. `nemo cp` makes one, asks it to
@@ -251,12 +251,13 @@ label (the short host name, which the CLI sends as its client label). It takes s
 `session.own_block` mode `take`, and logs that it adopted it.
 
 ### FWD-CLI-NEW-003: Reconnecting
-Verification: manual
+Verification: unit
 When its connection drops, `forward new` resets the connections it was carrying and connects again, first
 after half a second, then waiting twice as long each time, up to ten seconds, offering its reconnect
 token. If the server gives back the same client, the forwards go on. Otherwise it attaches again, stops
 the forwards whose blocks are gone, and takes back the rest; a session that is gone ends the run as in
-FWD-CLI-NEW-001. Checked by hand against Rex and nemo servers restarted under a running forward.
+FWD-CLI-NEW-001. Checked by hand against Rex and nemo servers restarted under a running forward, and by a
+test that cuts a running forward's connections through a proxy socket.
 
 ### FWD-CLI-OPEN-001: Open's targets
 Verification: conformance
