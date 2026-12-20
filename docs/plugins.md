@@ -44,6 +44,9 @@ Client plugins live in `plugins/` next to `client.lua`.
 - `api` is the plugin API revision the plugin needs. This version of nemo offers revision 1. A plugin
   that needs a newer one is refused, and nemo says so.
 
+A plugin's directory may not hold symbolic links: nemo refuses a plugin that has one, so that a
+plugin's files are the ones in its directory.
+
 A plugin placed by hand is turned on. `nemo plugin disable NAME` turns it off, and the lock file
 records that.
 
@@ -74,7 +77,11 @@ finder call has 30 seconds. The differences:
 - A plugin binds keys to actions, not to functions.
 - `rex.on(EVENT, function(ctx, ev) … end)` handlers run on the server's events. In `init.lua` they
   do nothing, as in Rex. Handlers run one at a time, in order, on the plugin's own thread. They call
-  the API as the plugin, which sees every session without attaching.
+  the API as the plugin, which sees every session without attaching. While a handler's API call
+  runs, its plugin hears no events, so a handler is never handed what its own calls caused: a
+  `window_created` handler that opens a tab does not run again for that tab. A plugin whose handlers
+  fall behind by 256 events misses the next ones; `nemo plugin ls` and `nemo.plugin.list` count
+  them as `dropped_events`.
 - `rex.storage` keeps the plugin's values across restarts, in the server's state directory:
   - `rex.storage.get(key)` and `rex.storage.set(key, value)` (nil removes the key);
   - `rex.storage.session(ID).get/set` for one session (`session()` alone: the one the action runs for);

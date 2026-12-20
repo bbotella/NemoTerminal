@@ -300,12 +300,13 @@ func DiscoverPlugins(dir string) ([]FoundPlugin, PluginLock, error) {
 		if f.Err == nil && f.Manifest.API > PluginAPI {
 			f.Err = fmt.Errorf("it needs plugin API %d, and this nemo has %d: update nemo", f.Manifest.API, PluginAPI)
 		}
-		if f.Err == nil && f.Lock != nil && f.Lock.Tree != "" {
+		if f.Err == nil {
+			// The checksum also refuses symbolic links, pinned or not.
 			sum, err := PluginTreeHash(f.Dir)
 			switch {
 			case err != nil:
 				f.Err = err
-			case sum != f.Lock.Tree:
+			case f.Lock != nil && f.Lock.Tree != "" && sum != f.Lock.Tree:
 				f.Err = fmt.Errorf("its files no longer match what %s pinned; run nemo plugin update %s, or install it again", PluginLockFile, f.Name())
 			}
 		}

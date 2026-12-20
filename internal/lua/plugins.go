@@ -37,6 +37,8 @@ type Plugin struct {
 	Disabled    bool   `json:"disabled,omitempty"`
 	// Err is why it is off: it failed to load, or kept failing.
 	Err string `json:"error,omitempty"`
+	// Dropped counts the events it had no room for, being busy.
+	Dropped int `json:"dropped_events,omitempty"`
 
 	cfg      *Config // its own state; nil when it does not run
 	failures int     // in a row, under the parent's pmu
@@ -234,7 +236,7 @@ func (c *Config) PluginList() []Plugin {
 	defer c.pmu.Unlock()
 	out := make([]Plugin, 0, len(c.Plugins))
 	for _, p := range c.Plugins {
-		out = append(out, Plugin{Name: p.Name, Version: p.Version, Description: p.Description, Dir: p.Dir, Disabled: p.Disabled, Err: p.Err})
+		out = append(out, Plugin{Name: p.Name, Version: p.Version, Description: p.Description, Dir: p.Dir, Disabled: p.Disabled, Err: p.Err, Dropped: p.Dropped})
 	}
 	return out
 }
@@ -242,8 +244,10 @@ func (c *Config) PluginList() []Plugin {
 // DispatchEvent hands a server event frame (as clients receive it) to
 // the plugins that handle events; each runs its handlers in order, on a
 // goroutine of its own. caller makes the API caller for a plugin's
-// handlers. An event a busy plugin has no room for is dropped.
-func (c *Config) DispatchEvent(raw json.RawMessage, caller func(plugin string) Caller) {
+// handlers; skip, when it says so, keeps the event from a plugin (one
+// whose own API call is running). An event a busy plugin has no room for
+// is dropped, and counted.
+func (c *Config) DispatchEvent(raw json.RawMessage, caller func(plugin string) Caller, skip func(plugin string) bool) {
 	c.pmu.Lock()
 	defer c.pmu.Unlock()
 	if c.retired {
@@ -251,12 +255,13 @@ func (c *Config) DispatchEvent(raw json.RawMessage, caller func(plugin string) C
 	}
 	for _, p := range c.Plugins {
 		pc := p.cfg
-		if pc == nil || pc.events == nil || p.Err != "" {
+		if pc == nil || pc.events == nil || p.Err != "" || (skip != nil && skip(p.Name)) {
 			continue
 		}
 		select {
 		case pc.events <- pluginEvent{raw: raw, caller: caller(p.Name)}:
 		default:
+			p.Dropped++
 		}
 	}
 }

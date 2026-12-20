@@ -306,7 +306,9 @@ Verification: unit
 A client plugin can add UI actions and bindings, status bar segments, tab decorations, finder sources and
 pickers, handlers for UI events (focus, resize, tab changes, server events the UI receives), and overlay
 panes: floating layers drawn by the plugin, as text with styles, that receive keys and mouse events while
-focused. It can call the server API as the UI does. Each client plugin runs on its own goroutine: the UI
+focused. It can call the server API as the UI does. A server plugin hears no events while one of its handlers' API calls runs, so it is never handed the
+events its own calls cause; a config reload never waits for running handlers under a lock. Plugin
+directories may not hold symbolic links. Each client plugin runs on its own goroutine: the UI
 draws what a plugin last gave (segments, decorations, overlay lines), so a slow plugin never holds up the
 keys or the frame. `ui.find` opens a finder source, the client's or the server's; its entries run their
 actions when chosen.

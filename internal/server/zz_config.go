@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -63,8 +64,11 @@ func init() {
 type configState struct {
 	path string
 
-	mu         sync.Mutex
-	good       *nlua.Config // last load that ran to the end: bindings, actions
+	mu   sync.Mutex
+	good *nlua.Config // last load that ran to the end: bindings, actions
+	// current is good, read without mu: the event path, which runs under
+	// Server.mu, must not wait for a reload that holds mu.
+	current    atomic.Pointer[nlua.Config]
 	last       *nlua.Config // last read: diagnostics, hash, exists
 	generation int
 }
@@ -116,13 +120,16 @@ func (cs *configState) reloadLocked(s *Server) {
 		s.log.Warn("config: "+d.String(), "path", cs.path, "generation", cs.generation)
 	}
 	if !c.Failed {
-		if cs.good != nil && cs.good != c {
-			cs.good.Retire() // its plugins handle no more events
+		if old := cs.good; old != nil && old != c {
+			// Its plugins handle no more events. Retire waits for handlers
+			// that are running, which may call the API: never under a lock.
+			go old.Retire()
 		}
 		cs.good = c
 	} else if cs.good == nil {
 		cs.good = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
 	}
+	cs.current.Store(cs.good)
 }
 
 func (cs *configState) status() (int, string) {

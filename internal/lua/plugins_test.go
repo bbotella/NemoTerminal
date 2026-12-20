@@ -180,7 +180,7 @@ end)
 
 	// Events reach the handler.
 	ev := json.RawMessage(`{"type":"session_event","payload":{"session_id":"s9","event":{"type":"session_view_changed","payload":{"revision":3}}}}`)
-	c.DispatchEvent(ev, func(string) Caller { return nopCaller{} })
+	c.DispatchEvent(ev, func(string) Caller { return nopCaller{} }, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		b, _ := os.ReadFile(filepath.Join(state, "plugins", "hello.json"))

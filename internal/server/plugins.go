@@ -47,12 +47,46 @@ func (s *Server) pluginConn(name string) *conn {
 	return actual.(*conn)
 }
 
-func (s *Server) pluginCaller(name string) nlua.Caller { return inprocCaller{s, s.pluginConn(name)} }
+func (s *Server) pluginCaller(name string) nlua.Caller { return pluginCaller{s, name} }
+
+// pluginCaller is a plugin handler's API caller. While one of its calls
+// runs, the plugin hears no events, so that a handler is never handed
+// what its own calls caused (a window_created handler that opens a tab
+// would run for ever).
+type pluginCaller struct {
+	s    *Server
+	name string
+}
+
+// pluginBusy counts the API calls each plugin's handlers have running,
+// by server (guarded by Server.mu).
+var pluginBusy sync.Map // *Server → map[string]int
+
+func (pc pluginCaller) Call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
+	s := pc.s
+	s.mu.Lock()
+	v, _ := pluginBusy.LoadOrStore(s, map[string]int{})
+	busy := v.(map[string]int)
+	busy[pc.name]++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if busy[pc.name]--; busy[pc.name] <= 0 {
+			delete(busy, pc.name)
+		}
+		s.mu.Unlock()
+	}()
+	return inprocCaller{s, s.pluginConn(pc.name)}.Call(ctx, method, payload)
+}
 
 // pluginEvent hands an event frame to the plugins that handle events.
 // Called with s.mu held: the handlers run later, on their own goroutines.
 func (s *Server) pluginEvent(ev any) {
-	good, _, _ := s.configState().snapshot()
+	cs, ok := configStates.Load(s)
+	if !ok {
+		return
+	}
+	good := cs.(*configState).current.Load()
 	if good == nil || !good.HasEventHandlers() {
 		return
 	}
@@ -60,7 +94,11 @@ func (s *Server) pluginEvent(ev any) {
 	if err != nil {
 		return
 	}
-	good.DispatchEvent(raw, s.pluginCaller)
+	var busy map[string]int
+	if v, ok := pluginBusy.Load(s); ok {
+		busy = v.(map[string]int)
+	}
+	good.DispatchEvent(raw, s.pluginCaller, func(name string) bool { return busy[name] > 0 })
 }
 
 func (s *Server) mPluginList(c *conn, payload json.RawMessage) (any, *proto.Error) {
