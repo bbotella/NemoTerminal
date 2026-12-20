@@ -10,7 +10,7 @@
 # is that release's checksum file. The formula installs the release
 # archives (tools/release/build.sh), not a build from source, so it needs
 # no Go, Zig or libghostty-vt. The tap, github.com/bbotella/homebrew-tap,
-# runs this script when a release comes out.
+# runs this script, from main, when a release comes out.
 set -eu
 
 if [ $# -ne 2 ]; then
@@ -24,11 +24,17 @@ case "$VERSION" in
 *-*) echo "formula: $VERSION is a pre-release; the tap carries releases only" >&2; exit 2 ;;
 esac
 
+# SUMS is sha256sum's text-mode output, "SUM  NAME" per line, as
+# .github/workflows/release.yml writes it; a binary-mode "*NAME" is accepted
+# too.
 sum() {
-	s=$(awk -v f="nemo-$VERSION-$1.tar.gz" '$2 == f { print $1 }' "$SUMS")
+	s=$(awk -v f="nemo-$VERSION-$1.tar.gz" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1 }' "$SUMS")
+	if [ -z "$s" ]; then
+		echo "formula: $SUMS has no sum for nemo-$VERSION-$1.tar.gz" >&2
+		exit 1
+	fi
 	case "$s" in
-	[0-9a-f]*) ;;
-	*) echo "formula: $SUMS has no sum for nemo-$VERSION-$1.tar.gz" >&2; exit 1 ;;
+	*[!0-9a-f]*) echo "formula: bad sum for nemo-$VERSION-$1.tar.gz: $s" >&2; exit 1 ;;
 	esac
 	if [ ${#s} -ne 64 ]; then
 		echo "formula: bad sum for nemo-$VERSION-$1.tar.gz: $s" >&2
