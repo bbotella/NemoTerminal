@@ -1,8 +1,8 @@
 # 019: remote hosts over SSH
 
-Status: implemented, except `-H` (below), which waits for the reference. Source: rex-observed (Rex 1.0.1, run against a private `sshd` on 127.0.0.1 whose
-sessions get an empty environment, with an `ssh` wrapper on `PATH` that logs each command line) unless
-stated.
+Status: implemented, except `-H` (below), which waits for the reference. Source: rex-observed (Rex 1.0.1,
+run against a private `sshd` on 127.0.0.1 whose sessions get an empty environment, with an `ssh` wrapper
+on `PATH` that logs each command line) unless stated.
 
 A client reaches a server on another machine with an `ssh://` address. Nothing new listens on the network:
 the system's own `ssh` logs in with the user's keys, agent and configuration, finds or starts the far

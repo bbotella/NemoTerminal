@@ -184,9 +184,11 @@ func TestPaneShowsAndTypes(t *testing.T) {
 		t.Errorf("state %v, want live", st)
 	}
 	p.until(t, "the title", func() bool { return p.Title() == "the title" })
-	if !p.saw(pane.Title) || !p.saw(pane.Screen) || !p.saw(pane.StateChanged) {
-		t.Errorf("notifications: %v", p.changes)
-	}
+	// The state is set before the loop is told, so the notifications are
+	// waited for rather than checked at once.
+	p.until(t, "the notifications", func() bool {
+		return p.saw(pane.Title) && p.saw(pane.Screen) && p.saw(pane.StateChanged)
+	})
 
 	// Typing reaches the program, whose terminal echoes it.
 	if err := p.Input([]byte("typed\r")); err != nil {

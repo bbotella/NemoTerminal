@@ -1,6 +1,7 @@
 # 020: copying files
 
-Status: implemented; the terminal's own file methods are DEV-026, for the native apps. Source: rex-observed (Rex 1.0.1 behind `sockproxy`, with `rex cp` in each direction and
+Status: implemented; the terminal's own file methods are DEV-026, for the native apps. Source:
+rex-observed (Rex 1.0.1 behind `sockproxy`, with `rex cp` in each direction and
 `session.new_block`/`block.method` called directly) unless stated.
 
 A session can hold fs blocks: handles on the server's files with no terminal. `nemo cp` makes one, asks it to

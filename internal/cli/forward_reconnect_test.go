@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/server"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
 // echoServer answers each line with "echo:" and the line.
@@ -59,6 +60,34 @@ func roundTrip(addr, msg string) bool {
 	return err == nil && got == "echo:"+msg+"\n"
 }
 
+type tunnelInfo struct {
+	BlockID string `json:"block_id"`
+	Flavor  string `json:"flavor"`
+	Owner   string `json:"owner"`
+}
+
+func tunnelOf(t *testing.T, c *clientcore.Conn, sid string) tunnelInfo {
+	t.Helper()
+	var bl struct {
+		Blocks []tunnelInfo `json:"blocks"`
+	}
+	ghCall(t, c, "session.list_blocks", map[string]any{"session_id": sid}, &bl)
+	for _, b := range bl.Blocks {
+		if strings.Contains(b.Flavor, "tunnel") {
+			return b
+		}
+	}
+	t.Fatal("no tunnel block")
+	return tunnelInfo{}
+}
+
+func tunnelOwner(t *testing.T, c *clientcore.Conn, sid string) string {
+	return tunnelOf(t, c, sid).Owner
+}
+func tunnelBlock(t *testing.T, c *clientcore.Conn, sid string) string {
+	return tunnelOf(t, c, sid).BlockID
+}
+
 // When its connection drops, forward new connects again, takes its client
 // back, and its forwards go on carrying.
 //
@@ -91,6 +120,10 @@ func TestForwardReconnects(t *testing.T) {
 	if !roundTrip(addr, "one") {
 		t.Fatal("no echo through the forward")
 	}
+	owner := tunnelOwner(t, c, sid)
+	if owner == "" {
+		t.Fatal("the tunnel block has no owner")
+	}
 
 	p.cut()
 	deadline := time.Now().Add(10 * time.Second)
@@ -100,27 +133,11 @@ func TestForwardReconnects(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// The same client came back: the forward's block is still its own.
-	var bl struct {
-		Blocks []struct {
-			BlockID string `json:"block_id"`
-			Flavor  string `json:"flavor"`
-			Owner   string `json:"owner"`
-		} `json:"blocks"`
+	// The same client came back: the block's owner has not changed.
+	if got := tunnelOwner(t, c, sid); got != owner {
+		t.Errorf("the tunnel block's owner went from %q to %q", owner, got)
 	}
-	ghCall(t, c, "session.list_blocks", map[string]any{"session_id": sid}, &bl)
-	var tunnel string
-	for _, b := range bl.Blocks {
-		if strings.Contains(b.Flavor, "tunnel") {
-			tunnel = b.BlockID
-			if b.Owner == "" {
-				t.Errorf("the tunnel block has no owner after the reconnect")
-			}
-		}
-	}
-	if tunnel == "" {
-		t.Fatal("no tunnel block")
-	}
+	tunnel := tunnelBlock(t, c, sid)
 	// Closing its last forward ends the run.
 	ghCall(t, c, "block.close", map[string]any{"session_id": sid, "block_id": tunnel}, nil)
 	select {
