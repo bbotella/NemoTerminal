@@ -133,7 +133,15 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     each loop message, server events by type. Overlays are centred, stacked, and take keys and mouse
     (matching off while one is open). `ui.find` (ctrl+shift+g) lists client and server finder sources.
   - `config check --client` lists client plugins.
-- [ ] T21 `nemo plugin install|ls|update|remove|enable|disable` with the lock file (TUI-PLUG-005)
+- [x] T21 `nemo plugin install|ls|update|remove|enable|disable` with the lock file (TUI-PLUG-005)
+  - `internal/cli/plugin_cmd.go`. Server plugins go beside init.lua, client plugins beside client.lua,
+    `both` to each (once when they are the same directory); `--dir` picks one.
+  - git: `git clone --no-checkout`, then a detached checkout of the ref (a branch as origin/BRANCH);
+    no hooks, no prompts, the ext and fd transports refused; `.git` is not copied. Tarballs: http(s),
+    64 MiB, regular files and directories only, nothing outside the plugin, one top directory taken
+    off. Files are staged in the plugins directory and renamed into place.
+  - The lock entry: source, ref, commit or sha256, tree checksum, version; update keeps `disabled`.
+  - Manifest text is shown with control characters blanked.
 
 ## Finishing
 - [ ] T22 Rex servers: `rex.data.terminal.v1` panes in the libghostty-vt build

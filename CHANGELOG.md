@@ -52,6 +52,10 @@ Other changes:
   sources, pickers, event handlers and overlays (floating panels that take keys and mouse), and keep
   state with the UI's. Each runs on its own thread, so a slow plugin never holds up typing or
   drawing. `ui.find` (ctrl+shift+g) opens finder sources from plugins and the server.
+- `nemo plugin install SOURCE` installs a plugin from a git repository (optionally at a tag, branch or
+  commit) or a tarball URL: it shows the manifest, asks, and records the exact commit or sha256 and a
+  checksum of the files in `plugins.lock`. `nemo plugin ls`, `update [NAME]`, `remove NAME` and
+  `enable`/`disable NAME` look after installed plugins.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

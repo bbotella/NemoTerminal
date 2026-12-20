@@ -207,7 +207,10 @@ rex.set("terminal.program", "nemo")
 Plugins add actions, key bindings, templates, finder entries and event handlers in Lua. A server
 plugin runs inside the server for every client; a client plugin runs inside `nemo attach` and can also
 draw status bar segments, tab decorations and floating panels. Put one in
-`~/.config/nemo/plugins/NAME/`; [docs/plugins.md](docs/plugins.md) explains how to write one.
+`~/.config/nemo/plugins/NAME/`, or install one with `nemo plugin install GIT-URL[@TAG]` (or a tarball
+URL), which shows what it is, asks, and pins the exact commit in `plugins.lock`; `nemo plugin ls`,
+`update`, `disable` and `remove` look after them. [docs/plugins.md](docs/plugins.md) explains how to
+write one.
 
 ## Compatibility with Rex
 

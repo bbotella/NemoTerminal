@@ -80,8 +80,8 @@ finder call has 30 seconds. The differences:
   the API as the plugin, which sees every session without attaching. While a handler's API call
   runs, its plugin hears no events, so a handler is never handed what its own calls caused: a
   `window_created` handler that opens a tab does not run again for that tab. A plugin whose handlers
-  fall behind by 256 events misses the next ones; `nemo plugin ls` and `nemo.plugin.list` count
-  them as `dropped_events`.
+  fall behind by 256 events misses the next ones; `nemo api nemo.plugin.list` counts them as
+  `dropped_events`.
 - `rex.storage` keeps the plugin's values across restarts, in the server's state directory:
   - `rex.storage.get(key)` and `rex.storage.set(key, value)` (nil removes the key);
   - `rex.storage.session(ID).get/set` for one session (`session()` alone: the one the action runs for);
@@ -141,7 +141,9 @@ Called while it runs:
 
 - `ui.call(METHOD, ARGS)` makes a request to the server, as the UI does. It returns the result, or nil
   and a message.
-- `ui.run(ACTION, ARGS)` runs any action: the UI's (`ui.new_tab`), a plugin's or the server's.
+- `ui.run(ACTION, ARGS)` runs any action: the UI's (`ui.new_tab`), a plugin's or the server's. An
+  action of another plugin that runs one of yours in turn waits on you while you wait on it, until
+  the 10 second limit: keep such calls one way.
 - `ui.notify(TEXT)` shows text in the status bar. `print` does the same.
 - `ui.context()` gives `session_id`, `window_id`, `block_id`, `width` and `height`. Actions and handlers
   get the same as their `ctx`.
@@ -176,5 +178,32 @@ client plugin `ui.reload_config` or a new `nemo attach`. Client plugins run each
 and loading within 2. `nemo config check`
 lists the plugins and their state, and the UI shows the problems with the configuration's.
 
-A plugin installed with `nemo plugin install` is pinned to the files it was installed with. If those
-files change, the plugin is refused until it is updated or installed again.
+## Installing plugins
+
+```
+nemo plugin install https://example.org/tally.git@v1.2.0   # a git tag, branch or commit
+nemo plugin install https://example.org/glance-1.0.tar.gz  # a tarball (.tar, .tar.gz, .tgz)
+nemo plugin ls
+nemo plugin update [NAME]
+nemo plugin disable NAME     # and enable NAME
+nemo plugin remove NAME
+```
+
+`install` fetches the plugin, shows its manifest and where it goes, and asks before installing
+(`--yes` skips the question). A git source is anything `git clone` takes; `@REF` or `--ref` names a tag,
+branch or commit. A tarball may hold the plugin's files or one directory with them, and only plain
+files and directories: links, devices and paths that leave the plugin are refused.
+
+Where it goes depends on its kind: a server plugin next to the server's `init.lua`, a client plugin
+next to `client.lua`, and a `both` plugin to each (once, when the two are the same directory).
+`--dir DIR` works on one plugins directory alone. Afterwards `nemo config reload` loads server plugins,
+and `ui.reload_config` or a new `nemo attach` loads client plugins.
+
+`plugins.lock` records the source, the ref, the exact commit or the tarball's sha256, and a checksum of
+the installed files. A plugin whose files change after that is refused until `nemo plugin update NAME`
+puts them back. `update` follows a branch, or no ref, to its newest commit; a tag or commit stays where
+it is; a tarball is downloaded again. It shows each change and asks first.
+
+`disable` and `enable` record the choice in `plugins.lock`, for plugins placed by hand too. `remove`
+deletes the plugin's directory and its entry; what a server plugin stored stays in the state
+directory.
