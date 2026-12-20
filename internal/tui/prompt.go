@@ -33,7 +33,7 @@ func (u *UI) promptInput(e input.Event) {
 	p := u.prompt
 	finish := func(ok bool) {
 		u.prompt = nil
-		u.router.SetMatching(true)
+		u.syncMatching()
 		switch {
 		case !ok:
 		case p.onLoop != nil:

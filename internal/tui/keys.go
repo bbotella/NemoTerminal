@@ -36,6 +36,7 @@ func defaultBindings() []keymatch.Binding {
 	add("ui.find_session", "shift+cmd+s", "ctrl+shift+s")
 	add("ui.find_window", "shift+cmd+o", "ctrl+shift+o")
 	add("ui.find_pane", "shift+cmd+j", "ctrl+shift+j")
+	add("ui.find", "shift+cmd+g", "ctrl+shift+g")
 	add("ui.new_tab", "cmd+t", "ctrl+shift+t")
 	add("ui.new_session", "shift+cmd+n", "ctrl+shift+n")
 	add("ui.close_tab", "shift+cmd+w")

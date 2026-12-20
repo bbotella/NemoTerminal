@@ -21,6 +21,7 @@ import (
 	"github.com/bbotella/NemoTerminal/internal/tui/input"
 	"github.com/bbotella/NemoTerminal/internal/tui/layout"
 	"github.com/bbotella/NemoTerminal/internal/tui/pane"
+	"github.com/bbotella/NemoTerminal/internal/tui/plugin"
 	"github.com/bbotella/NemoTerminal/internal/tui/state"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
@@ -76,8 +77,9 @@ type (
 	followMsg clientcore.SessionState
 	eventMsg  clientcore.Event
 	keymapMsg struct {
-		km Keymap
-		m  *keymatch.Matcher
+		km  Keymap
+		m   *keymatch.Matcher
+		seq int // the request's; an older one than the last applied is dropped
 	}
 	paneInput struct {
 		id string
@@ -168,6 +170,15 @@ type UI struct {
 	saves        chan state.File
 	exiting      bool // the loop ended: the state saved last says so
 	held         []input.Event
+	plugins      *plugin.Manager // the client plugins (TUI-PLUG-003)
+	pluginSeq    int             // counts plugin loads, so an overtaken one is dropped
+	kmSeq        int             // counts keymap requests
+	kmApplied    int             // the request whose keymap is in
+	tabSig       string          // the tabs the plugins were last given
+	seen         struct {        // where the plugins were last told the UI is
+		session, window, block string
+		w, h                   int
+	}
 
 	snapMu sync.Mutex
 	snap   struct {
@@ -176,6 +187,7 @@ type UI struct {
 		focused   string
 		sid       string
 		templates []clientcore.Template // the client file's
+		w, h      int
 	}
 }
 
@@ -193,6 +205,7 @@ func Run(ctx context.Context, o Options) error {
 	u := &UI{o: o, msgs: make(chan any, 1024), acts: Actions(), panes: map[string]*pane.Pane{},
 		activity: map[string]bool{}, bell: map[string]bool{}, sidebar: o.Sidebar, w: o.Width, h: o.Height}
 	u.router = input.New(nil)
+	u.plugins = plugin.Load("", nil, uiHost{u})
 	u.requests = make(chan func(context.Context, Env) error, 1)
 	go u.runRequests()
 	defer close(u.requests)
@@ -214,6 +227,8 @@ func Run(ctx context.Context, o Options) error {
 	}
 	u.saved = *u.o.State
 	u.restoreState()
+	u.reloadPlugins()
+	defer func() { u.plugins.Close() }()
 	if u.o.StatePath != "" {
 		u.saves = make(chan state.File, 1)
 		saved := make(chan struct{})
@@ -265,6 +280,7 @@ func Run(ctx context.Context, o Options) error {
 		case m := <-u.msgs:
 			u.handle(m)
 		}
+		u.pluginWhere()
 		u.noteState()
 	}
 	u.exiting = true
@@ -369,6 +385,10 @@ func (u *UI) handle(m any) {
 	case eventMsg:
 		u.event(clientcore.Event(m))
 	case keymapMsg:
+		if m.seq < u.kmApplied {
+			return // a later request's keymap is already in
+		}
+		u.kmApplied = m.seq
 		u.keymap = m.km
 		if old := u.router.Matcher(); old != nil {
 			m.m.KeepModes(old) // a reload keeps scroll mode on
@@ -399,6 +419,9 @@ func (u *UI) handle(m any) {
 		u.dirty()
 	case noticeMsg:
 		u.say(string(m))
+	case pluginsChanged:
+		u.syncMatching()
+		u.dirty()
 	case sessionsMsg:
 		u.sessions = m
 		u.dirty()
@@ -412,12 +435,14 @@ func (u *UI) afterConnect(st clientcore.SessionState) {
 	if c == nil {
 		return
 	}
-	overrides := u.overrides()
+	overrides, acts := u.overrides(), u.acts
+	u.kmSeq++
+	seq := u.kmSeq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
-		if km, m, err := FetchKeymap(ctx, c, u.acts, overrides); err == nil {
-			u.post(keymapMsg{km, m})
+		if km, m, err := FetchKeymap(ctx, c, acts, overrides); err == nil {
+			u.post(keymapMsg{km, m, seq})
 		} else {
 			u.post(noticeMsg("could not read the keymap: " + err.Error()))
 		}
@@ -463,6 +488,7 @@ func (u *UI) event(ev clientcore.Event) {
 	if json.Unmarshal(ev.Payload, &e) != nil {
 		return
 	}
+	u.pluginEventOf(ev.Payload)
 	switch e.Type {
 	case "client_perform_requested":
 		u.performRequested(e.Payload.CallID, e.Payload.Action, e.Payload.Args)
@@ -527,6 +553,17 @@ func (u *UI) input(evs []input.Event) {
 			continue
 		case u.sideFocus && e.Kind != input.Mouse:
 			u.sidebarInput(e)
+			continue
+		}
+		if o, ok := u.plugins.Focused(); ok {
+			switch e.Kind {
+			case input.Key, input.Perform:
+				k := e.Key
+				u.overlayInput(o, keyEvent{key: &k})
+			case input.Mouse:
+				m := e.Mouse
+				u.overlayInput(o, keyEvent{mouse: &m})
+			}
 			continue
 		}
 		switch e.Kind {
@@ -690,6 +727,8 @@ func (u *UI) local(name string, args json.RawMessage) {
 		u.switchSessionNamed(args)
 	case "ui.new_tab_from", "ui.new_session_from", "ui.apply_template":
 		u.templateAction(name, args)
+	case "ui.find":
+		u.findSource(args)
 	default:
 		u.say(u.text("message.not_available", "action", name))
 	}
@@ -717,6 +756,7 @@ func (u *UI) setSnap() {
 	u.snapMu.Lock()
 	defer u.snapMu.Unlock()
 	u.snap.conn, u.snap.view, u.snap.sid = u.st.Conn, u.st.View, u.o.SessionID
+	u.snap.w, u.snap.h = u.w, u.h
 	if u.cfg != nil {
 		u.snap.templates = u.cfg.Templates
 	}
@@ -903,7 +943,7 @@ func (u *UI) scene() *draw.Scene {
 		if label == "" {
 			label = fmt.Sprint(i + 1)
 		}
-		label = u.text("tab", "label", label, "index", fmt.Sprint(i+1))
+		label = u.text("tab", "label", label, "index", fmt.Sprint(i+1)) + u.plugins.Decoration(w.WindowID)
 		s.Tabs = append(s.Tabs, draw.Tab{Label: label, Active: w.WindowID == v.ActiveWindowID,
 			Activity: u.activity[w.WindowID], Bell: u.bell[w.WindowID], Zoomed: w.ZoomedBlockID != ""})
 		if w.WindowID == v.ActiveWindowID {
@@ -941,6 +981,10 @@ func (u *UI) scene() *draw.Scene {
 		}
 		s.StatusLeft = append(s.StatusLeft, draw.Segment{Text: u.text("status.pane", "title", t)})
 	}
+	pl, pr := u.plugins.Segments()
+	for _, seg := range pl {
+		s.StatusLeft = append(s.StatusLeft, draw.Segment{Text: seg.Text, Style: seg.Style})
+	}
 	var right string
 	switch {
 	case u.st.Status == clientcore.Reconnecting:
@@ -948,9 +992,14 @@ func (u *UI) scene() *draw.Scene {
 	case u.notice != "" && time.Since(u.noticeAt) < 10*time.Second:
 		right = u.text("status.notice", "notice", u.notice)
 	}
-	s.StatusRight = []draw.Segment{{Text: right}, {Text: u.text("status.time")}}
+	s.StatusRight = []draw.Segment{{Text: right}}
+	for _, seg := range pr {
+		s.StatusRight = append(s.StatusRight, draw.Segment{Text: seg.Text, Style: seg.Style}, draw.Segment{Text: " "})
+	}
+	s.StatusRight = append(s.StatusRight, draw.Segment{Text: u.text("status.time")})
 	s.Sidebar = u.sidebarItems()
 	s.SidebarFocus = u.sideFocus
+	s.Overlays = append(s.Overlays, u.pluginOverlays()...)
 	if u.finder != nil {
 		s.Overlays = append(s.Overlays, u.finder.f)
 	}

@@ -4,6 +4,9 @@
 package tui
 
 import (
+	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -60,7 +63,7 @@ func (u *UI) resumeScrollMode() {
 // stateNow is the state to save, as the UI is now.
 func (u *UI) stateNow() state.File {
 	f := state.File{Server: u.o.State.Server, Session: u.o.SessionID, Token: u.saved.Token,
-		Plugins: u.o.State.Plugins}
+		Plugins: u.pluginSaved()}
 	if c := u.st.Conn; c != nil {
 		f.Token = c.Welcome.Client.ReconnectToken
 	}
@@ -86,7 +89,8 @@ func (u *UI) stateNow() state.File {
 
 func sameState(a, b state.File) bool {
 	return a.Session == b.Session && a.Token == b.Token && a.PID == b.PID && a.Clip == b.Clip &&
-		slices.Equal(a.Recent, b.Recent) && sameBool(a.Sidebar, b.Sidebar) && sameScroll(a.Scroll, b.Scroll)
+		slices.Equal(a.Recent, b.Recent) && sameBool(a.Sidebar, b.Sidebar) && sameScroll(a.Scroll, b.Scroll) &&
+		maps.EqualFunc(a.Plugins, b.Plugins, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
 
 func sameBool(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

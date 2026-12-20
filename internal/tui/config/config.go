@@ -655,3 +655,7 @@ func templateValue(v lua.LValue) any {
 	}
 	return nil
 }
+
+// OpenLibs gives L the libraries client.lua has: base, table, string,
+// math and a few os functions, without loading files or modules.
+func OpenLibs(L *lua.LState) { openLibs(L) }

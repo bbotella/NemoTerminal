@@ -20,8 +20,18 @@ import (
 
 // openFinder shows a finder; done gets the item chosen, on the loop.
 type openFinder struct {
-	f    *finder.Finder
-	done func(finder.Item)
+	f      *finder.Finder
+	done   func(finder.Item)
+	cancel func() // called when it closes with nothing chosen
+}
+
+// showFinderCancel is showFinder with a call for when nothing is chosen.
+func (u *UI) showFinderCancel(f *finder.Finder, done func(finder.Item), cancel func()) {
+	if u.finder != nil && u.finder.cancel != nil {
+		u.finder.cancel()
+	}
+	u.showFinder(f, done)
+	u.finder.cancel = cancel
 }
 
 func (u *UI) showFinder(f *finder.Finder, done func(finder.Item)) {
@@ -33,9 +43,16 @@ func (u *UI) showFinder(f *finder.Finder, done func(finder.Item)) {
 }
 
 func (u *UI) closeFinder() {
+	var cancel func()
+	if u.finder != nil {
+		cancel = u.finder.cancel
+	}
 	u.finder = nil
-	u.router.SetMatching(true)
+	u.syncMatching()
 	u.dirty()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // finderInput takes keys while a finder is open.
@@ -64,6 +81,9 @@ func (u *UI) finderInput(e input.Event) {
 	case k.Key == "enter":
 		it, ok := f.Selected()
 		done := u.finder.done
+		if ok {
+			u.finder.cancel = nil
+		}
 		u.closeFinder()
 		if ok && done != nil {
 			done(it)

@@ -112,3 +112,22 @@ func TestConfigCheckPlugins(t *testing.T) {
 		t.Errorf("%d\n%s", code, out)
 	}
 }
+
+// config check --client lists the client plugins next to client.lua.
+//
+// covers: TUI-PLUG-004
+func TestConfigCheckClientPlugins(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "client.lua")
+	writeFile(t, path, "-- empty\n")
+	for name, src := range map[string]string{"fine": `ui.action{ name = "a", title = "A", run = function() end }`, "broken": `ui.nope()`} {
+		pd := filepath.Join(dir, "plugins", name)
+		os.MkdirAll(pd, 0o755)
+		writeFile(t, filepath.Join(pd, "plugin.json"), `{"name":"`+name+`","version":"1","kind":"client","api":1}`)
+		writeFile(t, filepath.Join(pd, "client.lua"), src)
+	}
+	code, out, _ := nemo(t, "config", "check", "--client", path)
+	if code == 0 || !strings.Contains(out, "plugins: 2\n  broken 1: off: client.lua:1:") || !strings.Contains(out, "  fine 1: on\n") {
+		t.Errorf("%d\n%s", code, out)
+	}
+}

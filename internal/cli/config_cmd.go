@@ -18,6 +18,7 @@ import (
 	"github.com/bbotella/NemoTerminal/internal/resume/rules"
 	"github.com/bbotella/NemoTerminal/internal/tui"
 	tuiconfig "github.com/bbotella/NemoTerminal/internal/tui/config"
+	tuiplugin "github.com/bbotella/NemoTerminal/internal/tui/plugin"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"
@@ -43,15 +44,26 @@ func clientConfigPath() string {
 // reports it (TUI-CFG-003).
 func checkClientConfig(w io.Writer, p string, asJSON bool) error {
 	c, err := tuiconfig.Load(p)
+	// The client plugins next to it, loaded with no server (TUI-PLUG-004).
+	pm := tuiplugin.Load(filepath.Join(filepath.Dir(p), "plugins"), nil, clientCheckHost{})
+	plugins := pm.States()
+	pm.Close()
+	var ps []nlua.Plugin
+	pluginErr := false
+	for _, s := range plugins {
+		ps = append(ps, nlua.Plugin{Name: s.Name, Version: s.Version, Dir: s.Dir, Disabled: s.Disabled, Err: s.Err})
+		pluginErr = pluginErr || s.Err != ""
+	}
 	if asJSON {
 		out := struct {
-			Path     string   `json:"path"`
-			Exists   bool     `json:"exists"`
-			Bindings int      `json:"bindings"`
-			Removals int      `json:"removals"`
-			Printed  []string `json:"printed,omitempty"`
-			Error    string   `json:"error,omitempty"`
-		}{Path: p}
+			Path     string        `json:"path"`
+			Exists   bool          `json:"exists"`
+			Bindings int           `json:"bindings"`
+			Removals int           `json:"removals"`
+			Printed  []string      `json:"printed,omitempty"`
+			Error    string        `json:"error,omitempty"`
+			Plugins  []nlua.Plugin `json:"plugins,omitempty"`
+		}{Path: p, Plugins: ps}
 		if err != nil {
 			out.Error = err.Error()
 		} else {
@@ -68,12 +80,28 @@ func checkClientConfig(w io.Writer, p string, asJSON bool) error {
 			// Quoted, so control bytes in it cannot reach the terminal.
 			fmt.Fprintf(w, "print: %s\n", strings.Trim(strconv.Quote(s), "\""))
 		}
+		writePlugins(w, ps)
 	}
-	if err != nil {
+	if err != nil || pluginErr {
 		return errConfig
 	}
 	return nil
 }
+
+// clientCheckHost is the UI as config check stands in for it: no server, no
+// screen.
+type clientCheckHost struct{}
+
+func (clientCheckHost) Call(context.Context, string, any, any) error {
+	return errors.New("config check runs plugins without a server")
+}
+func (clientCheckHost) Run(context.Context, string, json.RawMessage) error {
+	return errors.New("config check runs plugins without a UI")
+}
+func (clientCheckHost) Notify(string)                                     {}
+func (clientCheckHost) Changed()                                          {}
+func (clientCheckHost) Context() tuiplugin.Context                        { return tuiplugin.Context{} }
+func (clientCheckHost) Pick(_ string, _ []tuiplugin.Item, done func(int)) { done(-1) }
 
 // newConfigClientCmd writes a client.lua listing every setting with its
 // default, commented out (TUI-CFG-001).

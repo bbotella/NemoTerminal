@@ -47,6 +47,11 @@ Other changes:
   handlers (`rex.on`, which run in plugins), all named under the plugin's name. Plugins keep values
   across restarts with `rex.storage`. One that fails to load, or fails three times in a row, is
   turned off and reported; `nemo config check` lists them. See docs/plugins.md.
+- Client plugins: a `client.lua` in a plugin directory next to the UI's client.lua runs inside
+  `nemo attach`. It can add actions and key bindings, status bar segments, tab decorations, finder
+  sources, pickers, event handlers and overlays (floating panels that take keys and mouse), and keep
+  state with the UI's. Each runs on its own thread, so a slow plugin never holds up typing or
+  drawing. `ui.find` (ctrl+shift+g) opens finder sources from plugins and the server.
 - `nemo ghostty config` prints the lines for Ghostty's configuration that stop it acting on the keys
   the terminal UI is bound to (its defaults and `client.lua`), asking the installed Ghostty which ones it
   binds; `--all` lists every cmd and ctrl+shift key of the UI.

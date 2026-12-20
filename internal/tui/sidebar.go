@@ -29,9 +29,7 @@ func (u *UI) leaveSidebar() {
 		return
 	}
 	u.sideFocus, u.sideSel = false, -1
-	if u.finder == nil && u.prompt == nil {
-		u.router.SetMatching(true)
-	}
+	u.syncMatching()
 }
 
 func (u *UI) sidebarInput(e input.Event) {

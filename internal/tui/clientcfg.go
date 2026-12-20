@@ -95,7 +95,7 @@ func (u *UI) applyConfig(c *config.Config, err error) {
 		u.scroll.dirty = true
 	}
 	u.reconcile()
-	u.refetchKeymap()
+	u.reloadPlugins()
 	msg := u.text("message.config_loaded", "path", u.o.ConfigPath)
 	if n := len(c.Printed); n > 0 {
 		msg += " · " + c.Printed[n-1]
@@ -110,11 +110,13 @@ func (u *UI) refetchKeymap() {
 		return
 	}
 	acts, ov := u.acts, u.overrides()
+	u.kmSeq++
+	seq := u.kmSeq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), u.o.Timeout)
 		defer cancel()
 		if km, m, err := FetchKeymap(ctx, c, acts, ov); err == nil {
-			u.post(keymapMsg{km, m})
+			u.post(keymapMsg{km, m, seq})
 		} else {
 			u.post(noticeMsg("could not read the keymap: " + err.Error()))
 		}
@@ -213,7 +215,8 @@ func (u *UI) setMouse(on bool) {
 // overrides are the configuration's bindings, with the prefix forms of
 // the defaults when settings.prefix is set (TUI-KEY-003).
 func (u *UI) overrides() Overrides {
-	o := Overrides{Bindings: append([]keymatch.Binding(nil), u.cfg.Bindings...), Removals: u.cfg.Removals}
+	// The plugins' bindings, then client.lua's above them.
+	o := Overrides{Bindings: append(u.plugins.Bindings(), u.cfg.Bindings...), Removals: u.cfg.Removals}
 	if p := u.cfg.Settings.Prefix; p != "" {
 		o.Bindings = append(prefixBindings(p, defaultBindings()), o.Bindings...)
 	}

@@ -179,3 +179,7 @@ func colorLua(c color.Color) string {
 	r, g, b, _ := c.RGBA()
 	return fmt.Sprintf("\"#%02x%02x%02x\"", r>>8, g>>8, b>>8)
 }
+
+// ParseStyle reads a style table (fg, bg, underline and the attributes);
+// name is what errors call it. Client plugins use it for their segments.
+func ParseStyle(name string, t map[string]any) (uv.Style, error) { return parseStyle(name, t) }

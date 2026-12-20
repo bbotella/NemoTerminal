@@ -327,6 +327,8 @@ func Actions() []Action {
 		local("ui.find_session", "Find session", "Pick one of the server's sessions and show it.", "Find", nil),
 		local("ui.find_window", "Find tab", "Pick one of the session's windows and show it.", "Find", nil),
 		local("ui.find_pane", "Find pane", "Pick any pane of the session, in any window, and focus it.", "Find", nil),
+		local("ui.find", "Find with a source", "Open the entries of a finder source from a plugin or the server; without a source, pick one.", "Find",
+			object(map[string]any{"source": str("the finder source, such as git.branches"), "query": str("what to pass to the source")})),
 		local("ui.switch_session", "Switch session", "Show another session, named by its label or ID.", "Find",
 			object(map[string]any{"session": map[string]any{"type": "string", "description": "the session's label or ID"}}, "session")),
 		local("ui.toggle_sidebar", "Toggle sidebar", "Show or hide the session sidebar.", "UI", nil),

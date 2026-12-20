@@ -110,11 +110,63 @@ end }
 `nemo do tally.count` runs the action from a shell. In the UI the palette offers it as "How many tabs
 have I opened?".
 
+## The client part
+
+`client.lua` runs in the terminal UI, in a Lua state of its own and on a thread of its own, so a slow
+plugin holds up neither your keys nor the screen. Its table is `ui`.
+
+Declared while the file loads:
+
+| Call | What it adds |
+|------|--------------|
+| `ui.action{ name, title, description, category, args, run = function(ctx, args) }` | an action, `NAME.x`, in the palette and bindable |
+| `ui.bind(KEY, ACTION, ARGS)` | a key binding. A bare action name means the plugin's own; client.lua's bindings stand above it |
+| `ui.segment{ name, side = "left" \| "right", every = SECONDS, text = function(ctx) }` | a status bar segment |
+| `ui.decorate(function(ctx, tab) return TEXT end)` | text added to each tab's label |
+| `ui.finder{ name, title, items = function(ctx, query) }` | a finder source, opened with `ui.find` (ctrl+shift+g) |
+| `ui.on(EVENT, function(ctx, ev) end)` | a handler: `focus`, `tab`, `session`, `resize`, a server event's type, or `*` |
+
+A segment's text function returns a string, `{ text = …, style = { fg = "cyan", bold = true } }`, or a
+list of either. It runs again after each event the plugin hears, every `every` seconds if set, and when
+the plugin calls `ui.refresh()`. A decoration runs for each tab whenever the tabs change.
+
+Called while it runs:
+
+- `ui.call(METHOD, ARGS)` makes a request to the server, as the UI does. It returns the result, or nil
+  and a message.
+- `ui.run(ACTION, ARGS)` runs any action: the UI's (`ui.new_tab`), a plugin's or the server's.
+- `ui.notify(TEXT)` shows text in the status bar. `print` does the same.
+- `ui.context()` gives `session_id`, `window_id`, `block_id`, `width` and `height`. Actions and handlers
+  get the same as their `ctx`.
+- `ui.pick{ title, items = { … }, done = function(item) end }` asks the user to choose. `item` is nil
+  when they cancel.
+- `ui.overlay{ title, width, height, draw = function(ctx, size), key = function(ctx, key), mouse =
+  function(ctx, ev) }` opens a floating panel over the panes and gives it the keys. `draw` returns its
+  lines, each a string or a list of segments. `key` gets `{ key, text, mods }`: returning `"close"`
+  closes the panel; returning anything but `true` for escape closes it too. `mouse` gets
+  `{ x, y, button, release, motion, shift, alt, ctrl }`, counted from the panel's top left. The
+  returned handle has `close()` and `refresh()`.
+- `ui.state.get/set`, `ui.state.session(ID).get/set` and `ui.state.tab(ID).get/set` keep values. With
+  the ID left out, `session()` and `tab()` mean the current session or tab. The values are saved with
+  the UI's own state and come back when it reopens, up to 256 KiB a plugin.
+
+```lua
+-- plugins/hello/client.lua
+local count = 0
+ui.segment{ name = "hello", side = "right", text = function() return "♥ " .. count end }
+ui.action{ name = "wave", title = "Wave", run = function() count = count + 1; ui.notify("hi!") end }
+ui.bind("ctrl+shift+v", "wave")
+```
+
+`nemo config check --client` loads the client plugins too, without a server, and lists them.
+
 ## When a plugin fails
 
 A plugin that fails to load is turned off and reported, and everything else carries on. A plugin that
 fails three times in a row (actions, handlers or finder sources) is also turned off. It stays off until
-the configuration is loaded again: `nemo config reload`, or a server restart. `nemo config check`
+the configuration is loaded again: for a server plugin `nemo config reload` or a server restart, for a
+client plugin `ui.reload_config` or a new `nemo attach`. Client plugins run each call within 10 seconds,
+and loading within 2. `nemo config check`
 lists the plugins and their state, and the UI shows the problems with the configuration's.
 
 A plugin installed with `nemo plugin install` is pinned to the files it was installed with. If those

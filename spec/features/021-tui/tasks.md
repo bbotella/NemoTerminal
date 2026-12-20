@@ -121,7 +121,18 @@ Tests first in each task. Each task is one or a few commits, each reviewed.
     when full; a replaced config is retired (its handlers stop).
   - Server: handlers call the API through a per-plugin internal connection that watches all sessions
     and receives nothing. `config check` lists plugins.
-- [ ] T20 client plugins: runtime, hooks, segments, finder sources, overlays (TUI-PLUG-001, -003, -004)
+- [x] T20 client plugins: runtime, hooks, segments, finder sources, overlays (TUI-PLUG-001, -003, -004)
+  - `internal/tui/plugin`: a Manager of plugins, each a Lua state (client.lua's libraries) served by
+    its own goroutine (sync for actions and finders, async for events, ticks, decorations, keys);
+    loading within 2 s, each call within 10 s; three failures in a row turn one off (notice, its
+    segments, decorations and overlays dropped). State per plugin (global, session:ID, window:ID)
+    goes in state.File.Plugins, 256 KiB each.
+  - UI: plugins load off the loop at start and with the configuration; their actions join u.acts
+    (kept sorted: Find searches), their bindings go under client.lua's; keymap replies carry a
+    request number so an older one never replaces a newer. Events: focus, tab, session, resize after
+    each loop message, server events by type. Overlays are centred, stacked, and take keys and mouse
+    (matching off while one is open). `ui.find` (ctrl+shift+g) lists client and server finder sources.
+  - `config check --client` lists client plugins.
 - [ ] T21 `nemo plugin install|ls|update|remove|enable|disable` with the lock file (TUI-PLUG-005)
 
 ## Finishing
