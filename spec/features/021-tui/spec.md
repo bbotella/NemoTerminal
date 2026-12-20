@@ -120,11 +120,11 @@ the first message, a native snapshot, into a libghostty-vt engine, then writes t
 it, and reads the stream's in-band events (DATA-TERM-004..006): `child_exited` ends the pane as exited
 with its code, and `resize` gives a pane with no place on screen the block's size. Keys and sizes go to
 the block with `block.method` `write` and `resize` on the control connection; `write` carries text, so
-bytes that are not UTF-8 (an 8-bit meta key, a Latin-1 paste) reach a Rex block as U+FFFD. A connection closed with
-1013 is opened again for a fresh snapshot. A build without libghostty-vt (the `ghostty` tag) cannot read
-the snapshot: such a pane is shown as lost, with a message saying so. Against a nemo server the UI keeps
-`nemo.data.terminal.v1`. nemo-only methods (templates, finder sources, plugin lists) that a Rex server
-lacks leave their lists empty.
+bytes that are not UTF-8 (an 8-bit meta key, a Latin-1 paste) reach a Rex block as U+FFFD. A
+connection closed with 1013 is opened again for a fresh snapshot. A build without libghostty-vt (the
+`ghostty` tag) cannot read the snapshot: such a pane is shown as lost, with a message saying so. Against
+a nemo server the UI keeps `nemo.data.terminal.v1`. nemo-only methods (templates, finder sources,
+plugin lists) that a Rex server lacks leave their lists empty.
 
 ## Keys and actions
 
