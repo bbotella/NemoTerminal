@@ -119,7 +119,8 @@ which serves only `rex.data.terminal.v1` (DATA-TERM-001). There each pane opens 
 the first message, a native snapshot, into a libghostty-vt engine, then writes the output that follows to
 it, and reads the stream's in-band events (DATA-TERM-004..006): `child_exited` ends the pane as exited
 with its code, and `resize` gives a pane with no place on screen the block's size. Keys and sizes go to
-the block with `block.method` `write` and `resize` on the control connection. A connection closed with
+the block with `block.method` `write` and `resize` on the control connection; `write` carries text, so
+bytes that are not UTF-8 (an 8-bit meta key, a Latin-1 paste) reach a Rex block as U+FFFD. A connection closed with
 1013 is opened again for a fresh snapshot. A build without libghostty-vt (the `ghostty` tag) cannot read
 the snapshot: such a pane is shown as lost, with a message saying so. Against a nemo server the UI keeps
 `nemo.data.terminal.v1`. nemo-only methods (templates, finder sources, plugin lists) that a Rex server
@@ -350,6 +351,6 @@ them. A plugin whose files no longer match its pin is refused until it is update
 ## Changelog
 - 2026-12-19: draft; the open questions settled (no prefix key, client.lua, plugins on both sides,
   templates, finder and sidebar, in this repository behind ARCH-BOUNDARY-002).
-- 2026-12-20: implemented (tasks.md T1–T23); TUI-RENDER-004 added for Rex servers' panes. Checked by
-  tests only: that Ghostty hands the cmd keys it does not bind to the UI (`nemo ghostty config`) still
-  wants a check by hand.
+- 2026-12-20: implemented (tasks.md T1–T23); TUI-RENDER-004 added for Rex servers' panes. Everything is
+  checked by tests except one thing, which still wants a check by hand: that Ghostty hands the UI the
+  cmd keys it does not bind (`nemo ghostty config`).

@@ -47,8 +47,9 @@ meanwhile. macOS only, through Ghostty's AppleScript support.`,
 }
 
 // runGhostty mirrors a session through scripter until ctx ends or the
-// session is destroyed, reconnecting when the connection drops; with once
-// it mirrors once and returns (GHOSTTY-FOLLOW-001, GHOSTTY-FOLLOW-002). Sync errors while following go to errw.
+// session is destroyed, reconnecting when the connection drops; with
+// once it mirrors once and returns (GHOSTTY-FOLLOW-001,
+// GHOSTTY-FOLLOW-002). Sync errors while following go to errw.
 func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string, once bool, scripter ghostty.Scripter) error {
 	rctx, cancel := context.WithTimeout(ctx, g.timeout)
 	c, err := g.dial(rctx, true)
@@ -110,8 +111,10 @@ func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string
 	if err := sync(st.View); err != nil || once {
 		return err
 	}
-	// Follow: every new view is mirrored (GHOSTTY-FOLLOW-001).
-	last, lost := st.View, false
+	// Follow: every new view is mirrored (GHOSTTY-FOLLOW-001). Updates
+	// keeps only the latest state, so a reconnect is told by the epoch,
+	// which goes up on each one, even when Reconnecting went unseen.
+	last, lost, epoch := st.View, false, st.Epoch
 	for st := range f.Updates() {
 		switch st.Status {
 		case clientcore.Ended:
@@ -125,10 +128,14 @@ func runGhostty(ctx context.Context, errw io.Writer, g *globals, sessFlag string
 				lost = true
 			}
 		case clientcore.Following:
-			if lost {
+			if st.Epoch != epoch {
+				if !lost {
+					fmt.Fprintln(errw, "nemo ghostty: the connection dropped; reconnecting")
+				}
 				fmt.Fprintln(errw, "nemo ghostty: reconnected")
-				lost = false
+				epoch = st.Epoch
 			}
+			lost = false
 			if st.View != last {
 				last = st.View
 				if err := sync(st.View); err != nil {

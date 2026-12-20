@@ -354,7 +354,7 @@ func TestUIKeysAfterAction(t *testing.T) {
 func TestPaneProtocolOf(t *testing.T) {
 	ep := testServerWith(t, "")
 	c := testDial(t, ep, "test")
-	if p := paneProtocolOf(context.Background(), c, 5*time.Second); p != pane.ProtocolNemo {
-		t.Errorf("%q", p)
+	if p, err := paneProtocolOf(context.Background(), c, 5*time.Second); p != pane.ProtocolNemo || err != nil {
+		t.Errorf("%q %v", p, err)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -158,25 +159,39 @@ func isTarball(s string) bool {
 	return strings.HasSuffix(p, ".tar.gz") || strings.HasSuffix(p, ".tgz") || strings.HasSuffix(p, ".tar")
 }
 
+// sourceScheme finds a source's scheme as git does, by its text: NAME://
+// for a URL, NAME:: for a remote helper. Go's URL parser is not asked, as
+// git takes URLs it refuses.
+var sourceScheme = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*)(://|::)`)
+
 // checkTransport takes sources over transports that authenticate the
 // far end (https, ssh), local ones, and scp-style user@host:path. Others
 // (http, git, ftp, …), which anyone on the network path could tamper
 // with, only to this machine or when insecure says to accept that.
 func checkTransport(source string, insecure bool) error {
-	u, err := url.Parse(source)
-	if err != nil || len(u.Scheme) <= 1 || insecure {
+	m := sourceScheme.FindStringSubmatch(source)
+	if m == nil || insecure {
 		return nil // a path, or user@host:path
 	}
-	switch u.Scheme {
+	scheme := strings.ToLower(m[1])
+	if m[2] == "::" {
+		return fmt.Errorf("%s names a git remote helper (%s::): give a URL", source, scheme)
+	}
+	switch scheme {
 	case "https", "ssh", "git+ssh", "ssh+git", "file":
 		return nil
-	}
-	h := u.Hostname()
-	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
-		return nil
+	case "http", "git":
+		// Only to this machine, and only a URL that parses: what does not
+		// cannot be shown to stay here.
+		if u, err := url.Parse(source); err == nil {
+			h := u.Hostname()
+			if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+				return nil
+			}
+		}
 	}
 	return fmt.Errorf("%s is fetched over %s://, which anyone on the network path could change: use https or ssh, or --insecure to take that risk",
-		source, u.Scheme)
+		source, scheme)
 }
 
 // fetchPlugin fetches source at ref into a scratch directory and reads

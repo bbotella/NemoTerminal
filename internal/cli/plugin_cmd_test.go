@@ -302,7 +302,9 @@ func TestPluginInstallTarball(t *testing.T) {
 	}
 
 	// Plain http to another machine is refused, or taken with --insecure.
-	for _, s := range []string{"http://example.org/x.tgz", "ftp://example.org/x.git", "git://example.org/x.git"} {
+	for _, s := range []string{"http://example.org/x.tgz", "ftp://example.org/x.git", "git://example.org/x.git",
+		"http://example.org/%zz", "git://example.org/a%zz", "http://example.org:8x/x", "HTTP://example.org/x.git",
+		"http::http://example.org/x", "ext::sh -c x"} {
 		if err := checkTransport(s, false); err == nil {
 			t.Errorf("%s was taken", s)
 		}

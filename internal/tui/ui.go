@@ -193,25 +193,30 @@ type UI struct {
 	}
 }
 
-// Run shows the UI until it detaches, the session ends or ctx ends.
 // paneProtocolOf picks the panes' stream: nemo's own, unless the server
 // is Rex, which serves only rex.data.terminal.v1 (TUI-RENDER-004). A
-// nemo server says nemo_version in server.version.
-func paneProtocolOf(ctx context.Context, c *clientcore.Conn, timeout time.Duration) string {
+// nemo server says nemo_version in server.version. When it cannot be told
+// it says why, for the message of panes that then fail to open.
+func paneProtocolOf(ctx context.Context, c *clientcore.Conn, timeout time.Duration) (string, error) {
 	if c == nil {
-		return pane.ProtocolNemo
+		return pane.ProtocolNemo, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var v struct {
 		Nemo *string `json:"nemo_version"`
 	}
-	if err := c.Call(ctx, "server.version", nil, &v); err == nil && v.Nemo == nil {
-		return pane.ProtocolRex
+	err := c.Call(ctx, "server.version", nil, &v)
+	if err != nil {
+		return pane.ProtocolNemo, fmt.Errorf("could not tell nemo from Rex (server.version: %v); panes use nemo's stream", err)
 	}
-	return pane.ProtocolNemo
+	if v.Nemo == nil {
+		return pane.ProtocolRex, nil
+	}
+	return pane.ProtocolNemo, nil
 }
 
+// Run shows the UI until it detaches, the session ends or ctx ends.
 func Run(ctx context.Context, o Options) error {
 	if o.Timeout <= 0 {
 		o.Timeout = 10 * time.Second
@@ -227,8 +232,9 @@ func Run(ctx context.Context, o Options) error {
 	u.router = input.New(nil)
 	u.plugins = plugin.Load("", nil, uiHost{u})
 	u.protocol = o.paneProtocol
+	var protoErr error
 	if u.protocol == "" {
-		u.protocol = paneProtocolOf(ctx, o.Conn, o.Timeout)
+		u.protocol, protoErr = paneProtocolOf(ctx, o.Conn, o.Timeout)
 	}
 	u.requests = make(chan func(context.Context, Env) error, 1)
 	go u.runRequests()
@@ -284,6 +290,9 @@ func Run(ctx context.Context, o Options) error {
 	go u.readInput()
 	go u.followUpdates()
 	u.afterConnect(u.st)
+	if protoErr != nil {
+		u.say(protoErr.Error())
+	}
 	u.reconcile()
 	u.frame()
 	clock := time.NewTicker(time.Minute)

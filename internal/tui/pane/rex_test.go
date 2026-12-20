@@ -52,3 +52,18 @@ func TestPaneRexStream(t *testing.T) {
 		t.Errorf("an event reached the screen:\n%s", p.screen())
 	}
 }
+
+// A pane with no place on screen follows the block's size from the
+// stream's resize events.
+//
+// covers: TUI-RENDER-004
+func TestPaneRexStreamFollowsSize(t *testing.T) {
+	ep := startServer(t)
+	c := dial(t, ep)
+	sid, bid := block(t, c, "/bin/sh", "-c", "echo up; exec cat")
+	p := openWith(t, c, pane.Options{SessionID: sid, BlockID: bid, Unsized: true, Protocol: pane.ProtocolRex})
+	p.until(t, "the snapshot", func() bool { return strings.Contains(p.screen(), "up") })
+	call(t, c, "block.method", map[string]any{"session_id": sid, "block_id": bid, "method": "resize",
+		"args": map[string]any{"columns": 33, "rows": 7}}, nil)
+	p.until(t, "the new size", func() bool { cols, rows := p.Size(); return cols == 33 && rows == 7 })
+}
