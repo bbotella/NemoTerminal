@@ -225,7 +225,8 @@ atomically and readable only by the user, as they change. A missing or unreadabl
 fresh; it is never an error. The server lets a reconnect token take back a client that is still
 connected, so the token is offered at start only when the UI that saved it did not end cleanly and its
 process is gone: after a crash, never beside a UI that is still running. Two UIs on one server share its file; the
-state saved last wins.
+state saved last wins. Scroll mode comes back on its pane once the pane's stream is open, so that its
+history is read at the pane's size.
 
 ## Configuration
 

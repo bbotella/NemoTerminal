@@ -895,6 +895,9 @@ func (u *UI) windowOf(id string) string {
 }
 
 func (u *UI) paneChanged(m paneMsg) {
+	if r := u.resumeScroll; r != nil && r.Pane == m.id && m.ch == pane.StateChanged {
+		u.resumeScrollMode()
+	}
 	w := u.windowOf(m.id)
 	shown := u.st.View != nil && w == u.st.View.ActiveWindowID
 	switch m.ch {

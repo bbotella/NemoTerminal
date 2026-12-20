@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/tui/pane"
 	"github.com/bbotella/NemoTerminal/internal/tui/state"
 )
 
@@ -39,11 +40,24 @@ func (u *UI) restoreState() {
 }
 
 // resumeScrollMode enters scroll mode where it was, when that pane still
-// has the focus. It runs once, after the first keymap.
+// has the focus. It runs once the keymap is in and the pane's stream is
+// open, so that its history is read at the pane's size; until then it
+// waits, and runs again when the pane changes.
 func (u *UI) resumeScrollMode() {
 	r := u.resumeScroll
+	if r == nil || u.router.Matcher() == nil {
+		return
+	}
+	if u.st.View == nil {
+		return // no panes yet
+	}
+	if p := u.panes[r.Pane]; p != nil && u.focused() == r.Pane {
+		if st, _, _ := p.State(); st == pane.Opening {
+			return
+		}
+	}
 	u.resumeScroll = nil
-	if r == nil || u.focused() != r.Pane || u.panes[r.Pane] == nil {
+	if u.focused() != r.Pane || u.panes[r.Pane] == nil {
 		return
 	}
 	u.enterScroll(func() {

@@ -34,6 +34,7 @@ func TestOnboardingRestored(t *testing.T) {
 	ob, fsb := win.BlockIDs[0], win.BlockIDs[1]
 	var st map[string]any
 	c.call("block.method", map[string]any{"session_id": cr.SessionID, "block_id": ob, "method": "set_step", "args": map[string]any{"step": "keys"}}, &st)
+	c.call("session.zoom_block", map[string]any{"session_id": cr.SessionID, "block_id": fsb}, nil)
 	time.Sleep(2 * saveDelay)
 	stop()
 
@@ -47,6 +48,8 @@ func TestOnboardingRestored(t *testing.T) {
 	var view struct {
 		Windows []struct {
 			WindowID string `json:"window_id"`
+			Focused  string `json:"focused_block_id"`
+			Zoomed   string `json:"zoomed_block_id"`
 			Layers   []struct {
 				Layout struct {
 					BlockID string `json:"block_id"`
@@ -62,6 +65,9 @@ func TestOnboardingRestored(t *testing.T) {
 			continue
 		}
 		found = true
+		if w.Zoomed != "" || w.Focused != ob {
+			t.Errorf("focused %q, zoomed %q: want the onboarding block focused and nothing zoomed", w.Focused, w.Zoomed)
+		}
 		if l := w.Layers[0].Layout; l.BlockID != ob || l.Split != nil {
 			t.Errorf("the window's layout is %+v, want the onboarding block alone", l)
 		}

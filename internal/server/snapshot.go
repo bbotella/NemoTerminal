@@ -112,6 +112,9 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 			w.Focused = ""
 			w.refocus()
 		}
+		if w.Zoomed != "" && w.find(w.Zoomed) == nil {
+			w.Zoomed = "" // its block did not come back (FS-BLOCK-002)
+		}
 		sess.Windows = append(sess.Windows, w)
 	}
 	for _, pb := range ps.Detached {
