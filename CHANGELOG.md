@@ -8,6 +8,10 @@ Each release's section is also its notes on GitHub.
   report: a path such as `./bin/tool` from the pane's working directory, a bare name in the pane's own
   `PATH` (with `--env`), not the server's. `PWD` names the pane's working directory, and a working
   directory that does not exist starts the program in the home directory instead of failing.
+- Programs can learn the pane's size in pixels, as under Rex: the PTY's window size carries the text area
+  in pixels from the cell size clients give with `resize` (8×16 until one does), the emulator answers
+  `CSI 14 t`, `CSI 16 t`, `CSI 18 t` and `CSI 19 t`, and mode 2048 reports give pixels too. A build
+  without libghostty-vt answers `CSI 5 n` with `CSI 0 n`, as Rex does, instead of `CSI ? 0 n`.
 
 ## 0.4.0
 

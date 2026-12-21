@@ -175,7 +175,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 		Replies: replyWriter{t},
 		Engine:  s.engine(),
 	})
-	ptmx, tty, err := startPTY(cmd, &pty.Winsize{Cols: 80, Rows: 24})
+	ptmx, tty, err := startPTY(cmd, winsize(80, 24, 8, 16))
 	if err != nil {
 		t.vt.Close()
 		s.agent.terminalGone(b.ID)
@@ -763,6 +763,8 @@ func (t *termBlock) resizeThen(cols, rows int, between func()) {
 	}
 	t.reqCols.Store(int32(cols))
 	t.reqRows.Store(int32(rows))
+	cw, ch := t.cellSize()
+	t.vt.SetCellSize(cw, ch)
 	t.vt.Resize(min(cols, maxGridCols), min(rows, maxGridRows))
 	if between != nil {
 		between()
@@ -770,10 +772,17 @@ func (t *termBlock) resizeThen(cols, rows int, between func()) {
 	if t.ptmx != nil {
 		t.fdMu.RLock()
 		if !t.fdClosed {
-			_ = pty.Setsize(t.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+			_ = pty.Setsize(t.ptmx, winsize(cols, rows, cw, ch))
 		}
 		t.fdMu.RUnlock()
 	}
+}
+
+// winsize is the PTY's size: the grid, and the text area in pixels from the
+// cell size (TERM-RESIZE-001).
+func winsize(cols, rows, cw, ch int) *pty.Winsize {
+	px := func(n, c int) uint16 { return uint16(min(n*c, 65535)) }
+	return &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows), X: px(cols, cw), Y: px(rows, ch)}
 }
 
 // foreground returns the PTY's foreground process group, or 0 once closed.

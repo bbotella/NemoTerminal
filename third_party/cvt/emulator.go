@@ -24,6 +24,9 @@ type Logger interface {
 type Emulator struct {
 	handlers
 
+	// The cell size in pixels for size reports (nemo patch; nemo.go).
+	cellW, cellH int
+
 	// The terminal's indexed 256 colors.
 	colors [256]color.Color
 
@@ -260,7 +263,7 @@ func (e *Emulator) Resize(width int, height int) {
 		e.atPhantom = main.reflow(width, height, e.atPhantom)
 		e.tabstops = uv.DefaultTabStops(width)
 		if e.isModeSet(ansi.ModeInBandResize) {
-			_, _ = io.WriteString(e.pw, ansi.InBandResize(e.Height(), e.Width(), 0, 0))
+			_, _ = io.WriteString(e.pw, e.inBandResize())
 		}
 		return
 	}
@@ -293,7 +296,7 @@ func (e *Emulator) Resize(width int, height int) {
 	e.setCursor(x, y)
 
 	if e.isModeSet(ansi.ModeInBandResize) {
-		_, _ = io.WriteString(e.pw, ansi.InBandResize(e.Height(), e.Width(), 0, 0))
+		_, _ = io.WriteString(e.pw, e.inBandResize())
 	}
 }
 

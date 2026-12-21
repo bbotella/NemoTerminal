@@ -1,0 +1,16 @@
+# covers: TERM-RESIZE-001
+# Check the PTY itself, independently of terminal escape sequences.
+[!exec:python3] skip
+cli new work --shell=none --keep-open -- python3 -I $WORK/dims.py
+until 5s READY cli capture -s work
+cli block call -s work resize '{"columns":95,"rows":33,"cell_width_px":11,"cell_height_px":21}'
+cli send -s work x
+until 5s SIZE cli capture -s work
+stdout 'SIZE 33 95 1045 693'
+
+-- dims.py --
+import fcntl, os, struct, termios, tty
+tty.setraw(0)
+os.write(1, b'READY\r\n')
+os.read(0, 1)
+print("SIZE", *struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))))

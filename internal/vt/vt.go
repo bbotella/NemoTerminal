@@ -41,6 +41,9 @@ type Terminal interface {
 	Write(p []byte) (int, error)
 	// Resize changes the screen size.
 	Resize(cols, rows int)
+	// SetCellSize sets the size of a cell in pixels, which size reports
+	// and the next Resize use; it is 8×16 until set (TERM-RESIZE-001).
+	SetCellSize(w, h int)
 	// Size returns the screen size.
 	Size() (cols, rows int)
 	// Text renders the scrollback followed by the screen as plain text, or
@@ -169,6 +172,38 @@ func newCVT(o Options) Terminal {
 		t.oscPalette = nil
 		return false
 	})
+	// Operating status: CSI 5 n is answered CSI 0 n, as the reference does
+	// (cvt answers it in DEC form).
+	t.e.RegisterCsiHandler('n', func(params ansi.Params) bool {
+		if n, _, _ := params.Param(0, 0); n != 5 || len(params) != 1 {
+			return false
+		}
+		t.e.Reply("\x1b[0n")
+		return true
+	})
+	// Size reports (XTWINOPS): the text area and a cell in pixels, the
+	// grid and the screen in cells (TERM-RESIZE-001).
+	t.e.RegisterCsiHandler('t', func(params ansi.Params) bool {
+		n, _, _ := params.Param(0, 0)
+		if len(params) != 1 {
+			return false
+		}
+		cols, rows := t.e.Width(), t.e.Height()
+		cw, ch := t.e.CellSize()
+		switch n {
+		case 14:
+			t.e.Reply(fmt.Sprintf("\x1b[4;%d;%dt", rows*ch, cols*cw))
+		case 16:
+			t.e.Reply(fmt.Sprintf("\x1b[6;%d;%dt", ch, cw))
+		case 18:
+			t.e.Reply(fmt.Sprintf("\x1b[8;%d;%dt", rows, cols))
+		case 19:
+			t.e.Reply(fmt.Sprintf("\x1b[9;%d;%dt", rows, cols))
+		default:
+			return false
+		}
+		return true
+	})
 	// Color scheme query: CSI ? 996 n.
 	t.e.RegisterCsiHandler(ansi.Command('?', 0, 'n'), func(params ansi.Params) bool {
 		if n, _, _ := params.Param(0, 0); n != 996 || len(params) != 1 {
@@ -229,6 +264,15 @@ func (t *cvtTerm) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.e.Write(p)
+}
+
+func (t *cvtTerm) SetCellSize(w, h int) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.e.SetCellSize(w, h)
 }
 
 func (t *cvtTerm) Resize(cols, rows int) {

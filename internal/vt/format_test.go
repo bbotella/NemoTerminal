@@ -242,3 +242,28 @@ func FuzzFormat(f *testing.F) {
 		_ = term.ClearSequence()
 	})
 }
+
+// covers: TERM-RESIZE-001
+func TestSizeReports(t *testing.T) {
+	var replies replyBuf
+	term := New(Options{Cols: 80, Rows: 24, Replies: &replies})
+	defer term.Close()
+	query := "\x1b[14t\x1b[16t\x1b[18t\x1b[19t\x1b[5n"
+	term.Write([]byte(query))
+	waitReplies(t, &replies, "\x1b[4;384;640t\x1b[6;16;8t\x1b[8;24;80t\x1b[9;24;80t\x1b[0n")
+
+	replies = replyBuf{}
+	term.SetCellSize(11, 21)
+	term.Resize(95, 33)
+	term.Write([]byte(query))
+	waitReplies(t, &replies, "\x1b[4;693;1045t\x1b[6;21;11t\x1b[8;33;95t\x1b[9;33;95t\x1b[0n")
+
+	// Mode 2048 reports when it is set and on each resize.
+	replies = replyBuf{}
+	term.Write([]byte("\x1b[?2048h"))
+	waitReplies(t, &replies, "\x1b[48;33;95;693;1045t")
+	replies = replyBuf{}
+	term.SetCellSize(10, 20)
+	term.Resize(92, 32)
+	waitReplies(t, &replies, "\x1b[48;32;92;640;920t")
+}

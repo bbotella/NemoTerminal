@@ -212,3 +212,24 @@ func (e *Emulator) ClearTouched() { e.scr.ClearTouched() }
 // carries an internal mark in its link parameters. Code that shows cells
 // drops the mark.
 func IsWrittenSpace(c *uv.Cell) bool { return c.Link.URL == "" && c.Link.Params == textMark }
+
+// SetCellSize sets the size of a cell in pixels, for size reports; it is
+// 8×16 until set (nemo patch).
+func (e *Emulator) SetCellSize(w, h int) {
+	e.cellW, e.cellH = w, h
+}
+
+// CellSize is the size of a cell in pixels (nemo patch).
+func (e *Emulator) CellSize() (w, h int) {
+	if e.cellW <= 0 || e.cellH <= 0 {
+		return 8, 16
+	}
+	return e.cellW, e.cellH
+}
+
+// inBandResize is the in-band size report (mode 2048), with the text area
+// in pixels (nemo patch: cvt sent 0 for both).
+func (e *Emulator) inBandResize() string {
+	w, h := e.CellSize()
+	return ansi.InBandResize(e.Height(), e.Width(), e.Height()*h, e.Width()*w)
+}

@@ -467,7 +467,12 @@ cell_height_px, owner, desired}`, `owner` being the owning client or null (TREE-
 the sizes clients asked for (TERM-RESIZE-005). `resize` also takes the cell size in pixels, `cell_width_px` and
 `cell_height_px`: both or neither, each at least 1 (else `bad_request`; nemo words the message its own way).
 The last pair given is kept, reported by `size` and sent in the resize events of `rex.data.terminal.v1`
-(DATA-TERM-004); until one is given it is 8×16.
+(DATA-TERM-004); until one is given it is 8×16. Programs see it too (observed): the PTY's size carries
+the text area in pixels (columns × cell width, rows × cell height, from the first 80×24), and the
+emulator answers `CSI 14 t` with `CSI 4 ; height ; width t` in pixels, `CSI 16 t` with
+`CSI 6 ; cell height ; cell width t`, and `CSI 18 t` and `CSI 19 t` with `CSI 8 ; rows ; columns t` and
+`CSI 9 ; rows ; columns t`. Mode 2048 sends `CSI 48 ; rows ; columns ; height ; width t` when it is set
+and on every resize. `CSI 5 n` is answered `CSI 0 n` with either engine.
 
 ### TERM-RESIZE-005: Sizes clients ask for
 Verification: conformance

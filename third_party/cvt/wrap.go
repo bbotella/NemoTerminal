@@ -28,6 +28,9 @@ package cvt
 //     character sets a program designated (Charsets in nemo.go).
 //   - A printed space is told apart from an empty cell (nemo.go), which
 //     also exposes state for nemo's capture formats.
+//   - The emulator keeps a cell size in pixels (SetCellSize in nemo.go), and
+//     the in-band size report (mode 2048) gives the text area in pixels
+//     from it instead of zeros.
 //   - The scrollback stores its lines packed (packed.go): a line's text as
 //     one string, with cell widths and style runs only when a cell needs
 //     them, instead of a uv.Cell (over a hundred bytes, most of them

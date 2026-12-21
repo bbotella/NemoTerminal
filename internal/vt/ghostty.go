@@ -47,6 +47,8 @@ type ghosttyTerm struct {
 	reads uint64
 	// effects sets this terminal's callbacks on a libghostty-vt terminal.
 	effects func(*libghostty.Terminal)
+	// cellW and cellH are the cell size in pixels (SetCellSize).
+	cellW, cellH int
 
 	// osc maps OSC numbers to the handlers of Options.OSC. libghostty-vt
 	// parses some of them itself (7501 is its program status protocol) and
@@ -85,7 +87,7 @@ func newGhostty(o Options) Terminal {
 	if o.ScrollbackLines <= 0 {
 		o.ScrollbackLines = DefaultScrollbackLines
 	}
-	g := &ghosttyTerm{replies: newReplyQueue(o.Replies), osc: o.OSC, stop: make(chan struct{})}
+	g := &ghosttyTerm{replies: newReplyQueue(o.Replies), osc: o.OSC, stop: make(chan struct{}), cellW: 8, cellH: 16}
 	// The effects are set on every terminal g uses: this one and those
 	// rebuild makes.
 	g.effects = func(t *libghostty.Terminal) {
@@ -103,6 +105,13 @@ func newGhostty(o Options) Terminal {
 			if o.OnBell != nil {
 				o.OnBell()
 			}
+		})
+		// Size reports (XTWINOPS and mode 2048), with g's cell size; called
+		// inside Write or Resize, with g.mu held (TERM-RESIZE-001).
+		t.SetEffectSize(func(t *libghostty.Terminal) (libghostty.SizeReportSize, bool) {
+			c, _ := t.Cols()
+			r, _ := t.Rows()
+			return libghostty.SizeReportSize{Rows: r, Columns: c, CellWidth: uint32(g.cellW), CellHeight: uint32(g.cellH)}, true
 		})
 		t.SetEffectColorScheme(func(*libghostty.Terminal) (libghostty.ColorScheme, bool) {
 			if g.theme.dark() { // inside Write, with g.mu held
@@ -203,7 +212,16 @@ func (g *ghosttyTerm) Resize(cols, rows int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	// The same grid clamp as the cvt engine (DEV-007).
-	_ = g.t.Resize(uint16(min(cols, 1000)), uint16(min(rows, 500)), 0, 0)
+	_ = g.t.Resize(uint16(min(cols, 1000)), uint16(min(rows, 500)), uint32(g.cellW), uint32(g.cellH))
+}
+
+func (g *ghosttyTerm) SetCellSize(w, h int) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cellW, g.cellH = w, h
 }
 
 func (g *ghosttyTerm) Size() (int, int) {

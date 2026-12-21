@@ -1,0 +1,10 @@
+# covers: TERM-RESIZE-001
+# The program can query window, cell and grid sizes after resize.
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; dd bs=1 count=1 >/dev/null 2>/dev/null; printf "\033[14t\033[16t\033[18t\033[5n"; exec cat -v'
+until 5s READY cli capture -s work
+cli block call -s work resize '{"columns":95,"rows":33,"cell_width_px":11,"cell_height_px":21}'
+cli send -s work x
+until 5s '\^\[\[0n' cli capture -s work
+stdout '\^\[\[4;693;1045t'
+stdout '\^\[\[6;21;11t'
+stdout '\^\[\[8;33;95t'
