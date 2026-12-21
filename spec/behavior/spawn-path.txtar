@@ -1,0 +1,11 @@
+# covers: TERM-SPAWN-001 TERM-SHELL-001
+# Resolve a project command with the pane's PATH.
+cli new work --shell=none -- /bin/sleep 60
+chmod 755 project/bin/probe04
+cli run -s work --keep-open --wait --shell=none --env PATH=$WORK/project/bin:/usr/bin:/bin -- probe04
+cli capture -s work --trim
+stdout '^PROJECT_OK$'
+
+-- project/bin/probe04 --
+#!/bin/sh
+echo PROJECT_OK

@@ -247,3 +247,38 @@ func pathSh(t *testing.T) string {
 	}
 	return sh
 }
+
+// covers: TERM-SPAWN-001
+func TestLookPathIn(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, mode := range map[string]os.FileMode{"tool": 0o755, "plain": 0o644} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, path, want, err string }{
+		{"./bin/tool", "", filepath.Join(dir, "bin/tool"), ""},
+		{"bin/tool", "", filepath.Join(dir, "bin/tool"), ""},
+		{"tool", "/nonexistent:" + bin, filepath.Join(bin, "tool"), ""},
+		{"tool", "bin", "", `executable "tool" not found in PATH "bin"`},
+		{"plain", bin, "", `not found in PATH`},
+		{"./bin/plain", "", "", `executable "./bin/plain" cannot be run: permission denied`},
+		{"./bin", "", "", `cannot be run: is a directory`},
+		{"./bin/none", "", "", `cannot be run: no such file or directory`},
+	} {
+		got, err := lookPathIn(tc.name, dir, tc.path)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("lookPathIn(%q, %q) = %q, %v; want error %q", tc.name, tc.path, got, err, tc.err)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("lookPathIn(%q, %q) = %q, %v; want %q", tc.name, tc.path, got, err, tc.want)
+		}
+	}
+}

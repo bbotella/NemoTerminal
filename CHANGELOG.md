@@ -2,6 +2,13 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- A program started without a shell is found as Rex finds it, from a second outside compatibility
+  report: a path such as `./bin/tool` from the pane's working directory, a bare name in the pane's own
+  `PATH` (with `--env`), not the server's. `PWD` names the pane's working directory, and a working
+  directory that does not exist starts the program in the home directory instead of failing.
+
 ## 0.4.0
 
 Changes that can break a script:

@@ -7,7 +7,12 @@ Verification: conformance
 A terminal block runs `options.command` (argv) through the user's shell (TERM-SHELL-001) or, when it is
 absent, that shell itself as a login shell (`argv[0]` starting with `-`). The shell is `$SHELL`, or
 `/bin/sh` when that is unset. The process starts in its own session with a controlling PTY, in
-`options.cwd` or the user's home directory. The initial size is 80×24 until a client sets one. The
+`options.cwd`, or in the user's home directory when that is empty or is not a directory (observed: a
+missing directory is not an error). `PWD` names the directory it starts in, as given, without resolving
+links. The program and the shell are found as the started process would find them: a name with a `/` from
+that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
+`env` applied; relative entries are not searched, observed), not the server's. The initial size is 80×24
+until a client sets one. The
 nemo-only option `ephemeral` does not change how the process starts (TREE-DETACHED-003).
 
 ### TERM-SHELL-001: Shell options
@@ -50,7 +55,7 @@ The child environment MUST include `TERM`, `COLORTERM=truecolor`, `REX_BLOCK`, `
 chose when it started (TI-PICK-001, TI-PICK-002 in 018-terminfo): `xterm-256color` unless the account is
 set up for `xterm-rex` or `NEMO_TERM`/`REX_TERM` names another type; a client's `env` option cannot replace
 it. It MUST also include `OSC7577_TOKEN` (see OSC7577 TOKEN requirements). Variables that pointed at
-another multiplexer's pane are removed: `REX_*` and `NEMO_*` from the server's own environment, except
+another multiplexer's pane are removed, and `PWD` is replaced (TERM-SPAWN-001): `REX_*` and `NEMO_*` from the server's own environment, except
 `REX_TERM` and `NEMO_TERM` (TI-PICK-003), `TMUX` and `TMUX_PANE`. `SSH_AUTH_SOCK` is the terminal's own
 agent link (FWD-AGENT-001 in 020-files).
 

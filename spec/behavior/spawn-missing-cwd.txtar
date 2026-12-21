@@ -1,0 +1,6 @@
+# covers: TERM-SPAWN-001
+# A working directory that does not exist starts the program in the home directory.
+cli new work --shell=none -- /bin/sleep 60
+cli run -s work --keep-open --wait --shell=none -c $WORK/absent04 -- /bin/sh -c 'test "$PWD" -ef "$HOME" && echo HOME_OK'
+cli capture -s work --trim
+stdout '^HOME_OK$'

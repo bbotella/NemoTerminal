@@ -1,0 +1,7 @@
+# covers: TERM-SPAWN-001 TERM-ENV-001
+# A program launched without a shell sees its working directory in PWD.
+cli new work --shell=none -- /bin/sleep 60
+mkdir proyecto04
+cli run -s work --keep-open --wait --shell=none -c $WORK/proyecto04 -- /usr/bin/printenv PWD
+cli capture -s work --trim --unwrap
+stdout '/proyecto04$'

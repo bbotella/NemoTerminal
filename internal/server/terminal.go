@@ -135,7 +135,32 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	if opts.Exit != nil && opts.Exit.OnCompletion != nil {
 		t.closeOnExit = *opts.Exit.OnCompletion
 	}
-	path, args, shellKind, err := spawnArgs(opts)
+	// The program starts in its directory, or in the home directory when
+	// none is given or the one given is not a directory (observed); PWD
+	// names it, and the program is found from there with the pane's own
+	// PATH (TERM-SPAWN-001).
+	dir := opts.Cwd
+	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
+		dir, _ = os.UserHomeDir()
+	}
+	// Without restore nothing could be resumed, so panes get no token and
+	// every resume report is ignored (OSC7577-TOKEN-006, observed).
+	if s.cfg.Restore {
+		var err error
+		if t.token, err = resume.NewToken(); err != nil {
+			return err
+		}
+	}
+	env := s.childEnv(b, sess, opts.Env, t.token, dir)
+	pathEnv := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			pathEnv = v // the last one wins, as for the program
+		}
+	}
+	path, args, shellKind, err := spawnArgsWith(opts, func(name string) (string, error) {
+		return lookPathIn(name, dir, pathEnv)
+	})
 	if err != nil {
 		return err
 	}
@@ -143,18 +168,8 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	argv := args
 	cmd := exec.Command(path, args[1:]...)
 	cmd.Args[0] = args[0]
-	cmd.Dir = opts.Cwd
-	if cmd.Dir == "" {
-		cmd.Dir, _ = os.UserHomeDir()
-	}
-	// Without restore nothing could be resumed, so panes get no token and
-	// every resume report is ignored (OSC7577-TOKEN-006, observed).
-	if s.cfg.Restore {
-		if t.token, err = resume.NewToken(); err != nil {
-			return err
-		}
-	}
-	cmd.Env = s.childEnv(b, sess, opts.Env, t.token)
+	cmd.Dir = dir
+	cmd.Env = env
 	t.vt = vt.New(vt.Options{
 		Cols: 80, Rows: 24,
 		Replies: replyWriter{t},
@@ -202,6 +217,11 @@ func shellKind(path string) string {
 // TERM-SHELL-001): the executable's path, its argv (argv[0] included) and,
 // for an interactive shell, the shell's kind for resume.
 func spawnArgs(opts TerminalOptions) (path string, argv []string, kind string, err error) {
+	return spawnArgsWith(opts, lookPath)
+}
+
+// spawnArgsWith is spawnArgs finding executables with lookPath.
+func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) (path string, argv []string, kind string, err error) {
 	login := opts.Login == nil || *opts.Login
 	command := opts.Command
 	if opts.Interactive && (len(command) == 0 || opts.Shell == "none") {
@@ -272,6 +292,50 @@ func spawnArgs(opts TerminalOptions) (path string, argv []string, kind string, e
 	return path, append(argv, command...), "", nil
 }
 
+// lookPathIn finds an executable as the program's own exec would: a name
+// with a slash from dir, another one in pathEnv's absolute directories, with
+// an error that names the search path (TERM-SPAWN-001).
+func lookPathIn(name, dir, pathEnv string) (string, error) {
+	if strings.Contains(name, "/") {
+		p := name
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		if err := executable(p); err != nil {
+			return "", fmt.Errorf("executable %q cannot be run: %v", name, err)
+		}
+		return p, nil
+	}
+	for _, d := range filepath.SplitList(pathEnv) {
+		// Relative entries are not searched (observed).
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		if p := filepath.Join(d, name); executable(p) == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("executable %q not found in PATH %q", name, pathEnv)
+}
+
+// executable reports why p cannot be run, or nil.
+func executable(p string) error {
+	fi, err := os.Stat(p)
+	if err != nil {
+		if u := errors.Unwrap(err); u != nil {
+			return u
+		}
+		return err
+	}
+	if fi.IsDir() {
+		return syscall.EISDIR
+	}
+	if fi.Mode()&0o111 == 0 {
+		return syscall.EACCES
+	}
+	return nil
+}
+
 // lookPath finds an executable, with an error that names the search path.
 func lookPath(name string) (string, error) {
 	p, err := exec.LookPath(name)
@@ -297,17 +361,21 @@ func baseName(p string) string {
 }
 
 // childEnv builds the program's environment (TERM-ENV-001).
-func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, token string) []string {
+func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, token, dir string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		// The terminal-type override is kept, so a server started inside
 		// a pane makes the same choice (TI-PICK-003).
 		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" ||
-			outerTerminalVar(k) || k == resume.EnvToken || k == "SSH_AUTH_SOCK" && s.agent != nil {
+			outerTerminalVar(k) || k == resume.EnvToken || k == "SSH_AUTH_SOCK" && s.agent != nil || k == "PWD" {
 			continue
 		}
 		env = append(env, kv)
+	}
+	// PWD names the directory the program starts in (TERM-ENV-001).
+	if dir != "" {
+		env = append(env, "PWD="+dir)
 	}
 	// Every terminal reaches its session's agent through its own link; a
 	// client-supplied SSH_AUTH_SOCK, appended after, wins (FWD-AGENT-001).
