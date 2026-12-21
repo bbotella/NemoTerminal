@@ -111,6 +111,9 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 			return nil, err
 		}
 		bs = wheelBytes(t.mouseState(), w)
+		if len(bs) > 0 {
+			t.noteMouse(w.X, w.Y)
+		}
 	default:
 		return nil, proto.Errorf("bad_request", "event type %q is not supported by this server", ev.Type)
 	}
@@ -230,13 +233,20 @@ func (t *termBlock) mouseEventBytes(m mouseEvent) []byte {
 		return nil
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	cell := [2]int{m.X, m.Y}
-	if m.Action == "motion" && !mm.pixels && t.hasLastMouse && t.lastMouse == cell {
+	same := t.hasLastMouse && t.lastMouse == [2]int{m.X, m.Y}
+	t.mu.Unlock()
+	if m.Action == "motion" && !mm.pixels && same {
 		return nil
 	}
-	t.lastMouse, t.hasLastMouse = cell, true
+	t.noteMouse(m.X, m.Y)
 	return bs
+}
+
+// noteMouse records the cell of a mouse or wheel report.
+func (t *termBlock) noteMouse(x, y int) {
+	t.mu.Lock()
+	t.lastMouse, t.hasLastMouse = [2]int{x, y}, true
+	t.mu.Unlock()
 }
 
 func (t *termBlock) mouseState() mouseModes {

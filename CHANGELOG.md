@@ -19,7 +19,8 @@ Each release's section is also its notes on GitHub.
   program asks for them), through libghostty-vt's encoder in release builds. The legacy encoding matches
   too: Shift+Enter, Ctrl+Enter and Ctrl+Tab are told apart from Enter and Tab, F13 to F20 work, and super
   counts as a modifier. A build without libghostty-vt has the legacy encoding only. `nemo attach` still
-  types keys as before (Ctrl+[ is Escape). The `xterm-rex` terminfo entry gives modified F3 its new
+  types keys as before (Ctrl+[ is Escape), but `send-key` and the API follow Rex: `ctrl+[`, `ctrl+i`,
+  `ctrl+m` and `ctrl+-` without text send nothing, so scripts should send `escape`, `tab` and `enter`. The `xterm-rex` terminfo entry gives modified F3 its new
   sequence (`CSI 13 ; mods ~`) and is now revision 2.
 - Mouse reports match Rex: under mode 1016 they give pixel positions (the cell's centre, from the cell
   size of the last resize), motion within the cell of the last report is not repeated, and a wheel event

@@ -132,8 +132,8 @@ parameter (super counts), Enter, Tab and Escape with modifiers that have no plai
 `CSI 27 ; mods ; code ~` (Shift+Enter is `ESC [ 27 ; 2 ; 13 ~`), F13 to F20 have codes of their own, and
 a key without `text` sends a control code only for Ctrl (never with Shift), or ESC and the key for Alt.
 `block.event` key events are encoded the same way. The libghostty-vt engine uses that library's encoder;
-the cvt engine has the legacy encoding only, checked against it key by key. The response is `{"handled":false}` when no Lua function took the key first
-(KEY-FN-001 in 012-config-lua).
+the cvt engine has the legacy encoding only, checked against it key by key. The response is
+`{"handled":false}` when no Lua function took the key first (KEY-FN-001 in 012-config-lua).
 
 ### TERM-EVENT-001: block.event
 Verification: conformance
@@ -176,15 +176,16 @@ M`) under 1015, UTF-8 (`ESC [ M` then code+32, x+33 and y+33 as characters) unde
 `ESC [ M` then those three values as bytes, a cell beyond what a byte holds sending nothing. Under 1016 the
 SGR report gives the centre of the cell in pixels, `x * W + W/2` and `y * H + H/2` (no 1 added), for the
 cell size of the last `resize` (TERM-RESIZE-001), 8×16 until one is given. A motion report in the cell of
-the block's last report (a press, a release or a motion, whatever its buttons or modifiers) is not sent,
-except under 1016.
+the block's last report (a press, a release, a motion or a wheel report, whatever its buttons or
+modifiers) is not sent, except under 1016.
 
 ### TERM-EVENT-005: Wheel events
 Verification: conformance, unit
 Source: rex-observed (Rex 1.0.1). The payload is `{delta_x, delta_y, x, y, mods}`. One report is sent
 however far the wheel moved: for the vertical axis when `delta_y` is not 0, else for the horizontal one.
-The button is 64 for `delta_y` below 0, 65 above 0, 66 for `delta_x` below 0 and 67 above 0, plus the
-modifier bits, at the cell `x`, `y`, in the format of TERM-EVENT-004. Without mouse tracking, or under X10, nothing is sent.
+The button is 64 for `delta_y` below 0, 65 above 0, 66 for `delta_x` below 0 and 67 above
+0, plus the modifier bits, at the cell `x`, `y`, in the format of TERM-EVENT-004. Without mouse
+tracking, or under X10, nothing is sent.
 
 ### TERM-FORMAT-001: block.method format (capture)
 Verification: diff

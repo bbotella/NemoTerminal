@@ -10,6 +10,9 @@ cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","pa
 cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":4,"y":3}}}'
 cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":4,"y":3,"mods":"shift"}}}'
 cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"wheel","payload":{"delta_y":-1,"delta_x":1,"x":2,"y":3}}}'
+# A wheel report counts as the last report too.
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"wheel","payload":{"delta_y":1,"x":5,"y":5}}}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":2,"y":3}}}'
 cli send -s work END
 until 5s END cli capture -s work
-stdout '\^\[\[<0;3;4M\^\[\[<32;5;4M\^\[\[<64;3;4MEND'
+stdout '\^\[\[<0;3;4M\^\[\[<32;5;4M\^\[\[<64;3;4M\^\[\[<65;6;6M\^\[\[<32;3;4MEND'
