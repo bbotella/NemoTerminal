@@ -57,26 +57,18 @@ func TestUIConfigReload(t *testing.T) {
 	h := startUIWith(t, Options{ConfigPath: path}, "/bin/sh", "-c", "echo ready; exec cat")
 	h.waitText("<1>")
 	// Saving the file loads it again.
-	if err := os.WriteFile(path, []byte(`formats.tab = "#{index}#" -- changed`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	saveConfig(t, path, `formats.tab = "#{index}#" -- changed`)
 	h.waitText("#1#")
 	// A mistake is reported with its line; the configuration stays.
-	if err := os.WriteFile(path, []byte("\nformats.tab = '{nope}'"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	saveConfig(t, path, "\nformats.tab = '{nope}'")
 	h.waitText("client.lua:2:")
 	if !strings.Contains(h.text(), "#1#") {
 		t.Error("the configuration before the mistake was dropped")
 	}
 	// ui.reload_config, with the file fixed, from the palette.
-	if err := os.WriteFile(path, []byte(`settings.reload_on_change = false formats.tab = "({index})"`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	saveConfig(t, path, `settings.reload_on_change = false formats.tab = "({index})"`)
 	h.waitText("(1)")
-	if err := os.WriteFile(path, []byte(`settings.reload_on_change = false formats.tab = "=={index}=="`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	saveConfig(t, path, `settings.reload_on_change = false formats.tab = "=={index}=="`)
 	time.Sleep(10 * configPoll)
 	if strings.Contains(h.text(), "==1==") {
 		t.Error("reload_on_change = false still reloaded")
@@ -128,5 +120,18 @@ func TestPrefixBindings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// saveConfig replaces the file at path in one step, as editors save, so the
+// UI's poll never reads it half written.
+func saveConfig(t *testing.T, path, src string) {
+	t.Helper()
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
 	}
 }
