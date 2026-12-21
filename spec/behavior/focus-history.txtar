@@ -52,3 +52,23 @@ stdout '"active_window_id": *"(window:[0-9a-f-]+)"'
 stdoutvar ACT '"active_window_id": *"(window:[0-9a-f-]+)"'
 cli window list -s three --json
 stdout '"window_id": *"'$ACT'"[^}]*"label": *"W2"'
+
+# Focus that moved because the focused block closed joins the history: the
+# first tiled block and the floating one do not win over it.
+cli new four --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s four -b $A --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli block close -s four $A
+cli split -s four -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli move -s four $E left $B
+cli split -s four -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s four session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+cli split -s four -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s four $D
+cli block close -s four $D
+cli api call -s four session.view
+stdout '"focused_block_id": *"'$B'"'

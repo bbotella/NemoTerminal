@@ -55,6 +55,10 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 	if w.fixZoom() {
 		changed = true
 	}
+	// A focus request joins the history even when the block already had
+	// focus, chosen when a layer was hidden (TREE-LAYER-004).
+	w.noted = ""
+	w.noteFocus()
 	return changed
 }
 

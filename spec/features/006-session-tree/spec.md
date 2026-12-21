@@ -783,8 +783,9 @@ most recently focused block (else its first) and activates its window, all in on
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
 in a minimized layer shows the layer again. Each window remembers the blocks requests focused, newest
-first; a block that focus moved to by itself, because the focused one was hidden or went away, does not
-join that history (observed). When the focused block's layer is minimized, focus moves to the most recently
+first, and the blocks focus moved to when the focused one closed; a block that focus moved to because the
+focused one's layer was minimized or closed, or its last block moved away, does not join that history
+until a request focuses it (observed). When the focused block's layer is minimized, focus moves to the most recently
 focused block still shown, and so it does when the layer is closed or its last block moves to another
 window. When the focused block is closed,
 focus moves to the most recently focused block left, and its layer is shown if it was minimized.

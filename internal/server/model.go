@@ -83,9 +83,9 @@ type Window struct {
 	// goes back to the newest one left when a layer goes away
 	// (TREE-LAYER-004).
 	recent []string
-	// noted is the focus noteFocus last saw: a focus that refocus chose
-	// is noted without joining recent, since the reference keeps only
-	// the focus that requests set in its history (TREE-LAYER-004).
+	// noted is the focus noteFocus last saw: a focus that refocusShown
+	// chose is noted without joining recent, as the reference leaves out
+	// focus that moved because a layer was hidden (TREE-LAYER-004).
 	noted string
 }
 
@@ -208,7 +208,9 @@ func (w *Window) refocus() { w.refocusFrom(true) }
 func (w *Window) refocusShown() { w.refocusFrom(false) }
 
 func (w *Window) refocusFrom(hidden bool) {
-	defer func() { w.noted = w.Focused }()
+	if !hidden {
+		defer func() { w.noted = w.Focused }()
+	}
 	for _, id := range w.recent {
 		if id != w.Focused && (w.shown(id) || hidden && w.find(id) != nil) {
 			w.Focused = id

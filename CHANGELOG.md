@@ -22,8 +22,8 @@ Each release's section is also its notes on GitHub.
     window ends the zoom it moves focus away from. The terminal UI shows the zoomed pane under the
     floating layers while one of them has focus.
   - Closing the focused pane focuses the newest focused pane left even when its layer is minimized,
-    and shows that layer; focus that moved by itself (because a layer was minimized) no longer counts
-    as recently focused.
+    and shows that layer; focus that moved because a layer was minimized or closed no longer counts as
+    recently focused.
 
 ## 0.4.0
 
