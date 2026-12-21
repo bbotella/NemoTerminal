@@ -1,0 +1,12 @@
+# covers: LAYOUT-SWAP-001 LAYOUT-ZOOM-001
+# Swapping the focused pane in an inactive tab clears its zoom.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli zoom -s work $A --on
+cli window new -s work Other --shell=none -- /bin/sleep 60
+cli swap -s work $A $B
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$B'"'
+! stdout zoomed_block_id

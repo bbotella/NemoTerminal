@@ -1,0 +1,16 @@
+# covers: TREE-M-CLOSE-001 LAYOUT-FOCUS-001
+# Return to the last active tab, even if it is not the next in list order.
+cli new work --window Alpha --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window new -s work Beta --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window new -s work Gamma --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window focus -s work Alpha
+cli window focus -s work Beta
+until 5s READY cli capture -s work -w Alpha
+until 5s READY cli capture -s work -w Gamma
+cli window close -s work Beta
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -w Gamma
+! stdout ROUTE
+cli capture -s work -w Alpha
+stdout ROUTE

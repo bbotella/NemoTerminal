@@ -187,11 +187,13 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	blocks := l.Root.leaves(nil)
 	w.Floating = slices.DeleteFunc(w.Floating, func(x *Layer) bool { return x == l })
-	if w.Zoomed != "" && w.find(w.Zoomed) == nil {
-		w.Zoomed = ""
+	for _, z := range []string{w.Zoomed, w.FloatZoomed} {
+		if z != "" && w.find(z) == nil {
+			w.unzoom(z)
+		}
 	}
 	if w.Focused != "" && w.find(w.Focused) == nil && !w.empty() {
-		w.refocus()
+		w.refocusShown() // as observed, unlike a closed block
 	}
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
@@ -344,11 +346,11 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 			l.Minimized = false
 			return nil, proto.Errorf("bad_request", "cannot minimize layer %s: it has the window's last visible panes", l.ID)
 		}
-		if w.layerOf(w.Zoomed) == l {
-			w.Zoomed = ""
+		if w.layerOf(w.FloatZoomed) == l {
+			w.FloatZoomed = ""
 		}
 		if w.layerOf(w.Focused) == l {
-			w.refocus()
+			w.refocusShown()
 		}
 		return o("revision", s.bump(sess)), nil
 	}
@@ -420,9 +422,7 @@ func (s *Server) mFloatBlock(c *conn, payload json.RawMessage) (any, *proto.Erro
 	// The block leaves the tiled layout, which may be left empty; focus
 	// stays where it was, and a zoom on the block ends (TREE-LAYER-002).
 	detachLeaf(w, b.ID)
-	if w.Zoomed == b.ID {
-		w.Zoomed = ""
-	}
+	w.unzoom(b.ID)
 	l := &Layer{ID: proto.NewID("layer"), Bounds: bounds, Root: &Node{Block: b}}
 	w.Floating = append(w.Floating, l)
 	return o("layer_id", l.ID, "revision", s.bump(sess)), nil

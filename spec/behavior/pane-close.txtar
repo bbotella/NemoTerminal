@@ -1,0 +1,16 @@
+# covers: TREE-M-CLOSE-001 LAYOUT-FOCUS-001
+# Closing the only pane of Beta should also return to Alpha.
+cli new work --window Alpha --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window new -s work Beta --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window new -s work Gamma --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window focus -s work Alpha
+cli window focus -s work Beta
+until 5s READY cli capture -s work -w Alpha
+until 5s READY cli capture -s work -w Gamma
+cli block close -s work -w Beta shell
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -w Gamma
+! stdout ROUTE
+cli capture -s work -w Alpha
+stdout ROUTE

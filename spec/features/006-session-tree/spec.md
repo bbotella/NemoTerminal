@@ -265,10 +265,12 @@ emits only the view change (observed).
 ### TREE-M-CLOSE-001: block.close, session.close_window, session.destroy
 Verification: diff
 Closing a block removes it from the layout (its sibling takes the parent's place) and ends its process.
-When it was focused, its window focuses the most recently focused block still shown (TREE-LAYER-004).
+When it was focused, its window focuses the most recently focused block left, showing its layer again if
+it was minimized (TREE-LAYER-004).
 It emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
 block of a window closes the window: `window_closed`, then `active_window_changed` when it was the active
-window, before `session_view_changed`. Closing the last window does not destroy the session
+window, before `session_view_changed`. The window that becomes active is the most recently active one left
+(each session remembers its active windows, newest first), as observed, not the closed one's neighbour. Closing the last window does not destroy the session
 (TREE-EMPTY-001). `session.close_window` returns `{"revision"}`. `session.destroy` closes every block (in reverse creation order),
 emits `session_destroyed` as a server-level event, and returns `{}`.
 
@@ -780,8 +782,12 @@ or `minimized` (else `input: validating: state must be 'normal' or 'minimized'`)
 most recently focused block (else its first) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
-in a minimized layer shows the layer again. Each window remembers the blocks it focused; when the focused
-block's layer is minimized or goes away, focus moves to the most recently focused block still shown.
+in a minimized layer shows the layer again. Each window remembers the blocks requests focused, newest
+first; a block that focus moved to by itself, because the focused one was hidden or went away, does not
+join that history (observed). When the focused block's layer is minimized, focus moves to the most recently
+focused block still shown, and so it does when the layer is closed or its last block moves to another
+window. When the focused block is closed,
+focus moves to the most recently focused block left, and its layer is shown if it was minimized.
 A window's focused block is never left in a minimized layer: whatever puts focus there (a zoom, a split,
 a move or a swap) shows the layer again. When the last shown block of a window closes while minimized
 layers remain, the most recently focused of their blocks (else the first block of the front-most one) is
@@ -795,8 +801,14 @@ floating panes with their rects too.
 
 ### TREE-LAYER-006: Zooming a floating block
 Verification: conformance
-Source: rex-observed. Zooming a floating block sets `zoomed_block_id` only; `tiled_zoomed_block_id` is set
-only for a tiled block.
+Source: rex-observed. A window keeps two zooms apart: the tiled layer's and a floating block's. Zooming a
+tiled block sets the first, zooming a floating block the second, so a floating zoom can sit over a tiled
+one. `tiled_zoomed_block_id` is the tiled layer's zoom and `zoomed_block_id` the zoom of the focused block's
+layer. The tiled zoom lasts while focus is on its block or on any floating block (focus that moves to
+another tiled block ends it); a floating zoom lasts while its block has focus. So focusing a floating
+block, or closing or minimizing one, keeps a tiled zoom, which shows again when focus comes back to the
+tiled layer. A block that moves between the tiled layer and a floating one, by `move_block`, `swap_blocks`
+or `float_block`, loses its zoom. Both zooms are kept across restarts.
 
 ### TREE-LAYER-007: Layers across restarts
 Verification: unit

@@ -211,9 +211,8 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 			s.emit(sess, "active_window_changed", o("window_id", w.ID))
 		}
 	}
-	if req.Focus {
-		w.Zoomed = "" // a split in the background keeps the zoom (TREE-M-SPLIT-001)
-	}
+	// Focus on the new block ends a zoom it leaves, in bump; a split in the
+	// background keeps the zoom (TREE-M-SPLIT-001, TREE-LAYER-006).
 	rev := s.bump(sess)
 	if req.Focus {
 		s.noteFocus(c, sess)
@@ -388,16 +387,18 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if perr != nil {
 		return nil, perr
 	}
-	zoom := w.Zoomed != b.ID
+	// A block is zoomed while it is its layer's zoom, also when focus is on
+	// a floating block over a tiled zoom (TREE-LAYER-006).
+	zoom := !w.zoomOf(b.ID)
 	if req.Zoomed != nil {
 		zoom = *req.Zoomed
 	}
 	if req.Zoom != nil {
 		zoom = *req.Zoom
 	}
-	// Activating the window, with focusing the block when zooming in, is its
-	// own view change, as observed; a request that changes nothing keeps the
-	// revision (LAYOUT-ZOOM-001).
+	// Activating the window, with focusing the block, is its own view
+	// change, as observed; a request that changes nothing keeps the
+	// revision (LAYOUT-ZOOM-001). Zooming out focuses the block too.
 	// Only a named block activates its window; a window_id alone leaves the
 	// active window as it is, as observed.
 	focused := false
@@ -406,18 +407,23 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		s.emit(sess, "active_window_changed", o("window_id", w.ID))
 		focused = true
 	}
-	if zoom && w.Focused != b.ID {
+	if w.Focused != b.ID {
 		w.Focused = b.ID
 		focused = true
 	}
 	if focused {
 		s.bump(sess)
 	}
-	if zoom && w.Zoomed != b.ID {
+	tiled, floating := w.Zoomed, w.FloatZoomed
+	switch {
+	case !zoom:
+		w.unzoom(b.ID)
+	case w.Root.find(b.ID) != nil:
 		w.Zoomed = b.ID
-		s.bump(sess)
-	} else if !zoom && w.Zoomed != "" {
-		w.Zoomed = ""
+	default:
+		w.FloatZoomed = b.ID
+	}
+	if w.Zoomed != tiled || w.FloatZoomed != floating {
 		s.bump(sess)
 	}
 	s.noteFocus(c, sess)
@@ -520,9 +526,7 @@ func removeBlock(w *Window, b *Block) bool {
 		} else {
 			w.Root = nil
 		}
-		if w.Zoomed == b.ID {
-			w.Zoomed = ""
-		}
+		w.unzoom(b.ID)
 		if w.Focused == b.ID && !w.empty() {
 			w.refocus()
 		}
@@ -539,11 +543,9 @@ func removeBlock(w *Window, b *Block) bool {
 		p.Before.parent, p.After.parent = p, p
 	}
 	if w.Focused == b.ID {
-		w.refocus() // the newest focused block shown (TREE-M-CLOSE-001)
+		w.refocus() // the newest focused block left (TREE-M-CLOSE-001)
 	}
-	if w.Zoomed == b.ID {
-		w.Zoomed = ""
-	}
+	w.unzoom(b.ID)
 	return false
 }
 

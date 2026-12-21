@@ -215,6 +215,9 @@ func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Err
 	if gone[w.Zoomed] {
 		w.Zoomed = ""
 	}
+	if gone[w.FloatZoomed] {
+		w.FloatZoomed = ""
+	}
 	s.announceBlocks(sess, c, created)
 	rev := s.bump(sess)
 	for _, b := range others {

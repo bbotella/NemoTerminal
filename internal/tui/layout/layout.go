@@ -202,9 +202,15 @@ func Compute(v *clientcore.View, o Options) Layout {
 		l.Panes = []Pane{{BlockID: w.ZoomedBlockID, Rect: area, Visible: area, Focused: true}}
 		return l
 	}
+	// With focus on a floating block over a tiled zoom, the zoomed block
+	// fills the tiled layer, under the floating ones (TREE-LAYER-006).
 	layer := 0
 	for _, ly := range w.Layers {
 		if ly.Kind == "tiled" || ly.Kind == "" {
+			if z := w.TiledZoomedBlockID; z != "" {
+				l.Panes = append(l.Panes, Pane{BlockID: z, Rect: area, Visible: area, Focused: z == w.Focused})
+				continue
+			}
 			l.tile(ly.Layout, area, 0, w.Focused)
 			continue
 		}

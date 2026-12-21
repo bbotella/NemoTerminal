@@ -231,7 +231,7 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 	for _, b := range e.blocks {
 		b.win = w
 	}
-	w.Zoomed = ""
+	w.Zoomed, w.FloatZoomed = "", ""
 	w.Focused = e.blocks[0].ID
 	if e.kind == "window" {
 		w.Focused = e.win.Focused
@@ -308,10 +308,7 @@ func (s *Server) pruneHidden(sess *Session, b *Block) {
 		if w.find(b.ID) != nil && removeBlock(w, b) {
 			sess.Windows = slices.DeleteFunc(sess.Windows, func(x *Window) bool { return x == w })
 			if sess.Active == w.ID {
-				sess.Active = ""
-				if len(sess.Windows) > 0 {
-					sess.Active = sess.Windows[0].ID
-				}
+				sess.Active = sess.nextActive(0)
 			}
 			return
 		}

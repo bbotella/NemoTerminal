@@ -183,3 +183,14 @@ func TestTooSmall(t *testing.T) {
 		t.Errorf("no view: %+v", l)
 	}
 }
+
+// covers: TREE-LAYER-006
+func TestTiledZoomUnderFloating(t *testing.T) {
+	v := view(clientcore.ViewWindow{Focused: "c", TiledZoomedBlockID: "a", Layers: append(
+		tiled(split("horizontal", 0.5, leaf("a"), leaf("b"))),
+		clientcore.ViewLayer{LayerID: "layer:f", Kind: "floating", Bounds: []float64{0.5, 0.5, 0.5, 0.5}, Layout: leaf("c")})})
+	l := Compute(v, Options{Width: 40, Height: 20})
+	if len(l.Panes) != 2 || l.Panes[0].BlockID != "a" || l.Panes[0].Rect != l.Window || l.Panes[1].BlockID != "c" || !l.Panes[1].Focused {
+		t.Fatalf("panes = %+v", l.Panes)
+	}
+}

@@ -38,8 +38,10 @@ the other end. Each takes `session_id` and optional `wrap`, and replies `{"revis
 ### LAYOUT-ZOOM-001: Zoom revisions
 Verification: unit
 `session.zoom_block` first activates the block's window, when the request names a `block_id` (a `window_id`
-alone leaves the active window as it is), and, when zooming in, focuses the block: if either
-changed, that is one revision. Changing the zoom state is a second revision. A request that changes
+alone leaves the active window as it is), and focuses the block, when zooming out too (observed: zooming
+out a block other than the focused one moves the focus to it): if either changed, that is one revision.
+Changing the zoom state is a second revision. Without `zoom`, the request zooms a block that is not zoomed
+and zooms out one that is, a tiled zoom counting while focus is on a floating block (TREE-LAYER-006). A request that changes
 neither keeps the revision. The reply is `{"block_id","zoomed","revision"}` with the final revision.
 
 ### LAYOUT-HISTORY-001: Focus history

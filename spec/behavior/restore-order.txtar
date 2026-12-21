@@ -1,0 +1,18 @@
+# covers: TREE-M-CLOSE-001 TREE-LAYER-004
+# Minimizing the focused layers in turn and closing the last tile brings C back.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LB '"(layer:[0-9a-f-]+)"'
+cli api call -s work session.set_layer_state '{"layer_id":"'$LC'","state":"minimized"}'
+cli api call -s work session.set_layer_state '{"layer_id":"'$LB'","state":"minimized"}'
+cli block close -s work $A
+cli api call -s work session.view
+stdout -count=1 minimized
+stdout '"focused_block_id": *"'$C'"'

@@ -49,7 +49,10 @@ type Window struct {
 	LayerID string `json:"layer_id"`
 	Focused string `json:"focused_block_id,omitempty"`
 	Zoomed  string `json:"zoomed_block_id,omitempty"`
-	Root    *Node  `json:"root"`
+	// FloatZoomed is a zoomed floating block; Zoomed is then the tiled
+	// layer's zoom (older files kept either one in Zoomed).
+	FloatZoomed string `json:"float_zoomed_block_id,omitempty"`
+	Root        *Node  `json:"root"`
 	// Floating are the window's floating layers, back to front.
 	Floating []Layer `json:"floating,omitempty"`
 }

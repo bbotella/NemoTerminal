@@ -95,7 +95,8 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		if s.restoreDup("window", pw.ID) {
 			continue
 		}
-		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed, sess: sess}
+		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed,
+			FloatZoomed: pw.FloatZoomed, sess: sess}
 		w.Root = s.restoreNode(pw.Root, nil, w, sess)
 		for _, pl := range pw.Floating {
 			if s.restoreDup("layer", pl.ID) {
@@ -112,9 +113,12 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 			w.Focused = ""
 			w.refocus()
 		}
-		if w.Zoomed != "" && w.find(w.Zoomed) == nil {
-			w.Zoomed = "" // its block did not come back (FS-BLOCK-002)
+		// A zoomed block that did not come back has no zoom (FS-BLOCK-002);
+		// a floating one saved before the two zooms were apart moves over.
+		if w.Zoomed != "" && w.Root.find(w.Zoomed) == nil && w.FloatZoomed == "" {
+			w.FloatZoomed, w.Zoomed = w.Zoomed, ""
 		}
+		w.fixZoom()
 		sess.Windows = append(sess.Windows, w)
 	}
 	for _, pb := range ps.Detached {
@@ -291,7 +295,7 @@ func (s *Server) saveSnapshot() {
 		ps := persist.Session{ID: sess.ID, Label: sess.Label, Active: sess.Active, Created: sess.created}
 		for _, w := range sess.Windows {
 			pw := persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
-				Focused: w.Focused, Zoomed: w.Zoomed, Root: node(w.Root)}
+				Focused: w.Focused, Zoomed: w.Zoomed, FloatZoomed: w.FloatZoomed, Root: node(w.Root)}
 			for _, l := range w.Floating {
 				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root)})
 			}

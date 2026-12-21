@@ -1,0 +1,14 @@
+# covers: LAYOUT-ZOOM-001 LAYOUT-FOCUS-001
+# Explicit zoom off changes the target of an unqualified send.
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli split -s work --label Bravo --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli focus -s work shell
+until 5s READY cli capture -s work -b shell
+until 5s READY cli capture -s work -b Bravo
+cli zoom -s work Bravo --off
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -b shell
+! stdout ROUTE
+cli capture -s work -b Bravo
+stdout ROUTE

@@ -34,9 +34,9 @@ var layoutMethods = map[string]handler{
 
 // ---- focus --------------------------------------------------------------------
 
-// setFocus makes b the focused block of w and w the active window. A zoom on
-// another block of w ends (LAYOUT-FOCUS-001). It reports whether anything
-// changed; the caller bumps the revision. Called with s.mu held.
+// setFocus makes b the focused block of w and w the active window. A zoom
+// that focus leaves ends (LAYOUT-FOCUS-001, fixZoom). It reports whether
+// anything changed; the caller bumps the revision. Called with s.mu held.
 func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 	changed := false
 	if sess.Active != w.ID {
@@ -52,8 +52,7 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 		l.Minimized = false // focusing a pane shows its layer (TREE-LAYER-004)
 		changed = true
 	}
-	if w.Zoomed != "" && w.Zoomed != b.ID {
-		w.Zoomed = ""
+	if w.fixZoom() {
 		changed = true
 	}
 	return changed
@@ -332,8 +331,8 @@ func insertBeside(anchor *Node, b *Block, direction, side string, ratio float64)
 
 // dropEmptyWindow removes a window whose last block moved away: it emits
 // window_closed, then, when the window was active, active_window_changed for
-// the window that replaces it (want, when not empty, or the neighbour).
-// Called with s.mu held.
+// the window that replaces it (want, when not empty, else the newest active
+// one left, as observed). Called with s.mu held.
 func (s *Server) dropEmptyWindow(sess *Session, w *Window, want string) {
 	idx := windowOrdinal(sess, w) - 1
 	if idx < 0 {
@@ -345,8 +344,8 @@ func (s *Server) dropEmptyWindow(sess *Session, w *Window, want string) {
 		return
 	}
 	sess.Active = want
-	if want == "" && len(sess.Windows) > 0 {
-		sess.Active = sess.Windows[min(idx, len(sess.Windows)-1)].ID
+	if want == "" {
+		sess.Active = sess.nextActive(idx)
 	}
 	if sess.Active == "" {
 		s.emit(sess, "active_window_changed", o())
@@ -425,9 +424,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	removed, _ := detachLeaf(src, b.ID)
 	if src != dst {
 		// The window the block leaves (LAYOUT-MOVE-001).
-		if src.Zoomed == b.ID {
-			src.Zoomed = ""
-		}
+		src.unzoom(b.ID)
 		if src.empty() {
 			want := ""
 			if wasFocused {
@@ -438,7 +435,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 			// The block before it in its layer, else the one after.
 			src.Focused = beside.ID
 		} else if wasFocused {
-			src.refocus() // its floating layer went (TREE-LAYER-004)
+			src.refocusShown() // its floating layer went (TREE-LAYER-004)
 		}
 	}
 	created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)
@@ -447,8 +444,8 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		// Focus travels with the block, and its window becomes active,
 		// also when the block stays in its window.
 		dst.Focused = b.ID
-		if src != dst && dst.Zoomed != "" && dst.Zoomed != b.ID {
-			dst.Zoomed = ""
+		if src != dst {
+			dst.Zoomed, dst.FloatZoomed = "", ""
 		}
 		if sess.Active != dst.ID {
 			sess.Active = dst.ID
@@ -540,17 +537,11 @@ func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activ
 	if wb.Focused == b.ID {
 		wb.Focused = a.ID
 	}
-	if wa.Zoomed == a.ID {
-		wa.Zoomed = ""
-	}
-	if wb.Zoomed == b.ID {
-		wb.Zoomed = ""
-	}
+	wa.unzoom(a.ID)
+	wb.unzoom(b.ID)
 	if follow != nil {
 		follow.Focused = followed.ID
-		if follow.Zoomed != "" && follow.Zoomed != followed.ID {
-			follow.Zoomed = ""
-		}
+		follow.Zoomed, follow.FloatZoomed = "", ""
 		activate(follow)
 	}
 }

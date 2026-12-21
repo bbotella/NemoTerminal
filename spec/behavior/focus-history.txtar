@@ -1,0 +1,54 @@
+# covers: TREE-M-CLOSE-001 TREE-LAYER-004
+# Focus history holds only the focus requests set, and closing a block goes
+# back to the newest one left even when its layer is minimized; closing a
+# layer or minimizing goes to the newest one still shown.
+cli new one --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s one session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli api call -s one session.set_layer_state '{"layer_id":"'$LC'","state":"minimized"}'
+cli focus -s one $A
+cli block close -s one $A
+cli api call -s one session.view
+stdout '"focused_block_id": *"'$C'"'
+! stdout minimized
+
+# Closing a layer: the newest focused block still shown.
+cli new two --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s two --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s two --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s two session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli api call -s two session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LB '"(layer:[0-9a-f-]+)"'
+cli focus -s two $A
+cli focus -s two $C
+cli api call -s two session.set_layer_state '{"layer_id":"'$LC'","state":"minimized"}'
+cli focus -s two $B
+cli api call -s two session.close_layer '{"layer_id":"'$LB'"}'
+cli api call -s two session.view
+stdout '"focused_block_id": *"'$A'"'
+stdout -count=1 minimized
+
+# Closing the active window: the newest active one left.
+cli new three --window W1 --shell=none -- /bin/sleep 60
+cli window new -s three W2 --shell=none -- /bin/sleep 60
+cli window new -s three W3 --shell=none -- /bin/sleep 60
+cli window new -s three W4 --shell=none -- /bin/sleep 60
+cli window focus -s three W2
+cli window focus -s three W1
+cli window focus -s three W3
+cli window close -s three W3
+cli window close -s three W1
+cli api call -s three session.view
+stdout '"active_window_id": *"(window:[0-9a-f-]+)"'
+stdoutvar ACT '"active_window_id": *"(window:[0-9a-f-]+)"'
+cli window list -s three --json
+stdout '"window_id": *"'$ACT'"[^}]*"label": *"W2"'

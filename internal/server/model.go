@@ -31,6 +31,37 @@ type Session struct {
 	Revision int64
 	clients  map[*conn]bool
 	created  time.Time
+	// recent holds the windows that were active, newest first; when the
+	// active window goes, the newest one left becomes active
+	// (TREE-M-CLOSE-001).
+	recent []string
+}
+
+// noteActive puts the active window first in sess.recent.
+func (sess *Session) noteActive() {
+	if sess.Active == "" || len(sess.recent) > 0 && sess.recent[0] == sess.Active {
+		return
+	}
+	sess.recent = slices.DeleteFunc(sess.recent, func(id string) bool { return id == sess.Active })
+	sess.recent = append([]string{sess.Active}, sess.recent...)
+	if len(sess.recent) > 64 {
+		sess.recent = sess.recent[:64]
+	}
+}
+
+// nextActive is the window to activate when the active one has gone: the
+// newest active one left, else the one at idx, where the gone one was, else
+// the last one, else "".
+func (sess *Session) nextActive(idx int) string {
+	for _, id := range sess.recent {
+		if findWindow(sess, id) != nil {
+			return id
+		}
+	}
+	if len(sess.Windows) == 0 {
+		return ""
+	}
+	return sess.Windows[min(max(idx, 0), len(sess.Windows)-1)].ID
 }
 
 // Window is one window (a tab): a tiled layer, which stays when it is
@@ -42,12 +73,20 @@ type Window struct {
 	Root     *Node  // the tiled layout
 	Floating []*Layer
 	Focused  string // block ID
-	Zoomed   string // block ID, "" when not zoomed
-	sess     *Session
+	// Zoomed is the tiled layer's zoomed block and FloatZoomed a zoomed
+	// floating block, "" when there is none; the two are kept apart
+	// (TREE-LAYER-006, fixZoom).
+	Zoomed      string
+	FloatZoomed string
+	sess        *Session
 	// recent holds the blocks focused in this window, newest first; focus
 	// goes back to the newest one left when a layer goes away
 	// (TREE-LAYER-004).
 	recent []string
+	// noted is the focus noteFocus last saw: a focus that refocus chose
+	// is noted without joining recent, since the reference keeps only
+	// the focus that requests set in its history (TREE-LAYER-004).
+	noted string
 }
 
 // Layer is a floating layer: its own layout, drawn within Bounds over the
@@ -141,6 +180,10 @@ func (w *Window) shownBlocks() []*Block {
 
 // noteFocus records w's focused block as the newest in its history.
 func (w *Window) noteFocus() {
+	if w.Focused == w.noted {
+		return
+	}
+	w.noted = w.Focused
 	if w.Focused == "" || (len(w.recent) > 0 && w.recent[0] == w.Focused) {
 		return
 	}
@@ -151,16 +194,27 @@ func (w *Window) noteFocus() {
 	}
 }
 
-// refocus moves focus off a block that left or was hidden: to the newest
+// refocus moves focus off a block that left: to the newest focused block
+// left, whose layer is shown again if it was minimized (observed), else
+// as refocusShown does (TREE-LAYER-004).
+func (w *Window) refocus() { w.refocusFrom(true) }
+
+// refocusShown moves focus off a block that was hidden: to the newest
 // focused block still shown, else the first shown block of the front-most
 // layer, else the first tiled block. When nothing is shown, the newest
 // focused block left, else the first block of the front-most layer, gets
 // focus and its layer is shown again; an empty window focuses none
 // (TREE-LAYER-004).
-func (w *Window) refocus() {
+func (w *Window) refocusShown() { w.refocusFrom(false) }
+
+func (w *Window) refocusFrom(hidden bool) {
+	defer func() { w.noted = w.Focused }()
 	for _, id := range w.recent {
-		if id != w.Focused && w.shown(id) {
+		if id != w.Focused && (w.shown(id) || hidden && w.find(id) != nil) {
 			w.Focused = id
+			if l := w.layerOf(id); l != nil {
+				l.Minimized = false
+			}
 			return
 		}
 	}
@@ -461,10 +515,12 @@ func (s *Server) viewJSON(sess *Session) View {
 			}
 			return lv
 		}
-		wv := WindowView{WindowID: w.ID, Label: w.Label, FocusedBlockID: w.Focused, ZoomedBlockID: w.Zoomed,
-			Layers: []LayerView{layer(w.LayerID, "tiled", rect{0, 0, 1, 1}, w.Root)}}
-		if w.Zoomed != "" && w.Root.find(w.Zoomed) != nil {
-			wv.TiledZoomedBlockID = w.Zoomed // a floating zoom fills only zoomed_block_id (TREE-LAYER-006)
+		// zoomed_block_id is the zoom of the focused block's layer,
+		// tiled_zoomed_block_id the tiled layer's (TREE-LAYER-006).
+		wv := WindowView{WindowID: w.ID, Label: w.Label, FocusedBlockID: w.Focused, ZoomedBlockID: w.FloatZoomed,
+			TiledZoomedBlockID: w.Zoomed, Layers: []LayerView{layer(w.LayerID, "tiled", rect{0, 0, 1, 1}, w.Root)}}
+		if w.Root.find(w.Focused) != nil {
+			wv.ZoomedBlockID = w.Zoomed
 		}
 		for _, l := range w.Floating {
 			lv := layer(l.ID, "floating", l.Bounds, l.Root)
@@ -488,4 +544,38 @@ func (b *Block) end() {
 	if b.tun != nil {
 		b.tun.close()
 	}
+}
+
+// zoomOf reports whether id is a zoomed block of w.
+func (w *Window) zoomOf(id string) bool {
+	return id != "" && (w.Zoomed == id || w.FloatZoomed == id)
+}
+
+// unzoom ends id's zoom, if it has one.
+func (w *Window) unzoom(id string) {
+	if w.Zoomed == id {
+		w.Zoomed = ""
+	}
+	if w.FloatZoomed == id {
+		w.FloatZoomed = ""
+	}
+}
+
+// fixZoom keeps the zooms in step with the layout and the focus, as observed
+// (TREE-LAYER-006): the tiled zoom is a block of the tiled layer and lasts
+// while focus is on it or on a floating block; the floating zoom is a block
+// of a floating layer and lasts while it has focus. A block that moves
+// between the tiled and a floating layer so loses its zoom. It reports
+// whether anything changed.
+func (w *Window) fixZoom() bool {
+	changed := false
+	if w.Zoomed != "" && (w.Root.find(w.Zoomed) == nil || w.Focused != w.Zoomed && w.Root.find(w.Focused) != nil) {
+		w.Zoomed = ""
+		changed = true
+	}
+	if w.FloatZoomed != "" && (w.FloatZoomed != w.Focused || w.Root.find(w.FloatZoomed) != nil || w.find(w.FloatZoomed) == nil) {
+		w.FloatZoomed = ""
+		changed = true
+	}
+	return changed
 }

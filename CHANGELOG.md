@@ -12,6 +12,18 @@ Each release's section is also its notes on GitHub.
   in pixels from the cell size clients give with `resize` (8×16 until one does), the emulator answers
   `CSI 14 t`, `CSI 16 t`, `CSI 18 t` and `CSI 19 t`, and mode 2048 reports give pixels too. A build
   without libghostty-vt answers `CSI 5 n` with `CSI 0 n`, as Rex does, instead of `CSI ? 0 n`.
+- Focus and zoom follow Rex in more cases, so a `send` without a target reaches the pane Rex would pick:
+  - Closing the active window, or its last pane, makes the previously active window active again, not
+    the closed one's neighbour.
+  - `zoom --off PANE` focuses that pane.
+  - A window keeps a tiled zoom and a floating zoom apart, as Rex does: `tiled_zoomed_block_id` stays set
+    while focus is on a floating pane, and the tiled zoom comes back when that pane closes. A pane moved
+    or swapped between the tiled layer and a floating one loses its zoom, and a swap in an inactive
+    window ends the zoom it moves focus away from. The terminal UI shows the zoomed pane under the
+    floating layers while one of them has focus.
+  - Closing the focused pane focuses the newest focused pane left even when its layer is minimized,
+    and shows that layer; focus that moved by itself (because a layer was minimized) no longer counts
+    as recently focused.
 
 ## 0.4.0
 
