@@ -71,7 +71,7 @@ stdout '"focused_block_id": *"'$C'"'
 stdout -count=1 minimized
 
 # The same when the last shown pane's program ends.
-cli new five --json --shell=none -- /bin/sh -c 'read x'
+cli new five --json --shell=none -- /bin/sh -c 'until [ -e "$1" ]; do sleep 0.1; done' sh $WORK/stop
 stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
 cli split -s five -b $A --json --shell=none -- /bin/sleep 60
 stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
@@ -79,6 +79,6 @@ cli api call -s five session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0
 stdoutvar LB '"(layer:[0-9a-f-]+)"'
 cli focus -s five $A
 cli api call -s five session.set_layer_state '{"layer_id":"'$LB'","state":"minimized"}'
-cli send-key -s five -b $A enter
-until 5s focused_block_id.*$B cli api call -s five session.view
+exec touch $WORK/stop
+until 5s 'focused_block_id": *"'$B'"' cli api call -s five session.view
 ! stdout minimized

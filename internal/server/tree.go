@@ -212,7 +212,7 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 		}
 	}
 	if req.Focus {
-		w.Zoomed = "" // a split in the background keeps the zoom (LAYOUT-ZOOM-001)
+		w.Zoomed = "" // a split in the background keeps the zoom (TREE-M-SPLIT-001)
 	}
 	rev := s.bump(sess)
 	if req.Focus {
