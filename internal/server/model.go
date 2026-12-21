@@ -195,6 +195,12 @@ func (w *Window) noteFocus() {
 				w.last = map[string]string{}
 			}
 			w.last[lid] = w.Focused
+			if len(w.layers) > 64 {
+				for _, gone := range w.layers[64:] {
+					delete(w.last, gone)
+				}
+				w.layers = w.layers[:64]
+			}
 		}
 	}
 	if w.Focused == w.noted {
