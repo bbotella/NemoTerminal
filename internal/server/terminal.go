@@ -74,9 +74,13 @@ type termBlock struct {
 	lastExit   *ExitInfo
 	exited     bool
 	unfocused  bool // after a focus out event (TERM-EVENT-002)
-	readerDone chan struct{}
-	procDone   chan struct{} // closed once the process is reaped
-	inputs     chan writeReq // to writeLoop, which owns PTY writes
+	// lastMouse is the cell of the last mouse report, against which motion
+	// in the same cell is dropped (TERM-EVENT-004).
+	lastMouse    [2]int
+	hasLastMouse bool
+	readerDone   chan struct{}
+	procDone     chan struct{} // closed once the process is reaped
+	inputs       chan writeReq // to writeLoop, which owns PTY writes
 
 	// outMu orders VT updates with data stream subscribers (data.go).
 	outMu   sync.Mutex

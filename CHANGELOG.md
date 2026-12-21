@@ -21,6 +21,9 @@ Each release's section is also its notes on GitHub.
   counts as a modifier. A build without libghostty-vt has the legacy encoding only. `nemo attach` still
   types keys as before (Ctrl+[ is Escape). The `xterm-rex` terminfo entry gives modified F3 its new
   sequence (`CSI 13 ; mods ~`) and is now revision 2.
+- Mouse reports match Rex: under mode 1016 they give pixel positions (the cell's centre, from the cell
+  size of the last resize), motion within the cell of the last report is not repeated, and a wheel event
+  on both axes reports the vertical one only.
 - Homebrew: `brew install bbotella/tap/nemo` installs nemo from the release archives, with bash, zsh
   and fish completions. The tap picks up each release by itself; `tools/release/formula.sh` writes the
   formula.

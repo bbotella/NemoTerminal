@@ -173,15 +173,18 @@ adds all motion. A report's button code is 0, 1 or 2 (3 for a release in the old
 with no button held), plus 4 for shift, 8 for alt and 16 for ctrl, plus 32 for motion. The format is SGR
 (`ESC [ < code ; x+1 ; y+1 M`, `m` for a release) under mode 1006 or 1016, urxvt (`ESC [ code+32 ; x+1 ; y+1
 M`) under 1015, UTF-8 (`ESC [ M` then code+32, x+33 and y+33 as characters) under 1005, and otherwise
-`ESC [ M` then those three values as bytes, a cell beyond what a byte holds sending nothing. Under 1016,
-nemo reports cells, not pixels.
+`ESC [ M` then those three values as bytes, a cell beyond what a byte holds sending nothing. Under 1016 the
+SGR report gives the centre of the cell in pixels, `x * W + W/2` and `y * H + H/2` (no 1 added), for the
+cell size of the last `resize` (TERM-RESIZE-001), 8×16 until one is given. A motion report in the cell of
+the block's last report (a press, a release or a motion, whatever its buttons or modifiers) is not sent,
+except under 1016.
 
 ### TERM-EVENT-005: Wheel events
 Verification: conformance, unit
-Source: rex-observed (Rex 1.0.1). The payload is `{delta_x, delta_y, x, y, mods}`. Each axis that moved sends
-one report however far it moved, the vertical one first: button 64 for `delta_y` below 0, 65 above 0, 66
-for `delta_x` below 0 and 67 above 0, plus the modifier bits, at the cell `x`, `y`, in the format of
-TERM-EVENT-004. Without mouse tracking, or under X10, nothing is sent.
+Source: rex-observed (Rex 1.0.1). The payload is `{delta_x, delta_y, x, y, mods}`. One report is sent
+however far the wheel moved: for the vertical axis when `delta_y` is not 0, else for the horizontal one.
+The button is 64 for `delta_y` below 0, 65 above 0, 66 for `delta_x` below 0 and 67 above 0, plus the
+modifier bits, at the cell `x`, `y`, in the format of TERM-EVENT-004. Without mouse tracking, or under X10, nothing is sent.
 
 ### TERM-FORMAT-001: block.method format (capture)
 Verification: diff

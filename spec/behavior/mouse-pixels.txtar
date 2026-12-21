@@ -1,0 +1,11 @@
+# covers: TERM-EVENT-004 TERM-RESIZE-001
+# In mode 1016 the center of cell (2,3) with a 10x20 font is (25,70).
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "\033[?1003;1016hREADY\r\n"; exec cat -v'
+until 5s READY cli capture -s work
+cli block ls -s work -q
+stdoutvar A
+cli block call -s work -b $A resize '{"columns":80,"rows":24,"cell_width_px":10,"cell_height_px":20}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"press","button":"left","x":2,"y":3}}}'
+cli send -s work END
+until 5s END cli capture -s work
+stdout '25;70MEND'

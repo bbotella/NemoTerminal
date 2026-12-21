@@ -104,7 +104,7 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		default:
 			return nil, proto.Errorf("bad_request", "decoding mouse event payload: unknown mouse action %q", m.Action)
 		}
-		bs = mouseBytes(t.mouseState(), m)
+		bs = t.mouseEventBytes(m)
 	case "wheel":
 		var w wheelEvent
 		if err := eventPayload(ev.Type, ev.Payload, &w); err != nil {
@@ -215,6 +215,28 @@ func pasteBytes(text string, bracketed bool) []byte {
 type mouseModes struct {
 	track  int // 9, 1000, 1002 or 1003; 0 for none
 	format int // 1006 (and 1016), 1015, 1005; 0 for the default
+	// pixels is mode 1016: SGR reports give the cell's centre in pixels,
+	// for cells cellW by cellH.
+	pixels       bool
+	cellW, cellH int
+}
+
+// mouseEventBytes encodes a mouse event and drops motion in the cell of the
+// last report, outside pixel reporting (TERM-EVENT-004).
+func (t *termBlock) mouseEventBytes(m mouseEvent) []byte {
+	mm := t.mouseState()
+	bs := mouseBytes(mm, m)
+	if len(bs) == 0 {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cell := [2]int{m.X, m.Y}
+	if m.Action == "motion" && !mm.pixels && t.hasLastMouse && t.lastMouse == cell {
+		return nil
+	}
+	t.lastMouse, t.hasLastMouse = cell, true
+	return bs
 }
 
 func (t *termBlock) mouseState() mouseModes {
@@ -226,7 +248,10 @@ func (t *termBlock) mouseState() mouseModes {
 		}
 	}
 	switch {
-	case on[1006] || on[1016]:
+	case on[1016]:
+		m.format, m.pixels = 1006, true
+		m.cellW, m.cellH = t.cellSize()
+	case on[1006]:
 		m.format = 1006
 	case on[1015]:
 		m.format = 1015
@@ -293,11 +318,11 @@ func mouseBytes(mm mouseModes, m mouseEvent) []byte {
 	if mm.track != 9 {
 		code += modBits(m.Mods)
 	}
-	return mouseReport(mm.format, code, m.X, m.Y, release)
+	return mouseReport(mm, code, m.X, m.Y, release)
 }
 
-// wheelBytes encodes a wheel event as one report per axis that moved
-// (TERM-EVENT-005).
+// wheelBytes encodes a wheel event as one report: the vertical axis when it
+// moved, else the horizontal one (TERM-EVENT-005).
 func wheelBytes(mm mouseModes, w wheelEvent) []byte {
 	if mm.track == 0 || mm.track == 9 || w.X < 0 || w.Y < 0 {
 		return nil
@@ -310,23 +335,31 @@ func wheelBytes(mm mouseModes, w wheelEvent) []byte {
 	}{{w.DeltaY, 64, 65}, {w.DeltaX, 66, 67}} {
 		switch {
 		case d.delta < 0:
-			out = append(out, mouseReport(mm.format, d.neg+mods, w.X, w.Y, false)...)
+			out = mouseReport(mm, d.neg+mods, w.X, w.Y, false)
 		case d.delta > 0:
-			out = append(out, mouseReport(mm.format, d.pos+mods, w.X, w.Y, false)...)
+			out = mouseReport(mm, d.pos+mods, w.X, w.Y, false)
+		default:
+			continue
 		}
+		break
 	}
 	return out
 }
 
 // mouseReport writes one report at cell (x, y), counted from 0.
-func mouseReport(format, code, x, y int, release bool) []byte {
+func mouseReport(mm mouseModes, code, x, y int, release bool) []byte {
+	format := mm.format
 	switch format {
 	case 1006:
 		end := 'M'
 		if release {
 			end = 'm'
 		}
-		return fmt.Appendf(nil, "\x1b[<%d;%d;%d%c", code, x+1, y+1, end)
+		px, py := x+1, y+1
+		if mm.pixels {
+			px, py = x*mm.cellW+mm.cellW/2, y*mm.cellH+mm.cellH/2
+		}
+		return fmt.Appendf(nil, "\x1b[<%d;%d;%d%c", code, px, py, end)
 	}
 	if release {
 		code = code&^3 | 3

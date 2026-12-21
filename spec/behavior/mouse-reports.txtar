@@ -1,0 +1,15 @@
+# covers: TERM-EVENT-004 TERM-EVENT-005
+# Motion in the cell of the last report is not reported again, and a wheel
+# event that moves both axes reports the vertical one only.
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "\033[?1003;1006hREADY\r\n"; exec cat -v'
+until 5s READY cli capture -s work
+cli block ls -s work -q
+stdoutvar A
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"press","button":"left","x":2,"y":3}}}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":2,"y":3}}}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":4,"y":3}}}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"mouse","payload":{"action":"motion","buttons":{"left":true},"x":4,"y":3,"mods":"shift"}}}'
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"wheel","payload":{"delta_y":-1,"delta_x":1,"x":2,"y":3}}}'
+cli send -s work END
+until 5s END cli capture -s work
+stdout '\^\[\[<0;3;4M\^\[\[<32;5;4M\^\[\[<64;3;4MEND'

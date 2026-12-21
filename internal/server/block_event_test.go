@@ -57,8 +57,17 @@ func TestMouseBytes(t *testing.T) {
 		}
 	}
 	sgr := mouseModes{track: 1000, format: 1006}
-	if got := string(wheelBytes(sgr, wheelEvent{DeltaX: -1, DeltaY: 2, X: 0, Y: 0, Mods: "shift"})); got != "\x1b[<69;1;1M\x1b[<70;1;1M" {
+	// Both axes: only the vertical one is reported, as the reference does.
+	if got := string(wheelBytes(sgr, wheelEvent{DeltaX: -1, DeltaY: 2, X: 0, Y: 0, Mods: "shift"})); got != "\x1b[<69;1;1M" {
 		t.Errorf("wheel on both axes = %q", got)
+	}
+	if got := string(wheelBytes(sgr, wheelEvent{DeltaX: 1})); got != "\x1b[<67;1;1M" {
+		t.Errorf("horizontal wheel = %q", got)
+	}
+	// Mode 1016: the centre of the cell in pixels.
+	px := mouseModes{track: 1003, format: 1006, pixels: true, cellW: 10, cellH: 20}
+	if got := string(mouseBytes(px, mouseEvent{Action: "press", Button: "left", X: 2, Y: 3})); got != "\x1b[<0;25;70M" {
+		t.Errorf("pixel press = %q", got)
 	}
 	if got := wheelBytes(mouseModes{track: 9}, wheelEvent{DeltaY: 1}); got != nil {
 		t.Errorf("x10 wheel = %q, want nothing", got)
