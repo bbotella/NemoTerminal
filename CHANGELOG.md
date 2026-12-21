@@ -4,6 +4,16 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
+- Focus and layers follow Rex more closely, from an outside compatibility report and further probing of
+  Rex 1.0.1:
+  - Closing the last shown pane of a window with minimized layers no longer leaves it without a focused
+    pane, which made Rex's own client fail to attach; the newest focused hidden pane comes back.
+  - A zoom, split, move or swap never leaves focus in a minimized layer: the layer is shown again.
+  - Closing the focused pane focuses the newest focused pane left, not its sibling. A focused pane moved to
+    another window leaves focus on the pane before it.
+  - A split with `--focus=false` keeps the zoom; following a pane into another window ends a zoom there on
+    another pane; a swap in an inactive window leaves focus in its place; moving a window's focused pane
+    within it makes that window active.
 - Homebrew: `brew install bbotella/tap/nemo` installs nemo from the release archives, with bash, zsh
   and fish completions. The tap picks up each release by itself; `tools/release/formula.sh` writes the
   formula.

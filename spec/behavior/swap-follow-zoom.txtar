@@ -1,0 +1,15 @@
+# covers: LAYOUT-SWAP-001 LAYOUT-ZOOM-001
+# Following B to the other window ends a zoom on E there.
+cli new work --shell=none -- /bin/sleep 60
+cli split -s work --label B --shell=none -- /bin/sleep 60
+cli window new -s work Other --shell=none -- /bin/sleep 60
+cli block ls -s work -q
+cp stdout ids
+exec sed -n 3p ids
+stdoutvar D
+cli split -s work --label E --shell=none -- /bin/sleep 60
+cli zoom -s work E --on
+cli focus -s work B
+cli swap -s work B $D
+cli api call -s work session.view
+! stdout zoomed_block_id

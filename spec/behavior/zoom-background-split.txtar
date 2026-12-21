@@ -1,0 +1,11 @@
+# covers: TREE-M-SPLIT-001 LAYOUT-ZOOM-001
+# A background split preserves zoom.
+cli new work --shell=none -- /bin/sleep 60
+cli block ls -s work -q
+stdoutvar A
+cli split -s work --label B --shell=none -- /bin/sleep 60
+cli zoom -s work $A --on
+cli split -s work -b B --focus=false --shell=none -- /bin/sleep 60
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$A'"'
+stdout '"zoomed_block_id": *"'$A'"'

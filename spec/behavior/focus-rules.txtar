@@ -1,0 +1,84 @@
+# covers: TREE-M-CLOSE-001 TREE-LAYER-004 LAYOUT-MOVE-001 LAYOUT-SWAP-001
+# Where focus goes when a focused pane closes, moves away or is swapped,
+# and how a window keeps a visible focused pane.
+
+# Closing the focused pane focuses the newest focused pane left, not its
+# sibling.
+cli new one --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one -b $B --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s one $A
+cli block close -s one $A
+cli api call -s one session.view
+stdout '"focused_block_id": *"'$C'"'
+
+# A focused pane that moves to another window leaves focus on the pane
+# before it in layout order. The layout is (A|C)|(B|E): B goes, C is focused.
+cli new two --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s two -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s two -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s two -b $B --json --shell=none -- /bin/sleep 60
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s two Other --json --shell=none -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s two $B
+cli move -s two $B right $D
+cli api call -s two session.view
+stdout '"focused_block_id": *"'$C'"'
+stdout '"focused_block_id": *"'$B'"'
+
+# In an inactive window a swap leaves focus in its place; moving that
+# window's focused pane within it makes the window active.
+cli new three --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W '"(window:[0-9a-f-]+)"'
+cli split -s three -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s three Other --shell=none -- /bin/sleep 60
+cli swap -s three $B $A
+cli api call -s three session.view
+stdout '"focused_block_id": *"'$A'"'
+! stdout '"active_window_id": *"'$W'"'
+cli move -s three $A right $B
+cli api call -s three session.view
+stdout '"active_window_id": *"'$W'"'
+
+# When the last shown pane closes, the newest focused hidden pane comes
+# back with its layer.
+cli new four --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s four -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s four -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s four session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LB '"(layer:[0-9a-f-]+)"'
+cli api call -s four session.float_block '{"block_id":"'$C'","bounds":[0.2,0.2,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli focus -s four $C
+cli focus -s four $A
+cli api call -s four session.set_layer_state '{"layer_id":"'$LB'","state":"minimized"}'
+cli api call -s four session.set_layer_state '{"layer_id":"'$LC'","state":"minimized"}'
+cli block close -s four $A
+cli api call -s four session.view
+stdout '"focused_block_id": *"'$C'"'
+stdout -count=1 minimized
+
+# The same when the last shown pane's program ends.
+cli new five --json --shell=none -- /bin/sh -c 'read x'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s five -b $A --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s five session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LB '"(layer:[0-9a-f-]+)"'
+cli focus -s five $A
+cli api call -s five session.set_layer_state '{"layer_id":"'$LB'","state":"minimized"}'
+cli send-key -s five -b $A enter
+until 5s focused_block_id.*$B cli api call -s five session.view
+! stdout minimized

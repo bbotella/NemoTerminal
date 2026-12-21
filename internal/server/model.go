@@ -153,7 +153,10 @@ func (w *Window) noteFocus() {
 
 // refocus moves focus off a block that left or was hidden: to the newest
 // focused block still shown, else the first shown block of the front-most
-// layer, else none (TREE-LAYER-004).
+// layer, else the first tiled block. When nothing is shown, the newest
+// focused block left, else the first block of the front-most layer, gets
+// focus and its layer is shown again; an empty window focuses none
+// (TREE-LAYER-004).
 func (w *Window) refocus() {
 	for _, id := range w.recent {
 		if id != w.Focused && w.shown(id) {
@@ -167,10 +170,51 @@ func (w *Window) refocus() {
 			return
 		}
 	}
-	w.Focused = ""
 	if bs := w.Root.leaves(nil); len(bs) > 0 {
 		w.Focused = bs[0].ID
+		return
 	}
+	w.Focused = ""
+	for _, id := range w.recent {
+		if l := w.layerOf(id); l != nil {
+			w.Focused, l.Minimized = id, false
+			return
+		}
+	}
+	if n := len(w.Floating); n > 0 {
+		l := w.Floating[n-1]
+		w.Focused, l.Minimized = l.Root.leaves(nil)[0].ID, false
+	}
+}
+
+// showFocused shows the minimized layer that holds w's focused block: the
+// focused block is always visible (TREE-LAYER-004).
+func (w *Window) showFocused() {
+	if l := w.layerOf(w.Focused); l != nil && l.Minimized {
+		l.Minimized = false
+	}
+}
+
+// leafBeside returns the block before id in its layer's layout order, else
+// the one after it, else nil.
+func (w *Window) leafBeside(id string) *Block {
+	n := w.find(id)
+	if n == nil {
+		return nil
+	}
+	root := n
+	for root.parent != nil {
+		root = root.parent
+	}
+	bs := root.leaves(nil)
+	i := slices.IndexFunc(bs, func(b *Block) bool { return b.ID == id })
+	switch {
+	case i > 0:
+		return bs[i-1]
+	case i+1 < len(bs):
+		return bs[i+1]
+	}
+	return nil
 }
 
 // Node is a layout node: either a leaf holding Block, or a split.

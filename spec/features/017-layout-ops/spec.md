@@ -68,8 +68,9 @@ leaves its place (its sibling takes the parent split's place, and that split is 
 anchor's leaf becomes a new split holding the anchor and the block, with the block on `side`. Missing
 blocks, a block equal to its anchor, a ratio out of range, and unknown `direction` or `side` values are
 `bad_request`; a block not in the session is `not_found`. Within one window, focus and zoom do not
-change. When the block moves to another window: the window it leaves loses a zoom on it, and if the
-block was focused there, focus passes to the first block of the subtree that took the parent's place;
+change, except that moving the window's focused block makes the window active. When the block moves to
+another window: the window it leaves loses a zoom on it, and if the block was focused there, focus passes
+to the block before it in its layer's layout order, else the one after it;
 a window left empty is closed (`window_closed`, then `active_window_changed` when it was active). If the
 moved block was its window's focused block, it is focused in the new window, a zoom there on another
 block ends, and the new window becomes active. The reply is `{"created_split_id",
@@ -78,10 +79,11 @@ block ends, and the new window becomes active. The reply is `{"created_split_id"
 ### LAYOUT-SWAP-001: Swap two blocks
 Verification: unit
 `session.swap_blocks` exchanges the places of `block_id` and `other_block_id` (they must differ). Within one
-window, focus and zoom stay on the same blocks. Across windows, a window whose focused block left
+window, the zoom stays on the same block, and so does the active window's focus; an inactive window's
+focus stays in its place, on the block that took it. Across windows, a window whose focused block left
 focuses the block that took its place, and a zoom on a block that left ends. When the active window's
 focused block moved to the other window, that window becomes active (`active_window_changed`) with that
-block focused. The reply is `{"revision"}`; one revision.
+block focused, and a zoom there on another block ends. The reply is `{"revision"}`; one revision.
 
 ### LAYOUT-RESIZE-001: Resize a split
 Verification: unit

@@ -421,7 +421,8 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		return o("created_split_id", created, "revision", s.bump(sess)), nil
 	}
 	wasFocused := src.Focused == b.ID
-	removed, repl := detachLeaf(src, b.ID)
+	beside := src.leafBeside(b.ID)
+	removed, _ := detachLeaf(src, b.ID)
 	if src != dst {
 		// The window the block leaves (LAYOUT-MOVE-001).
 		if src.Zoomed == b.ID {
@@ -433,18 +434,20 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 				want = dst.ID
 			}
 			s.dropEmptyWindow(sess, src, want)
-		} else if wasFocused && repl != nil {
-			src.Focused = repl.leaves(nil)[0].ID
+		} else if wasFocused && beside != nil {
+			// The block before it in its layer, else the one after.
+			src.Focused = beside.ID
 		} else if wasFocused {
 			src.refocus() // its floating layer went (TREE-LAYER-004)
 		}
 	}
 	created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)
 	b.win = dst
-	if src != dst && wasFocused {
-		// Focus travels with the block, and its window becomes active.
+	if wasFocused {
+		// Focus travels with the block, and its window becomes active,
+		// also when the block stays in its window.
 		dst.Focused = b.ID
-		if dst.Zoomed != "" && dst.Zoomed != b.ID {
+		if src != dst && dst.Zoomed != "" && dst.Zoomed != b.ID {
 			dst.Zoomed = ""
 		}
 		if sess.Active != dst.ID {
@@ -503,16 +506,25 @@ func (s *Server) mSwapBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 }
 
 // swapBlocks exchanges the places of a (in wa) and b (in wb)
-// (LAYOUT-SWAP-001). Within one window, focus and zoom stay on the same
-// blocks. Across windows, a window whose focused block left focuses the
-// block that took its place, a zoom on a block that left ends, and when the
-// active window's focused block moved, activate is called with the window it
-// moved to.
+// (LAYOUT-SWAP-001). The active window's focus stays on its block; any
+// other window's focus stays on its place, so it moves to the block that
+// took it. Within one window the zoom stays on its block. Across windows a
+// zoom on a block that left ends, and when the active window's focused
+// block moved, activate is called with the window it moved to, whose zoom
+// on another block ends.
 func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activate func(*Window)) {
 	na, nb := wa.find(a.ID), wb.find(b.ID)
 	na.Block, nb.Block = b, a
 	a.win, b.win = wb, wa
 	if wa == wb {
+		if sess.Active != wa.ID {
+			switch wa.Focused {
+			case a.ID:
+				wa.Focused = b.ID
+			case b.ID:
+				wa.Focused = a.ID
+			}
+		}
 		return
 	}
 	var follow *Window
@@ -536,6 +548,9 @@ func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activ
 	}
 	if follow != nil {
 		follow.Focused = followed.ID
+		if follow.Zoomed != "" && follow.Zoomed != followed.ID {
+			follow.Zoomed = ""
+		}
 		activate(follow)
 	}
 }

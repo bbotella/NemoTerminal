@@ -162,7 +162,8 @@ func (s *Server) emitBlock(sess *Session, b *Block, name string, payload any) {
 // bump increases the revision and announces it (TREE-REV-001).
 func (s *Server) bump(sess *Session) int64 {
 	for _, w := range sess.Windows {
-		w.noteFocus() // TREE-LAYER-004
+		w.showFocused() // TREE-LAYER-004
+		w.noteFocus()
 	}
 	sess.Revision++
 	s.emit(sess, "session_view_changed", o("revision", sess.Revision))

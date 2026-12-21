@@ -1,0 +1,20 @@
+# covers: TREE-LAYER-004 TREE-M-CLOSE-001 TREE-M-ATTACH-001
+# Closing the last visible pane must leave a view that Rex can decode.
+cli new work --shell=none -- /bin/sleep 60
+cli block ls -s work -q
+stdoutvar A
+cli split -s work --shell=none -- /bin/sleep 60
+cli block ls -s work -q
+cp stdout ids
+exec sed -n 2p ids
+stdoutvar B
+cli api call -s work session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+cp stdout layer
+exec grep -E -o 'layer:[0-9a-f-]+' layer
+stdoutvar L
+cli focus -s work $A
+cli api call -s work session.set_layer_state '{"layer_id":"'$L'","state":"minimized"}'
+cli block close -s work $A
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$B'"'
+! stdout minimized

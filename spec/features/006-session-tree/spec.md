@@ -149,6 +149,7 @@ Splits `anchor_id` (a block or a split) with `direction`, `side` and `ratio` (de
 means the default, and any other value outside (0, 1) is `input: validating: split ratio must be
 greater than 0 and less than 1`). The new
 blocks go on `side`, and the anchor keeps the other part, so `ratio` always applies to the before part.
+A split that takes focus ends its window's zoom; one made with `focus: false` keeps it.
 Response: `{"anchor_id","block_ids","split_ids","revision"}`.
 
 ### TREE-M-RESOLVE-001: target.resolve
@@ -263,8 +264,9 @@ emits only the view change (observed).
 
 ### TREE-M-CLOSE-001: block.close, session.close_window, session.destroy
 Verification: diff
-Closing a block removes it from the layout (its sibling takes the parent's place), ends its process,
-emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
+Closing a block removes it from the layout (its sibling takes the parent's place) and ends its process.
+When it was focused, its window focuses the most recently focused block still shown (TREE-LAYER-004).
+It emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
 block of a window closes the window: `window_closed`, then `active_window_changed` when it was the active
 window, before `session_view_changed`. Closing the last window does not destroy the session
 (TREE-EMPTY-001). `session.close_window` returns `{"revision"}`. `session.destroy` closes every block (in reverse creation order),
@@ -780,6 +782,10 @@ tiled layer state ID`); `normal` on it changes nothing. A layer that holds the w
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
 in a minimized layer shows the layer again. Each window remembers the blocks it focused; when the focused
 block's layer is minimized or goes away, focus moves to the most recently focused block still shown.
+A window's focused block is never left in a minimized layer: whatever puts focus there (a zoom, a split,
+a move or a swap) shows the layer again. When the last shown block of a window closes while minimized
+layers remain, the most recently focused of their blocks (else the first block of the front-most one) is
+focused and its layer shown, so the window still has a focused block.
 
 ### TREE-LAYER-005: Pane order
 Verification: conformance

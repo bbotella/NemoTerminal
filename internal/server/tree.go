@@ -211,7 +211,9 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 			s.emit(sess, "active_window_changed", o("window_id", w.ID))
 		}
 	}
-	w.Zoomed = ""
+	if req.Focus {
+		w.Zoomed = "" // a split in the background keeps the zoom (LAYOUT-ZOOM-001)
+	}
 	rev := s.bump(sess)
 	if req.Focus {
 		s.noteFocus(c, sess)
@@ -537,7 +539,7 @@ func removeBlock(w *Window, b *Block) bool {
 		p.Before.parent, p.After.parent = p, p
 	}
 	if w.Focused == b.ID {
-		w.Focused = p.leaves(nil)[0].ID
+		w.refocus() // the newest focused block shown (TREE-M-CLOSE-001)
 	}
 	if w.Zoomed == b.ID {
 		w.Zoomed = ""
