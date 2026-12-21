@@ -264,7 +264,7 @@ func (u *UI) sendPrefix() {
 	if err != nil {
 		return
 	}
-	p.Input(keyenc.Encode(keyenc.Key(k)))
+	p.Input(keyenc.Xterm(keyenc.Key(k)))
 }
 
 // ConfigTemplate is a client.lua listing every setting, colour, format

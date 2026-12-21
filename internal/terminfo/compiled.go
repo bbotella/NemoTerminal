@@ -20,7 +20,7 @@ const MarkerCap = "Nemo"
 
 // Revision is the value of MarkerCap in xterm-rex.ti. A test checks that
 // the two agree.
-const Revision = "1"
+const Revision = "2"
 
 // Owner says who wrote a compiled entry file.
 type Owner int

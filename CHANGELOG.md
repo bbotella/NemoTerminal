@@ -14,6 +14,13 @@ Each release's section is also its notes on GitHub.
   - A split with `--focus=false` keeps the zoom; following a pane into another window ends a zoom there on
     another pane; a swap in an inactive window leaves focus in its place; moving a window's focused pane
     within it makes that window active.
+- Keys reach programs as they do under Rex. The server encodes each key from the pane's own modes:
+  application cursor keys, modifyOtherKeys and the kitty keyboard protocol (with key releases when the
+  program asks for them), through libghostty-vt's encoder in release builds. The legacy encoding matches
+  too: Shift+Enter, Ctrl+Enter and Ctrl+Tab are told apart from Enter and Tab, F13 to F20 work, and super
+  counts as a modifier. A build without libghostty-vt has the legacy encoding only. `nemo attach` still
+  types keys as before (Ctrl+[ is Escape). The `xterm-rex` terminfo entry gives modified F3 its new
+  sequence (`CSI 13 ; mods ~`) and is now revision 2.
 - Homebrew: `brew install bbotella/tap/nemo` installs nemo from the release archives, with bash, zsh
   and fish completions. The tap picks up each release by itself; `tools/release/formula.sh` writes the
   formula.

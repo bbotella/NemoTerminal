@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bbotella/NemoTerminal/internal/keyenc"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
@@ -92,7 +93,7 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		if err := eventPayload(ev.Type, ev.Payload, &k); err != nil {
 			return nil, err
 		}
-		bs = keyenc.Encode(k)
+		bs = t.keyBytes(k)
 	case "mouse":
 		var m mouseEvent
 		if err := eventPayload(ev.Type, ev.Payload, &m); err != nil {
@@ -145,6 +146,18 @@ func (t *termBlock) modesOn(nums ...int) map[int]bool {
 		}
 	}
 	return out
+}
+
+// keyBytes encodes a key event for the block's program from its terminal's
+// modes: with the terminal's own encoder when it has one (libghostty-vt),
+// else with keyenc (TERM-KEY-001).
+func (t *termBlock) keyBytes(k keyenc.Key) []byte {
+	if e, ok := t.vt.(vt.KeyEncoder); ok {
+		if bs, ok := e.EncodeKey(k); ok {
+			return bs
+		}
+	}
+	return keyenc.EncodeModes(k, keyenc.Modes{CursorKeys: t.modesOn(1)[1]})
 }
 
 // focusBytes records whether the block has focus and returns the report a

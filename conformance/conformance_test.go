@@ -143,6 +143,12 @@ func TestScenarios(t *testing.T) {
 			if cond == "nativesnapshot" {
 				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
 			}
+			// [kittykeys] holds when the server encodes keys with the
+			// kitty keyboard protocol: the reference, or a nemo built
+			// with libghostty-vt (TERM-KEY-001).
+			if cond == "kittykeys" {
+				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
+			}
 			return false, fmt.Errorf("unknown condition %q", cond)
 		},
 		Setup: func(env *testscript.Env) error {

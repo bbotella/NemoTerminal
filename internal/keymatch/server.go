@@ -69,7 +69,7 @@ func PerformServer(ctx context.Context, c *clientcore.Conn, sessionID, blockID s
 		}
 		_ = json.Unmarshal(b.Args, &args)
 		if ev, err := clientcore.ParseKey(args.Key); err == nil {
-			return keyenc.Encode(keyenc.Key(ev))
+			return keyenc.Xterm(keyenc.Key(ev))
 		}
 	default:
 		req := map[string]any{"action": b.Action, "session_id": sessionID, "block_id": blockID}

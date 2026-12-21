@@ -185,7 +185,10 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 		return nil, perr
 	}
 	// TERM-KEY-001: only the last key of a sequence reaches the program.
-	if bs := keyenc.Encode(*req.Key); len(bs) > 0 && b.term != nil {
+	if b.term == nil {
+		return o("handled", false), nil
+	}
+	if bs := b.term.keyBytes(*req.Key); len(bs) > 0 {
 		if _, err := b.term.write(bs); err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}

@@ -190,7 +190,7 @@ func (e Event) Used() bool { return e.Kind == Perform && e.Result.Kind == keymat
 // the program in the pane did not ask for that protocol.
 func (e Event) PaneBytes() []byte {
 	if kitty(e.Raw) {
-		return keyenc.Encode(e.Key)
+		return keyenc.Xterm(e.Key)
 	}
 	return e.Raw
 }

@@ -1,0 +1,10 @@
+# covers: TERM-KEY-001
+# With event types enabled the program reads both press and release.
+# The cvt engine has no kitty keyboard protocol.
+[!kittykeys] skip
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "\033[>3uREADY\r\n"; exec cat -v'
+until 5s READY cli capture -s work
+cli send-key -s work up
+cli send -s work END
+until 5s END cli capture -s work
+stdout '\^\[\[1;1:1A\^\[\[1;1:3AEND'

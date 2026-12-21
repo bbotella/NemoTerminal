@@ -40,7 +40,7 @@ per name.
 ### TI-ENTRY-003: nemo's build is marked
 Verification: unit
 Source: nemo-choice. The entry carries the extended string capability `Nemo`, whose value is the entry's
-revision (`1` today; raised whenever the entry changes in a way worth telling apart). It describes no
+revision (`2` today; raised whenever the entry changes in a way worth telling apart). It describes no
 terminal feature, and programs ignore it. A compiled file is nemo's when its extended capabilities, read
 in the compiled format of term(5) (the legacy one or the one with 32-bit numbers), include `Nemo`;
 anything else that exists under the name (another program's build, a file that is not an entry, a

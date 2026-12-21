@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bbotella/NemoTerminal/internal/keyenc"
 	"github.com/bbotella/NemoTerminal/third_party/cvt"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -66,6 +67,13 @@ type Terminal interface {
 	Snapshot() []byte
 	// Close releases the emulator; pending replies are dropped.
 	Close() error
+}
+
+// KeyEncoder is a Terminal that turns key events into input bytes itself,
+// from its own modes (TERM-KEY-001). EncodeKey reports false when it cannot
+// encode the event; the caller then uses keyenc.
+type KeyEncoder interface {
+	EncodeKey(k keyenc.Key) ([]byte, bool)
 }
 
 // Options configure a new Terminal.

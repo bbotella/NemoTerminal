@@ -1,0 +1,8 @@
+# covers: TERM-KEY-001 CLI-IO-003
+# Modified Return and Tab remain distinct from the plain keys.
+cli new work --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat -v'
+until 5s READY cli capture -s work
+cli send-key -s work shift+enter ctrl+enter ctrl+tab
+cli send -s work END
+until 5s END cli capture -s work
+stdout '\^\[\[27;2;13~\^\[\[27;5;13~\^\[\[27;5;9~END'

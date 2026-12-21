@@ -124,8 +124,15 @@ while an input write is pending (backpressure), so a slow program never ends an 
 ### TERM-KEY-001: client.key
 Verification: diff
 `client.key` with `key {key, mods, text, unshifted_codepoint, action}` encodes a press as the bytes a
-terminal sends, using legacy encoding unless the program enabled the kitty keyboard protocol. Releases send
-nothing in legacy mode. The response is `{"handled":false}` when no Lua function took the key first
+terminal sends, from the modes the pane's program set: application cursor keys (`ESC [ ? 1 h` turns
+unmodified arrows into `ESC O A` and so on), modifyOtherKeys, and the kitty keyboard protocol flags it
+pushed, with which releases and repeats are reported too when it asked for event types. Without them,
+releases send nothing and the legacy encoding applies: modifiers on cursor and function keys are a
+parameter (super counts), Enter, Tab and Escape with modifiers that have no plain form are
+`CSI 27 ; mods ; code ~` (Shift+Enter is `ESC [ 27 ; 2 ; 13 ~`), F13 to F20 have codes of their own, and
+a key without `text` sends a control code only for Ctrl (never with Shift), or ESC and the key for Alt.
+`block.event` key events are encoded the same way. The libghostty-vt engine uses that library's encoder;
+the cvt engine has the legacy encoding only, checked against it key by key. The response is `{"handled":false}` when no Lua function took the key first
 (KEY-FN-001 in 012-config-lua).
 
 ### TERM-EVENT-001: block.event
