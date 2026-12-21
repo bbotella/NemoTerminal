@@ -2,8 +2,14 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.4.0
 
+Changes that can break a script:
+- `send-key` and the API now encode keys as Rex does: `ctrl+[`, `ctrl+i`, `ctrl+m` and `ctrl+-` sent
+  without text send nothing (send `escape`, `tab` and `enter` instead), Shift+Enter, Ctrl+Enter and
+  Ctrl+Tab are no longer plain Enter and Tab, and modified F3 is `CSI 13 ; mods ~`.
+
+Other changes:
 - Focus and layers follow Rex more closely, from an outside compatibility report and further probing of
   Rex 1.0.1:
   - Closing the last shown pane of a window with minimized layers no longer leaves it without a focused
@@ -20,8 +26,9 @@ Each release's section is also its notes on GitHub.
   too: Shift+Enter, Ctrl+Enter and Ctrl+Tab are told apart from Enter and Tab, F13 to F20 work, and super
   counts as a modifier. A build without libghostty-vt has the legacy encoding only. `nemo attach` still
   types keys as before (Ctrl+[ is Escape), but `send-key` and the API follow Rex: `ctrl+[`, `ctrl+i`,
-  `ctrl+m` and `ctrl+-` without text send nothing, so scripts should send `escape`, `tab` and `enter`. The `xterm-rex` terminfo entry gives modified F3 its new
-  sequence (`CSI 13 ; mods ~`) and is now revision 2.
+  `ctrl+m` and `ctrl+-` without text send nothing, so scripts should send `escape`, `tab` and `enter`.
+  The `xterm-rex` terminfo entry gives modified F3 its new sequence (`CSI 13 ; mods ~`) and is now
+  revision 2; run `nemo terminfo setup` again to install it.
 - Mouse reports match Rex: under mode 1016 they give pixel positions (the cell's centre, from the cell
   size of the last resize), motion within the cell of the last report is not repeated, and a wheel event
   on both axes reports the vertical one only.
