@@ -72,7 +72,8 @@ blocks, a block equal to its anchor, a ratio out of range, and unknown `directio
 `bad_request`; a block not in the session is `not_found`. Within one window, focus and zoom do not
 change, except that moving the window's focused block makes the window active. When the block moves to
 another window: the window it leaves loses a zoom on it, and if the block was focused there, focus passes
-to the block before it in its layer's layout order, else the one after it;
+to the shown block before it in pane order (the tiled layer, then the floating layers from the back), else
+the shown one after it, and that block does not join the window's focus history (TREE-LAYER-004, observed);
 a window left empty is closed (`window_closed`, then `active_window_changed` when it was active). If the
 moved block was its window's focused block, it is focused in the new window, a zoom there on another
 block ends, and the new window becomes active. The reply is `{"created_split_id",

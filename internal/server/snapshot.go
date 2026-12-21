@@ -111,7 +111,7 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		}
 		if w.find(w.Focused) == nil {
 			w.Focused = ""
-			w.refocus()
+			w.refocus(nil)
 		}
 		// A zoomed block that did not come back has no zoom (FS-BLOCK-002);
 		// a floating one saved before the two zooms were apart moves over.

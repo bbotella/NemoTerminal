@@ -424,7 +424,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		return o("created_split_id", created, "revision", s.bump(sess)), nil
 	}
 	wasFocused := src.Focused == b.ID
-	beside := src.leafBeside(b.ID)
+	beside := src.paneBeside(b.ID)
 	removed, _ := detachLeaf(src, b.ID)
 	if src != dst {
 		// The window the block leaves (LAYOUT-MOVE-001).
@@ -436,10 +436,12 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 			}
 			s.dropEmptyWindow(sess, src, want)
 		} else if wasFocused && beside != nil {
-			// The block before it in its layer, else the one after.
+			// The shown block before it in pane order, else the one after;
+			// it does not join the history (observed).
 			src.Focused = beside.ID
+			src.noted = beside.ID
 		} else if wasFocused {
-			src.refocusShown() // its floating layer went (TREE-LAYER-004)
+			src.refocusShown() // nothing else is shown (TREE-LAYER-004)
 		}
 	}
 	created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)

@@ -1,7 +1,8 @@
-# covers: TREE-M-CLOSE-001 TREE-LAYER-004
-# Focus history holds only the focus requests set, and closing a block goes
-# back to the newest one left even when its layer is minimized; closing a
-# layer or minimizing goes to the newest one still shown.
+# covers: TREE-M-CLOSE-001 TREE-LAYER-004 LAYOUT-MOVE-001
+# Where focus goes when it has to move: closing a block goes back to the
+# newest focused block left, even when its layer is minimized; minimizing or
+# closing a layer goes to the layer focused before it, on the block focused
+# there last; a block moving away leaves focus beside it in pane order.
 cli new one --shell=none --json -- /bin/sleep 60
 stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
 cli split -s one --shell=none --json -- /bin/sleep 60
@@ -71,4 +72,62 @@ stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
 cli focus -s four $D
 cli block close -s four $D
 cli api call -s four session.view
+stdout '"focused_block_id": *"'$B'"'
+
+# Focus that falls back to a block outside the history when a layer is
+# minimized joins it.
+cli new five --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s five -b $A --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s five -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s five session.float_block '{"block_id":"'$A'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LA '"(layer:[0-9a-f-]+)"'
+cli api call -s five session.set_layer_state '{"layer_id":"'$LA'","state":"minimized"}'
+cli move -s five $E left $B
+cli split -s five -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s five $D
+cli block close -s five $D
+cli api call -s five session.view
+stdout '"focused_block_id": *"'$B'"'
+stdout -count=1 minimized
+
+# Minimizing: the layer focused before C's is the tiled one, and the block
+# focused there last (C) has left it, so its first block gets focus; B's
+# layer never had focus.
+cli new six --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s six --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s six --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s six session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli api call -s six session.float_block '{"block_id":"'$B'","bounds":[0.1,0.1,0.4,0.4]}'
+cli api call -s six session.set_layer_state '{"layer_id":"'$LC'","state":"minimized"}'
+cli api call -s six session.view
+stdout '"focused_block_id": *"'$A'"'
+
+# Moving away: the shown block before it in pane order, across layers, which
+# does not join the history.
+cli new seven --json --shell=none -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s seven -b $A --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s seven -b $B --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s seven -b $C --focus=false --json --shell=none -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s seven session.float_block '{"block_id":"'$A'","bounds":[0.1,0.1,0.4,0.4]}'
+cli window new -s seven --json --shell=none -- /bin/sleep 60
+stdoutvar X '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s seven $A
+cli move -s seven $A right $X
+cli api call -s seven session.view
+stdout '"focused_block_id": *"'$D'"'
+cli focus -s seven $C
+cli block close -s seven $C
+cli api call -s seven session.view
 stdout '"focused_block_id": *"'$B'"'

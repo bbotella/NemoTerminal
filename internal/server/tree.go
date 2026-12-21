@@ -517,6 +517,7 @@ func removeBlock(w *Window, b *Block) bool {
 	if n == nil {
 		return false
 	}
+	beside := w.paneBeside(b.ID)
 	p := n.parent
 	if p == nil {
 		// The block was a whole layout: the tiled one empties, a floating
@@ -528,7 +529,7 @@ func removeBlock(w *Window, b *Block) bool {
 		}
 		w.unzoom(b.ID)
 		if w.Focused == b.ID && !w.empty() {
-			w.refocus()
+			w.refocus(beside)
 		}
 		return w.empty()
 	}
@@ -543,7 +544,7 @@ func removeBlock(w *Window, b *Block) bool {
 		p.Before.parent, p.After.parent = p, p
 	}
 	if w.Focused == b.ID {
-		w.refocus() // the newest focused block left (TREE-M-CLOSE-001)
+		w.refocus(beside) // the newest focused block left (TREE-M-CLOSE-001)
 	}
 	w.unzoom(b.ID)
 	return false

@@ -21,9 +21,11 @@ Each release's section is also its notes on GitHub.
     or swapped between the tiled layer and a floating one loses its zoom, and a swap in an inactive
     window ends the zoom it moves focus away from. The terminal UI shows the zoomed pane under the
     floating layers while one of them has focus.
-  - Closing the focused pane focuses the newest focused pane left even when its layer is minimized,
-    and shows that layer; focus that moved because a layer was minimized or closed no longer counts as
-    recently focused.
+  - Where focus goes when it has to move matches Rex: closing the focused pane goes back to the newest
+    focused pane left even when its layer is minimized, and shows that layer (else to the pane beside
+    it); minimizing or closing the focused pane's layer goes back to the layer focused before it, on
+    the pane focused there last; a focused pane moved to another window leaves focus on the pane before
+    it in pane order, across layers.
 
 ## 0.4.0
 

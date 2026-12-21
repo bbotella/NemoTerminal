@@ -782,13 +782,16 @@ or `minimized` (else `input: validating: state must be 'normal' or 'minimized'`)
 most recently focused block (else its first) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
-in a minimized layer shows the layer again. Each window remembers the blocks requests focused, newest
-first, and the blocks focus moved to when the focused one closed; a block that focus moved to because the
-focused one's layer was minimized or closed, or its last block moved away, does not join that history
-until a request focuses it (observed). When the focused block's layer is minimized, focus moves to the most recently
-focused block still shown, and so it does when the layer is closed or its last block moves to another
-window. When the focused block is closed,
-focus moves to the most recently focused block left, and its layer is shown if it was minimized.
+in a minimized layer shows the layer again. Each window keeps a focus history, newest first, of the blocks
+that had focus, and also remembers which of its layers had focus most recently and, for each layer, the
+block that had focus there last. Where focus goes when it has to move, all observed:
+- the focused block's layer is minimized or closed: the shown layer that had focus most recently, on the
+  block that had focus there last, or on its first block when that one has left the layer; else the
+  first tiled block, else the first block of the front-most shown layer;
+- the focused block moves to another window: see LAYOUT-MOVE-001 (pane order, not the history);
+- the focused block is closed: the most recently focused block left, its layer shown again if it was
+  minimized, else the shown block before it in pane order (the tiled layer, then the floating layers from
+  the back), else the shown one after it, else as for minimizing.
 A window's focused block is never left in a minimized layer: whatever puts focus there (a zoom, a split,
 a move or a swap) shows the layer again. When the last shown block of a window closes while minimized
 layers remain, the most recently focused of their blocks (else the first block of the front-most one) is
