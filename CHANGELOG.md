@@ -2,8 +2,16 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.5.0
 
+Changes that can break a script:
+- A command without a target can reach a different pane than before, since focus now moves as Rex
+  moves it: closing the active window returns to the window used before it, `zoom --off PANE` focuses
+  that pane, and closing, minimizing or moving the focused pane sends focus where Rex sends it.
+- A working directory that does not exist no longer fails the request; the program starts in the home
+  directory, as under Rex.
+
+Other changes:
 - A program started without a shell is found as Rex finds it, from a second outside compatibility
   report: a path such as `./bin/tool` from the pane's working directory, a bare name in the pane's own
   `PATH` (with `--env`), not the server's. `PWD` names the pane's working directory, and a working
