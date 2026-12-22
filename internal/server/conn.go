@@ -136,10 +136,8 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 
 	c := &conn{srv: s, id: proto.NewID("client"), principal: principal, connected: time.Now(), info: info, token: token, ws: ws}
 	c.cond = sync.NewCond(&c.mu)
-	if err := ws.Write(ctx, websocket.MessageText, welcome(c.id, false)); err != nil {
-		ws.CloseNow()
-		return
-	}
+	// The client joins before its welcome goes out, so an event sent once
+	// it holds the welcome reaches it: events queue until serve runs.
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
@@ -147,6 +145,15 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 		return
 	}
 	s.conns[c] = true
+	s.mu.Unlock()
+	if err := ws.Write(ctx, websocket.MessageText, welcome(c.id, false)); err != nil {
+		s.mu.Lock()
+		delete(s.conns, c)
+		s.mu.Unlock()
+		ws.CloseNow()
+		return
+	}
+	s.mu.Lock()
 	s.announceClient(c, true)
 	s.mu.Unlock()
 	c.serve(ctx, ws)
