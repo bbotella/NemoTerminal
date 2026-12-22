@@ -63,6 +63,9 @@ type Layer struct {
 	Bounds    [4]float64 `json:"bounds"`
 	Minimized bool       `json:"minimized,omitempty"`
 	Root      *Node      `json:"root"`
+	// Focused is the layer's block that had focus last, which showing
+	// the layer focuses again.
+	Focused string `json:"focused_block_id,omitempty"`
 }
 
 // Node is a leaf (Block set) or a split.

@@ -194,7 +194,7 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 		}
 	}
 	if w.Focused != "" && w.find(w.Focused) == nil && !w.empty() {
-		w.refocusShown() // as observed, unlike a closed block
+		w.refocus(nil) // as for a closed block, a minimized layer included (observed)
 	}
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
@@ -369,7 +369,7 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 		}
 		// The layer's most recently focused block, else its first.
 		focus := l.Root.leaves(nil)[0]
-		for _, id := range append([]string{w.Focused}, w.recent...) {
+		for _, id := range append([]string{w.Focused, w.last[l.ID]}, w.recent...) {
 			if n := l.Root.find(id); n != nil {
 				focus = n.Block
 				break

@@ -264,3 +264,48 @@ func TestRestoreLayers(t *testing.T) {
 		t.Errorf("layers not restored: %s", b2)
 	}
 }
+
+// A floating layer's last focused block outlives a restart: showing the
+// layer again focuses it.
+//
+// covers: TREE-LAYER-004, PERSIST-RESTORE-001
+func TestRestoreLayerFocus(t *testing.T) {
+	dir := shortDir(t)
+	ts, stop := runServer(t, dir, true)
+	c := dial(t, ts)
+	sleep := func() *layout {
+		return &layout{Block: &blockSpec{Options: map[string]any{"command": []string{"/bin/sleep", "60"}}}}
+	}
+	cr := c.createSession("work", sleep())
+	sid, a := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	split := func(anchor string) string {
+		var r struct {
+			BlockIDs []string `json:"block_ids"`
+		}
+		c.call("session.new_split", map[string]any{"session_id": sid, "anchor_id": anchor, "direction": "horizontal", "side": "after",
+			"layout": sleep()}, &r)
+		return r.BlockIDs[0]
+	}
+	cID := split(a)
+	var fl struct {
+		LayerID string `json:"layer_id"`
+	}
+	c.call("session.float_block", map[string]any{"session_id": sid, "block_id": cID, "bounds": []float64{0.1, 0.1, 0.4, 0.4}}, &fl)
+	d := split(cID)
+	for _, id := range []string{d, a} {
+		c.call("session.focus_block", map[string]any{"session_id": sid, "block_id": id}, nil)
+	}
+	time.Sleep(2 * saveDelay)
+	c.Close()
+	stop()
+
+	ts2, _ := runServer(t, dir, true)
+	c2 := dial(t, ts2)
+	c2.attach(sid)
+	c2.call("session.set_layer_state", map[string]any{"session_id": sid, "layer_id": fl.LayerID, "state": "normal", "focus": true}, nil)
+	v := inspect(c2, sid)
+	b, _ := json.Marshal(v)
+	if !strings.Contains(string(b), `"focused_block_id":"`+d+`"`) {
+		t.Fatalf("after restart, showing the layer focused other than %s: %s", d, b)
+	}
+}

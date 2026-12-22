@@ -104,6 +104,14 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 			}
 			if root := s.restoreNode(pl.Root, nil, w, sess); root != nil {
 				w.Floating = append(w.Floating, &Layer{ID: pl.ID, Bounds: rect(pl.Bounds), Minimized: pl.Minimized, Root: root})
+				// The layer's last focused block outlives a restart
+				// (TREE-LAYER-004, observed); a gone one is left out.
+				if pl.Focused != "" && root.find(pl.Focused) != nil {
+					if w.last == nil {
+						w.last = map[string]string{}
+					}
+					w.last[pl.ID] = pl.Focused
+				}
 			}
 		}
 		if w.empty() {
@@ -297,7 +305,8 @@ func (s *Server) saveSnapshot() {
 			pw := persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
 				Focused: w.Focused, Zoomed: w.Zoomed, FloatZoomed: w.FloatZoomed, Root: node(w.Root)}
 			for _, l := range w.Floating {
-				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root)})
+				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root),
+					Focused: w.last[l.ID]})
 			}
 			ps.Windows = append(ps.Windows, pw)
 		}

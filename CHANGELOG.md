@@ -10,6 +10,11 @@ From a fourth, wider outside compatibility report:
   as Rex does, so `-c current/..` no longer starts a program from the wrong directory.
 - Moving a tab to another session activates the tab that takes its place (else the new last one) in the
   session it left, as Rex does, instead of the most recently used one.
+- Closing a floating layer focuses the pane that had focus most recently, showing its layer again if it
+  was minimized, as closing a pane does in Rex.
+- Undoing the close of a floating pane keeps the zoom of the tiled pane under it.
+- A floating layer remembers its last focused pane across a restart, so bringing the layer back focuses
+  that pane, as in Rex.
 - `block call reset` clears the program's status records, as a reset the program asks for does.
 - Setting a split ratio, or a session, window or pane label, to the value it already has changes
   nothing: no new revision and no event.

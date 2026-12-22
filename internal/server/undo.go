@@ -238,8 +238,13 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 			w.Focused = e.blocks[0].ID
 		}
 	} else {
-		// A block comes back focused, and the window's zoom ends.
-		w.Zoomed, w.FloatZoomed = "", ""
+		// A block comes back focused. A floating zoom ends, and the tiled
+		// zoom too when the block comes back into the tiled layer
+		// (observed).
+		w.FloatZoomed = ""
+		if w.Root.find(e.blocks[0].ID) != nil {
+			w.Zoomed = ""
+		}
 		w.Focused = e.blocks[0].ID
 	}
 	if sess.Active != w.ID || e.kind == "window" {

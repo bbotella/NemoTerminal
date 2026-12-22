@@ -1,0 +1,20 @@
+# covers: TREE-UNDO-004 TREE-LAYER-006
+# Closing C in the background and bringing it back keeps the tiled zoom.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $B --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli zoom -s work $A --on
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$C'","undoable":true}'
+ctl call w client.undo_close '{}'
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$C'"'
+stdout '"tiled_zoomed_block_id": *"'$A'"'
