@@ -264,9 +264,14 @@ func (w *Window) refocusShown() {
 		}
 		return
 	}
-	// A tiled zoom shows only its block (observed).
+	// A tiled zoom shows only its block, else the tiled block that had
+	// focus last, which a restart keeps (observed).
 	if w.Root.find(w.Zoomed) != nil {
 		w.Focused = w.Zoomed
+		return
+	}
+	if id := w.last[w.LayerID]; id != "" && w.Root.find(id) != nil {
+		w.Focused = id
 		return
 	}
 	if bs := w.Root.leaves(nil); len(bs) > 0 {

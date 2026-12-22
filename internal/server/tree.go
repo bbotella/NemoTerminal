@@ -339,6 +339,7 @@ func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
 	if sess.Active == w.ID {
+		s.noteFocus(c, sess)                     // recorded all the same (observed)
 		return o("revision", sess.Revision), nil // nothing changes (LAYOUT-FOCUS-001)
 	}
 	sess.Active = w.ID

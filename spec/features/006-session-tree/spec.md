@@ -314,7 +314,7 @@ Each kind's completions follow the previous kind's, as `kinds` lists them. Withi
 without regard to case, labels that differ only in case in byte order (`EDIT`, `Edit`, `edit`; observed);
 then positions, in numeric order; then short IDs, in text order. Equal values keep
 the order of the tree (sessions in order, then windows, then panes), except that equal pane labels are
-ordered by their window's position, with detached panes last.
+ordered by when their windows were made, with detached panes last.
 
 Sessions are completed from every session; clients from every client. Windows and panes come from the part
 of the tree the scope or context selects, as in `target.resolve`, detached panes included unless a window
@@ -790,15 +790,16 @@ that had focus, and also remembers which of its layers had focus most recently a
 block that had focus there last. Where focus goes when it has to move, all observed:
 - the focused block's layer is minimized: the shown layer that had focus most recently, on the
   block that had focus there last, or on its first block when that one has left the layer; else the
-  tiled zoom, else the first tiled block, else the first block of the front-most shown layer;
+  tiled zoom, else the tiled block that had focus last, else the first tiled block, else the first block of
+  the front-most shown layer;
 - the focused block moves to another window: see LAYOUT-MOVE-001 (pane order, not the history);
 - the focused block is closed, or its layer is: the most recently focused block left, its layer shown again if it was
   minimized, else the shown block before it in pane order (the tiled layer, then the floating layers from
   the back; under a tiled zoom, a floating block sees only the zoomed tiled block), else the shown one
   after it, else as for minimizing.
 The history is not saved: after a restart a window starts with none, so the pane order decides. Each
-floating layer's last focused block is saved, so showing the layer with `focus` after a restart focuses it
-again (observed).
+layer's last focused block is saved, and which layers had focus most recently, so showing a floating layer with `focus` after a restart focuses it
+again, and focus that falls back to the tiled layer goes to its last focused block (observed).
 A window's focused block is never left in a minimized layer: whatever puts focus there (a zoom, a split,
 a move or a swap) shows the layer again. When the last shown block of a window closes while minimized
 layers remain, the most recently focused of their blocks (else the first block of the front-most one) is

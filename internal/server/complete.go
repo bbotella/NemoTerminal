@@ -5,7 +5,7 @@ package server
 
 import (
 	"encoding/json"
-	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,6 +79,16 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 		if !ok {
 			return nil
 		}
+		// Equal pane labels go in the order their windows were made,
+		// which the time-ordered window IDs give; detached panes come
+		// last (observed).
+		var made []string
+		for _, sess := range sessions {
+			for _, w := range sess.Windows {
+				made = append(made, w.ID)
+			}
+		}
+		slices.Sort(made)
 		for _, sess := range sessions {
 			for wi, w := range sess.Windows {
 				if inWindow != nil && w != inWindow {
@@ -89,12 +99,13 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 					continue
 				}
 				for _, b := range w.blocks() {
-					add(blockTarget(sess, w, wi+1, b, named), b.ID, b.Label, 0, wi+1)
+					rank, _ := slices.BinarySearch(made, w.ID)
+					add(blockTarget(sess, w, wi+1, b, named), b.ID, b.Label, 0, rank)
 				}
 			}
 			if kind == "block" && inWindow == nil {
 				for _, b := range sess.Detached {
-					add(blockTarget(sess, nil, 0, b, named), b.ID, b.Label, 0, math.MaxInt)
+					add(blockTarget(sess, nil, 0, b, named), b.ID, b.Label, 0, len(made))
 				}
 			}
 		}

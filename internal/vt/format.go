@@ -1039,7 +1039,11 @@ func (t *cvtTerm) snapshotRows(b *strings.Builder) {
 func clearBytes(x, y int) []byte {
 	var b strings.Builder
 	if y > 0 {
-		fmt.Fprintf(&b, "\x1b[H\x1b[%dM", y)
+		// Down and back up by the same count ends on the region's top
+		// row when the cursor started at or below it, else on row 1, as
+		// a cursor-up from where it was would (observed).
+		fmt.Fprintf(&b, "\x1b[H\x1b[%dM\x1b[%dB\x1b[%dA\x1b[%dG\x1b[3J", y, y, y, x+1)
+		return []byte(b.String())
 	}
 	fmt.Fprintf(&b, "\x1b[1;%dH\x1b[3J", x+1)
 	return []byte(b.String())

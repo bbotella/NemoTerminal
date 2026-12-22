@@ -309,3 +309,46 @@ func TestRestoreLayerFocus(t *testing.T) {
 		t.Fatalf("after restart, showing the layer focused other than %s: %s", d, b)
 	}
 }
+
+// TestRestoreTiledFocus: after a restart, closing the focused floating layer
+// returns focus to the tiled block that had it last, not to the first one.
+func TestRestoreTiledFocus(t *testing.T) {
+	dir := shortDir(t)
+	ts, stop := runServer(t, dir, true)
+	c := dial(t, ts)
+	sleep := func() *layout {
+		return &layout{Block: &blockSpec{Options: map[string]any{"command": []string{"/bin/sleep", "60"}}}}
+	}
+	cr := c.createSession("work", sleep())
+	sid, a := cr.SessionID, cr.InitialWindows[0].BlockIDs[0]
+	split := func(anchor string) string {
+		var r struct {
+			BlockIDs []string `json:"block_ids"`
+		}
+		c.call("session.new_split", map[string]any{"session_id": sid, "anchor_id": anchor, "direction": "horizontal", "side": "after",
+			"layout": sleep()}, &r)
+		return r.BlockIDs[0]
+	}
+	b := split(a)
+	cID := split(b)
+	var fl struct {
+		LayerID string `json:"layer_id"`
+	}
+	c.call("session.float_block", map[string]any{"session_id": sid, "block_id": cID, "bounds": []float64{0.1, 0.1, 0.4, 0.4}}, &fl)
+	for _, id := range []string{b, cID} {
+		c.call("session.focus_block", map[string]any{"session_id": sid, "block_id": id}, nil)
+	}
+	time.Sleep(2 * saveDelay)
+	c.Close()
+	stop()
+
+	ts2, _ := runServer(t, dir, true)
+	c2 := dial(t, ts2)
+	c2.attach(sid)
+	c2.call("session.close_layer", map[string]any{"session_id": sid, "layer_id": fl.LayerID}, nil)
+	v := inspect(c2, sid)
+	js, _ := json.Marshal(v)
+	if !strings.Contains(string(js), `"focused_block_id":"`+b+`"`) {
+		t.Fatalf("after restart, closing the layer focused other than %s: %s", b, js)
+	}
+}

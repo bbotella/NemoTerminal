@@ -25,6 +25,15 @@ From a fourth, wider outside compatibility report:
 - `block call reset` clears the program's status records, as a reset the program asks for does.
 - Setting a split ratio, or a session, window or pane label, to the value it already has changes
   nothing: no new revision and no event.
+- A program named through a link's `..` (`../src/tool` from `current`) must also exist at the cleaned
+  path, else it does not start, as in Rex.
+- Focusing the tab or pane that has the focus already records it in `focus_history`, as in Rex; nemo's own
+  client no longer records a visit each time it follows a session's view.
+- After a restart, focus that falls back to the tiled layer (closing the focused floating layer) goes to its
+  last focused pane, and the order in which layers had focus is kept, as in Rex.
+- After `block call clear` with a scroll region that does not start on row 1, the cursor ends on the
+  region's top row when it was at or below it, as in Rex.
+- Completions with the same pane label come in the order their tabs were made, across sessions, as in Rex.
 
 ## 0.6.0
 

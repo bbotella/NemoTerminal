@@ -313,11 +313,14 @@ func joinRaw(dir, rel string) string {
 
 func lookPathIn(name, dir, pathEnv string) (string, error) {
 	if strings.Contains(name, "/") {
-		p := name
+		// The program must exist at the cleaned path, but runs from the
+		// raw one, whose ".." the kernel resolves after a link (observed:
+		// the reference checks one and starts the other).
+		p, check := name, filepath.Clean(name)
 		if !filepath.IsAbs(p) {
-			p = joinRaw(dir, p)
+			p, check = joinRaw(dir, p), filepath.Join(dir, p)
 		}
-		if err := executable(p); err != nil {
+		if err := executable(check); err != nil {
 			return "", fmt.Errorf("executable %q cannot be run: %v", name, err)
 		}
 		return p, nil

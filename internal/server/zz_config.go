@@ -301,27 +301,16 @@ func (ic inprocCaller) Call(ctx context.Context, method string, payload any) (js
 }
 
 // focusedBlock returns the focused block of a session's active window.
+// It reads the tree directly: unlike session.view it records nothing in
+// the focus history.
 func (s *Server) focusedBlock(c *conn, sessionID string) (string, *proto.Error) {
-	raw, _ := json.Marshal(map[string]string{"session_id": sessionID})
-	res, perr := s.dispatch(c, "session.view", raw)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, perr := s.session(sessionID)
 	if perr != nil {
 		return "", perr
 	}
-	b, _ := json.Marshal(res)
-	var v struct {
-		Active  string `json:"active_window_id"`
-		Windows []struct {
-			ID      string `json:"window_id"`
-			Focused string `json:"focused_block_id"`
-		} `json:"windows"`
-	}
-	_ = json.Unmarshal(b, &v)
-	for _, w := range v.Windows {
-		if w.ID == v.Active {
-			return w.Focused, nil
-		}
-	}
-	return "", nil
+	return focusOf(sess), nil
 }
 
 func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Error) {

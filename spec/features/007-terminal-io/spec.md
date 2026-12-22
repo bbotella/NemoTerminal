@@ -12,7 +12,8 @@ missing directory is not an error). A relative `options.cwd` is taken from the s
 starts on demand runs in the home directory, `nemo-choice`), and the CLI
 sends `--cwd` as given, expanding only a leading `~/`. `PWD` names the directory it starts in, as given
 (relative too, and without resolving links), whatever `env` holds (observed). Paths are joined without
-being cleaned, so a `..` after a symbolic link goes up from where the link leads (observed). The program
+being cleaned, so a `..` after a symbolic link goes up from where the link leads; a program named with a `/`
+must exist at the cleaned path as well, else the start fails (observed). The program
 and the shell are found as the started process would find them: a name with a `/` from that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
 `env` applied; relative entries are not searched, observed), not the server's. The initial size is 80×24
 until a client sets one. The
@@ -400,7 +401,9 @@ Verification: unit
 so that the cursor's row becomes the top one, new rows at the bottom taking the current background, and erases the
 scrollback; the cursor keeps its column. While the alternate screen is active it changes nothing. Source: observed.
 nemo does it by passing escape sequences through the emulator and to attached clients: cursor home, delete as many
-lines as the cursor's row number, cursor back to its column, erase the scrollback. A scrolling region or origin mode
+lines as the cursor's row number, cursor down and back up by that count, cursor back to its column, erase the
+scrollback. Down and up leave the cursor on the region's top row when it started at or below that row, else on
+row 1 (observed). A scrolling region or origin mode
 the program set is left in place and acts on those sequences as on any output, as in the reference (observed): with
 origin mode, home is the region's top, so the rows deleted are counted from there.
 

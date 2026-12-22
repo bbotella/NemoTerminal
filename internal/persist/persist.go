@@ -52,7 +52,11 @@ type Window struct {
 	// FloatZoomed is a zoomed floating block; Zoomed is then the tiled
 	// layer's zoom (older files kept either one in Zoomed).
 	FloatZoomed string `json:"float_zoomed_block_id,omitempty"`
-	Root        *Node  `json:"root"`
+	// TiledFocused is the tiled layer's block that had focus last.
+	TiledFocused string `json:"tiled_focused_block_id,omitempty"`
+	// RecentLayers are the layers that had focus, newest first.
+	RecentLayers []string `json:"recent_layer_ids,omitempty"`
+	Root         *Node    `json:"root"`
 	// Floating are the window's floating layers, back to front.
 	Floating []Layer `json:"floating,omitempty"`
 }

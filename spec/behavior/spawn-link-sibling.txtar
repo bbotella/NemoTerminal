@@ -1,0 +1,11 @@
+# covers: TERM-SPAWN-001
+# A program found only through a link's ".." does not start: the cleaned
+# path must name it too.
+cli new work --shell=none -- /bin/sleep 60
+mkdir home/releases/v1/src
+exec /bin/ln -s releases/v1/src home/current
+chmod 755 home/releases/v1/src/runme
+! cli run -s work --keep-open --wait --shell=none -c current -- ../src/runme
+
+-- home/releases/v1/src/runme --
+echo SIBLING

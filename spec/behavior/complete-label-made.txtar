@@ -1,0 +1,13 @@
+# covers: TREE-M-COMPLETE-001
+# Equal pane labels go in the order their windows were made, not by
+# session: the second tab of work, made first, comes before Workshop's.
+cli new work --shell=none -- /bin/sleep 60
+cli window new -s work Two --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli new Workshop --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli new other --shell=none -- /bin/sleep 60
+cli block rename -s work $B shell
+cli block rename -s Workshop $C shell
+cli api call -s work target.complete '{"kinds":["block"],"prefix":"shell"}'
+stdout '(?s)"where": *"window 2 of work".*"where": *"window 1 of Workshop"'

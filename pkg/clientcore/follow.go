@@ -330,13 +330,20 @@ func (f *Follower) refetch(ctx context.Context, c *Conn, view, blocks bool) erro
 	var v *View
 	var bs []BlockInfo
 	if view {
+		// A repeated attach returns the view without the side effect of
+		// session.view, which records the session's focus in the user's
+		// focus history (LAYOUT-HISTORY-001): following a session is not
+		// visiting it.
 		cctx, cancel := context.WithTimeout(ctx, f.opts.Timeout)
-		raw, err := c.CallRaw(cctx, "session.view", map[string]string{"session_id": f.sid})
+		var att struct {
+			View json.RawMessage `json:"view"`
+		}
+		err := c.Call(cctx, "session.attach", map[string]string{"session_id": f.sid}, &att)
 		cancel()
 		if err != nil {
 			return gone(err)
 		}
-		pv, err := ParseView(raw)
+		pv, err := ParseView(att.View)
 		if err != nil {
 			return err
 		}

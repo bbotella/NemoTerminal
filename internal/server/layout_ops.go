@@ -63,10 +63,12 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 }
 
 // focusResult finishes a focus request: the revision goes up only when the
-// focus changed (LAYOUT-FOCUS-001), and the new place joins the caller's
-// focus history. Called with s.mu held.
+// focus changed (LAYOUT-FOCUS-001), and the place joins the caller's focus
+// history, also when it had the focus already (observed). Called with s.mu
+// held.
 func (s *Server) focusResult(c *conn, sess *Session, changed bool) (any, *proto.Error) {
 	if !changed {
+		s.noteFocus(c, sess)
 		return o("revision", sess.Revision), nil
 	}
 	rev := s.bump(sess)

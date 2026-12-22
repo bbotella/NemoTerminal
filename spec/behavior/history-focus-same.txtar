@@ -1,0 +1,16 @@
+# covers: LAYOUT-HISTORY-001
+# Focusing the tab that has the focus already records it.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work B --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work C --shell=none -- /bin/sleep 60
+cli new other --window X --shell=none -- /bin/sleep 60
+cli window new -s other Y --shell=none --json -- /bin/sleep 60
+stdoutvar Y '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s work $A
+cli focus -s work $B
+cli window focus -s other Y
+# Y is the newest entry, so the walk starts there and steps back to B.
+cli api call -s work focus_history.reverse '{}'
+stdout '"block_id": *"'$B'"'

@@ -1,0 +1,18 @@
+# covers: TERM-CLEAR-001
+# Outside origin mode, the cursor ends on the region's top row when it was
+# at or below that row, else on row 1, keeping its column.
+cli new a --shell=none -- /bin/sh -c 'printf "\033[2;12r\033[3;4HEND"; exec sleep 60'
+cli new b --shell=none -- /bin/sh -c 'printf "\033[4;12r\033[3;4HEND"; exec sleep 60'
+cli new c --shell=none -- /bin/sh -c 'printf "\033[4;12r\033[5;4HEND"; exec sleep 60'
+until 5s END cli capture -s a
+until 5s END cli capture -s b
+until 5s END cli capture -s c
+cli block call -s a clear '{}'
+cli block call -s b clear '{}'
+cli block call -s c clear '{}'
+cli block call -s a format '{"format":"vt","extra_cursor":true,"extra_scrolling_region":true}'
+stdout '\\u001b\[2;12r\\u001b\[2;7H"'
+cli block call -s b format '{"format":"vt","extra_cursor":true,"extra_scrolling_region":true}'
+stdout '\\u001b\[4;12r\\u001b\[1;7H"'
+cli block call -s c format '{"format":"vt","extra_cursor":true,"extra_scrolling_region":true}'
+stdout '\\u001b\[4;12r\\u001b\[4;7H"'

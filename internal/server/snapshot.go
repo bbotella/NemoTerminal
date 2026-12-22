@@ -98,6 +98,9 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		w := &Window{ID: pw.ID, Label: pw.Label, LayerID: pw.LayerID, Focused: pw.Focused, Zoomed: pw.Zoomed,
 			FloatZoomed: pw.FloatZoomed, sess: sess}
 		w.Root = s.restoreNode(pw.Root, nil, w, sess)
+		if pw.TiledFocused != "" && w.Root.find(pw.TiledFocused) != nil {
+			w.last = map[string]string{w.LayerID: pw.TiledFocused}
+		}
 		for _, pl := range pw.Floating {
 			if s.restoreDup("layer", pl.ID) {
 				continue
@@ -116,6 +119,11 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 		}
 		if w.empty() {
 			continue
+		}
+		for _, lid := range pw.RecentLayers {
+			if lid == w.LayerID || w.layer(lid) != nil {
+				w.layers = append(w.layers, lid)
+			}
 		}
 		if w.find(w.Focused) == nil {
 			w.Focused = ""
@@ -303,7 +311,8 @@ func (s *Server) saveSnapshot() {
 		ps := persist.Session{ID: sess.ID, Label: sess.Label, Active: sess.Active, Created: sess.created}
 		for _, w := range sess.Windows {
 			pw := persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
-				Focused: w.Focused, Zoomed: w.Zoomed, FloatZoomed: w.FloatZoomed, Root: node(w.Root)}
+				Focused: w.Focused, Zoomed: w.Zoomed, FloatZoomed: w.FloatZoomed, Root: node(w.Root),
+				TiledFocused: w.last[w.LayerID], RecentLayers: w.layers}
 			for _, l := range w.Floating {
 				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root),
 					Focused: w.last[l.ID]})
