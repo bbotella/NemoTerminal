@@ -17,6 +17,7 @@ func TestEncode(t *testing.T) {
 		{"ctrl+c", Key{Key: "key_c", Mods: "ctrl", UnshiftedCodepoint: 'c', Action: "press"}, "\x03"},
 		{"ctrl+shift+a", Key{Key: "key_a", Mods: "shift+ctrl", UnshiftedCodepoint: 'a', Action: "press"}, ""}, // as the reference: nothing
 		{"alt+x", Key{Key: "key_x", Mods: "alt", UnshiftedCodepoint: 'x', Action: "press"}, "\x1bx"},
+		{"option+a composed", Key{Key: "key_a", Mods: "alt", ConsumedMods: "alt", Text: "å", UnshiftedCodepoint: 'a', Action: "press"}, "å"},
 		{"text", Key{Key: "key_g", Text: "g", UnshiftedCodepoint: 'g', Action: "press"}, "g"},
 		{"shift+tab", Key{Key: "tab", Mods: "shift", Action: "press"}, "\x1b[Z"},
 		{"f5", Key{Key: "f5", Action: "press"}, "\x1b[15~"},

@@ -1,0 +1,10 @@
+# covers: TERM-KEY-001
+# Option+A already produced the text å. The client marks Alt as consumed.
+[!kittykeys] skip
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "\033[>31uREADY\r\n"; exec cat -v'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"key","payload":{"key":"key_a","text":"å","mods":"alt","consumed_mods":"alt","unshifted_codepoint":97}}}'
+cli send -s work END
+until 5s END cli capture -s work
+stdout '\^\[\[97;;229uEND'

@@ -81,17 +81,19 @@ type wrapReq struct {
 
 // paneRect is a block and its rect in its window (TREE-RECT-001 arithmetic).
 type paneRect struct {
-	id string
-	r  rect
+	id    string
+	r     rect
+	layer int // -1 for the tiled layer, else the floating layer's index (back to front)
 }
 
 // paneRects lists a window's blocks in layout order with their rects.
 func paneRects(w *Window) []paneRect {
 	var out []paneRect
+	layer := -1
 	var walk func(n LayoutNode)
 	walk = func(n LayoutNode) {
 		if n.Split == nil {
-			out = append(out, paneRect{n.BlockID, n.Rect})
+			out = append(out, paneRect{n.BlockID, n.Rect, layer})
 			return
 		}
 		walk(n.Split.Before)
@@ -100,8 +102,9 @@ func paneRects(w *Window) []paneRect {
 	if w.Root != nil {
 		walk(layoutJSON(w.Root, rect{0, 0, 1, 1}))
 	}
-	for _, l := range w.Floating {
+	for i, l := range w.Floating {
 		if !l.Minimized {
+			layer = i
 			walk(layoutJSON(l.Root, l.Bounds))
 		}
 	}
@@ -111,12 +114,13 @@ func paneRects(w *Window) []paneRect {
 // pickDirection chooses the block to focus from the block self with rect f
 // moving in dir (LAYOUT-FOCUS-002): among the other blocks lying wholly on
 // that side of f, the one whose top-left corner is nearest to f's. Ties go to
-// the first in layout order. With wrap and nothing on that side, f is moved
+// the first in layout order, except that a floating layer in front wins over
+// one behind it (observed). With wrap and nothing on that side, f is moved
 // one layer across to the opposite side and the search runs again. It
 // returns "" when nothing qualifies.
 func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool) string {
 	pick := func(f rect) string {
-		best, bestD := "", math.Inf(1)
+		best, bestD, bestL := "", math.Inf(1), -1
 		for _, p := range panes {
 			if p.id == self {
 				continue
@@ -137,8 +141,8 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 				continue
 			}
 			dx, dy := x-f[0], y-f[1]
-			if d := dx*dx + dy*dy; d < bestD {
-				best, bestD = p.id, d
+			if d := dx*dx + dy*dy; d < bestD || d == bestD && bestL >= 0 && p.layer > bestL {
+				best, bestD, bestL = p.id, d, p.layer
 			}
 		}
 		return best

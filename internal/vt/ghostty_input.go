@@ -37,7 +37,13 @@ func (g *ghosttyTerm) EncodeKey(k keyenc.Key) ([]byte, bool) {
 	}
 	_ = ev.SetAction(action)
 	_ = ev.SetKey(key)
-	_ = ev.SetMods(ghosttyMods(keyenc.ParseMods(k.Mods)))
+	// An alt the client already used to compose the text (consumed) is
+	// not a modifier of the key any more (observed).
+	mods := keyenc.ParseMods(k.Mods)
+	if keyenc.ParseMods(k.ConsumedMods).Alt && k.Text != "" {
+		mods.Alt = false
+	}
+	_ = ev.SetMods(ghosttyMods(mods))
 	_ = ev.SetConsumedMods(ghosttyMods(keyenc.ParseMods(k.ConsumedMods)))
 	_ = ev.SetComposing(k.Composing)
 	if k.Text != "" {

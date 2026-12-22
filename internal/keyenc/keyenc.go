@@ -110,6 +110,11 @@ func EncodeModes(k Key, modes Modes) []byte {
 		return nil
 	}
 	m := ParseMods(k.Mods)
+	if k.Text != "" && ParseMods(k.ConsumedMods).Alt {
+		// The client used alt to compose the text: it no longer
+		// modifies the key (observed).
+		m.Alt = false
+	}
 	p := m.param() // super counts on function keys
 	if b, ok := csiLetter[k.Key]; ok {
 		if p > 1 {

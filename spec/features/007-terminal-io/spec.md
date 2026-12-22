@@ -137,6 +137,9 @@ releases send nothing and the legacy encoding applies: modifiers on cursor and f
 parameter (super counts), Enter, Tab and Escape with modifiers that have no plain form are
 `CSI 27 ; mods ; code ~` (Shift+Enter is `ESC [ 27 ; 2 ; 13 ~`), F13 to F20 have codes of their own, and
 a key without `text` sends a control code only for Ctrl (never with Shift), or ESC and the key for Alt.
+An Alt that `consumed_mods` names for a key with `text` (Option composing a character) is not a modifier
+of the key in any encoding: the text is sent as typed, or in the kitty protocol as a key without
+modifiers (observed).
 `block.event` key events are encoded the same way. The libghostty-vt engine uses that library's encoder;
 the cvt engine has the legacy encoding only, checked against it key by key. The response is
 `{"handled":false}` when no Lua function took the key first (KEY-FN-001 in 012-config-lua).

@@ -24,7 +24,8 @@ Verification: unit
 window's focused block F, with the rects of TREE-RECT-001. The candidates are the other blocks lying
 wholly on that side of F (for `left`, a block whose right edge is at or left of F's left edge, and so on;
 the comparison is exact, without tolerance). Among them the one whose top-left corner is nearest to F's
-top-left corner wins (Euclidean distance; on a tie, the first in layout order). The candidates need not
+top-left corner wins (Euclidean distance; on a tie, the first in layout order, except that between floating blocks the one in the
+layer further in front wins, observed). The candidates need not
 overlap F. With `wrap` and no candidate, F's rect is moved one layer across (by -1 or +1 on that axis, to
 the far side) and the search runs again. With no candidate, nothing changes.
 

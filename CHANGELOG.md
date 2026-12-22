@@ -16,6 +16,9 @@ Each release's section is also its notes on GitHub.
   - `focus_history.reverse` goes back as Rex does: each pane is in the history once (a revisit moves it
     to the newest end), and going back starts from the pane focused now, so after a close, a minimize or
     a detach it no longer returns the pane already focused.
+  - Moving focus by direction onto floating panes at the same spot picks the one in front, as Rex does.
+  - A key whose Alt (Option) composed its text, such as Option+A giving `å`, sends that text instead of an
+    Alt shortcut, also under the kitty protocol and modifyOtherKeys, as Rex does.
   - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
     Rex.
 
