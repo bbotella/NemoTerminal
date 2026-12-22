@@ -1,0 +1,18 @@
+# covers: LAYOUT-RESIZE-001 TREE-REV-001
+# Repeating a resize should not announce a second view change.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl events w session_view_changed
+ctl call w session.resize_pane '{"session_id":"'$SID'","direction":"horizontal","before_block_id":"'$A'","after_block_id":"'$B'","ratio":0.36}'
+stdoutvar REV '"revision": *([0-9]+)'
+ctl call w session.resize_pane '{"session_id":"'$SID'","direction":"horizontal","before_block_id":"'$A'","after_block_id":"'$B'","ratio":0.36}'
+stdout '"revision": *'$REV'\b'
+ctl call w session.list '{}'
+ctl events w session_view_changed
+stdout -count=1 session_view_changed

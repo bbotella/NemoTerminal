@@ -1,0 +1,15 @@
+# covers: TREE-M-LABEL-001 TREE-REV-001
+# Already named Main. Reassigning it should not emit a change.
+cli new work --window Main --shell=none -- /bin/sleep 60
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdoutvar REV '"revision": *([0-9]+)'
+ctl events w session_view_changed
+cli window rename -s work Main Main
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"revision": *'$REV'\b'
+ctl events w window_label_changed session_view_changed
+! stdout changed

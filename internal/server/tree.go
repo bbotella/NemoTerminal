@@ -444,6 +444,9 @@ func (s *Server) mSetSessionLabel(c *conn, payload json.RawMessage) (any, *proto
 	if perr != nil {
 		return nil, perr
 	}
+	if sess.Label == req.Label {
+		return o("revision", sess.Revision), nil // no change, nothing announced (observed)
+	}
 	sess.Label = req.Label
 	s.emit(sess, "session_label_changed", o("label", sess.Label)) // before the view change, as observed
 	return o("revision", s.bump(sess)), nil
@@ -471,10 +474,14 @@ func (s *Server) mSetWindowLabel(c *conn, payload json.RawMessage) (any, *proto.
 	if w == nil {
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
-	w.Label = req.Label
-	if w.Label == "" {
-		w.Label = defaultWindowLabel(w.ID)
+	label := req.Label
+	if label == "" {
+		label = defaultWindowLabel(w.ID)
 	}
+	if w.Label == label {
+		return o("revision", sess.Revision), nil // no change, nothing announced (observed)
+	}
+	w.Label = label
 	s.emit(sess, "window_label_changed", o("window_id", w.ID, "label", w.Label))
 	return o("revision", s.bump(sess)), nil
 }
@@ -496,10 +503,14 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 	if perr != nil {
 		return nil, perr
 	}
-	b.Label = req.Label
-	if b.Label == "" {
-		b.Label = "shell"
+	label := req.Label
+	if label == "" {
+		label = "shell"
 	}
+	if b.Label == label {
+		return o("revision", sess.Revision), nil // no change (observed)
+	}
+	b.Label = label
 	if b.win == nil {
 		// A detached block is in no view: the revision stays
 		// (TREE-DETACHED-002).

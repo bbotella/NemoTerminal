@@ -11,8 +11,9 @@ absent, that shell itself as a login shell (`argv[0]` starting with `-`). The sh
 missing directory is not an error). A relative `options.cwd` is taken from the server's own working directory (observed; a server the CLI
 starts on demand runs in the home directory, `nemo-choice`), and the CLI
 sends `--cwd` as given, expanding only a leading `~/`. `PWD` names the directory it starts in, as given
-(relative too, and without resolving links), whatever `env` holds (observed). The program and the shell are found as the started process would find them: a name with a `/` from
-that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
+(relative too, and without resolving links), whatever `env` holds (observed). Paths are joined without
+being cleaned, so a `..` after a symbolic link goes up from where the link leads (observed). The program
+and the shell are found as the started process would find them: a name with a `/` from that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
 `env` applied; relative entries are not searched, observed), not the server's. The initial size is 80×24
 until a client sets one. The
 nemo-only option `ephemeral` does not change how the process starts (TREE-DETACHED-003).

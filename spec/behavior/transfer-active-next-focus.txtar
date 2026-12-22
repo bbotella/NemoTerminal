@@ -1,0 +1,17 @@
+# covers: LAYOUT-TRANSFER-001 TREE-M-CLOSE-001
+# Observe which program receives input in the source session after moving Beta.
+cli new work --window Alpha --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli window new -s work Beta --shell=none -- /bin/sleep 60
+cli window new -s work Gamma --shell=none -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+cli new other --shell=none -- /bin/sleep 60
+until 5s READY cli capture -s work -w Alpha
+until 5s READY cli capture -s work -w Gamma
+cli window focus -s work Alpha
+cli window focus -s work Beta
+cli window move -s work Beta --to other --focus
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -w Alpha
+! stdout ROUTE
+cli capture -s work -w Gamma
+stdout ROUTE

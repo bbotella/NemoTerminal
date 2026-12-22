@@ -261,7 +261,7 @@ func TestLookPathIn(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, path, want, err string }{
-		{"./bin/tool", "", filepath.Join(dir, "bin/tool"), ""},
+		{"./bin/tool", "", dir + "/./bin/tool", ""}, // not cleaned: ".." must follow links
 		{"bin/tool", "", filepath.Join(dir, "bin/tool"), ""},
 		{"tool", "/nonexistent:" + bin, filepath.Join(bin, "tool"), ""},
 		{"tool", "bin", "", `executable "tool" not found in PATH "bin"`},

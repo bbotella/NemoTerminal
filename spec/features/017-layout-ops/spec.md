@@ -118,8 +118,9 @@ is `{}`.
 Verification: unit
 `session.transfer_window` moves `window_id` from `session_id` to `to_session_id` (which must differ),
 before `before_window_id` or at the end. Its blocks keep running and keep their IDs, as do the window and
-its layout. The source session emits `window_closed`, `active_window_changed` when the window was active
-(with an empty payload when no window is left), `session_view_changed`, then `block_closed` for each
+its layout. The source session emits `window_closed`, `active_window_changed` when it had been the active one
+(the window that took its place becomes active, else the new last one, not the most recently used one as
+after a close, observed; an empty payload when no window is left), `session_view_changed`, then `block_closed` for each
 block. The source session stays even when it has no window left. The destination emits, per block,
 `block_created` and, when the caller is attached there, `block_owner_changed {reason: "create"}` (the
 caller becomes the owner); then `window_created`, `active_window_changed` when `focus` is true or it had

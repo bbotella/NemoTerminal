@@ -2,6 +2,18 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+From a fourth, wider outside compatibility report:
+
+- A `..` after a symbolic link in `--cwd` or in a relative program path goes up from where the link leads,
+  as Rex does, so `-c current/..` no longer starts a program from the wrong directory.
+- Moving a tab to another session activates the tab that takes its place (else the new last one) in the
+  session it left, as Rex does, instead of the most recently used one.
+- `block call reset` clears the program's status records, as a reset the program asks for does.
+- Setting a split ratio, or a session, window or pane label, to the value it already has changes
+  nothing: no new revision and no event.
+
 ## 0.6.0
 
 Changes that can break a script:

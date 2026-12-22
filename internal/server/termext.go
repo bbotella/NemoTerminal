@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bbotella/NemoTerminal/internal/osc/status"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -502,6 +503,9 @@ func (t *termBlock) reset() {
 	// RIS: the emulator's full reset, which drops the scrollback too.
 	t.inject(func() []byte { return []byte("\x1bc") })
 	t.forgetReported()
+	// The program's status records go too, as for a RIS it prints
+	// (STATUS-EVT-002, observed).
+	t.statusDrop(func(s *status.Store) []string { return s.Reset() }, "reset")
 }
 
 // parseClipboard decodes an OSC 52 body ("SELECTION;BASE64"). Only a write

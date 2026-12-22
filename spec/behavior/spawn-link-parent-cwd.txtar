@@ -1,0 +1,18 @@
+# covers: TERM-SPAWN-001 TERM-SHELL-001
+# Use the physical parent of a symlink target as the working directory.
+cli new work --shell=none -- /bin/sleep 60
+mkdir home/releases/v1/src
+exec /bin/ln -s releases/v1/src home/current
+chmod 755 home/runme
+chmod 755 home/releases/v1/runme
+cli run -s work --keep-open --wait --shell=none -c current/.. -- /bin/pwd -P
+cli capture -s work --trim --unwrap
+stdout '/releases/v1$'
+
+-- home/runme --
+#!/bin/sh
+echo ROOT
+
+-- home/releases/v1/runme --
+#!/bin/sh
+echo VERSION_1

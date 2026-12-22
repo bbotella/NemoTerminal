@@ -145,8 +145,8 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	home, _ := os.UserHomeDir()
 	dir, pwd := opts.Cwd, opts.Cwd
 	if dir != "" && !filepath.IsAbs(dir) {
-		if abs, err := filepath.Abs(dir); err == nil {
-			dir = abs
+		if wd, err := os.Getwd(); err == nil {
+			dir = joinRaw(wd, dir)
 		}
 	}
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
@@ -304,11 +304,18 @@ func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) 
 // lookPathIn finds an executable as the program's own exec would: a name
 // with a slash from dir, another one in pathEnv's absolute directories, with
 // an error that names the search path (TERM-SPAWN-001).
+// joinRaw puts rel after dir without cleaning the result: a ".." after a
+// symbolic link then goes up from where the link leads, as the kernel
+// resolves it, not lexically (TERM-SPAWN-001, observed).
+func joinRaw(dir, rel string) string {
+	return strings.TrimSuffix(dir, "/") + "/" + rel
+}
+
 func lookPathIn(name, dir, pathEnv string) (string, error) {
 	if strings.Contains(name, "/") {
 		p := name
 		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
+			p = joinRaw(dir, p)
 		}
 		if err := executable(p); err != nil {
 			return "", fmt.Errorf("executable %q cannot be run: %v", name, err)

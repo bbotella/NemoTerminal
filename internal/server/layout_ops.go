@@ -616,6 +616,9 @@ func (s *Server) mResizePane(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if split == nil || split.Direction != *req.Direction {
 		return nil, proto.Errorf("bad_request", "no %s split has block %s before it and block %s after it", *req.Direction, before.ID, after.ID)
 	}
+	if split.Ratio == *req.Ratio {
+		return o("revision", sess.Revision), nil // no change (observed)
+	}
 	split.Ratio = *req.Ratio
 	return o("revision", s.bump(sess)), nil
 }
@@ -829,8 +832,15 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	}
 	blocks := w.blocks()
 	// Leave the source session. It stays even when this was its last window
-	// (LAYOUT-TRANSFER-001).
-	s.dropEmptyWindow(src, w, "")
+	// (LAYOUT-TRANSFER-001). Unlike a close, the window that takes its
+	// place, else the new last one, becomes active (observed).
+	next := ""
+	if i := windowOrdinal(src, w) - 1; i+1 < len(src.Windows) {
+		next = src.Windows[i+1].ID
+	} else if i > 0 {
+		next = src.Windows[i-1].ID
+	}
+	s.dropEmptyWindow(src, w, next)
 	srcRev := s.bump(src)
 	for _, b := range blocks {
 		b.owner, b.lostFrom, b.queue = nil, nil, nil

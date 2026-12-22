@@ -1,0 +1,8 @@
+# covers: TERM-RESET-001 STATUS-WIRE-001 STATUS-METHOD-001
+# A running program's old status must disappear after reset.
+cli new work --shell=none -- /bin/sh -c 'printf "\033]7501;state=working:app=task:progress=25\007READY\r\n"; exec sleep 60'
+until 5s READY cli capture -s work
+until 5s working cli block call -s work program_status '{}'
+cli block call -s work reset '{}'
+cli block call -s work program_status '{}'
+stdout '"records": *\[\]'
