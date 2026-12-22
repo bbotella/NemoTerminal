@@ -22,7 +22,8 @@ Other changes, from a third outside compatibility report:
   to the newest end), and going back starts from the pane focused now, so after a close, a minimize or
   a detach it no longer returns the pane already focused. The pane such a change moves the focus to is
   recorded.
-- Moving focus by direction onto floating panes at the same spot picks the one in front, as Rex does.
+- Moving focus by direction picks, among panes at the same distance, the one in front (a floating pane
+  over a tiled one, the front floating pane over one behind it), as Rex does.
 - A key whose Alt (Option) composed its text, such as Option+A giving `å`, sends that text instead of an
   Alt shortcut, also under the kitty protocol and modifyOtherKeys, as Rex does.
 - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under

@@ -114,8 +114,9 @@ func paneRects(w *Window) []paneRect {
 // pickDirection chooses the block to focus from the block self with rect f
 // moving in dir (LAYOUT-FOCUS-002): among the other blocks lying wholly on
 // that side of f, the one whose top-left corner is nearest to f's. Ties go to
-// the first in layout order, except that a floating layer in front wins over
-// one behind it (observed). With wrap and nothing on that side, f is moved
+// the block in the layer further in front (a floating layer over the tiled
+// one, a front floating layer over one behind it), then to the first in
+// layout order (observed). With wrap and nothing on that side, f is moved
 // one layer across to the opposite side and the search runs again. It
 // returns "" when nothing qualifies.
 func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool) string {
@@ -141,7 +142,7 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 				continue
 			}
 			dx, dy := x-f[0], y-f[1]
-			if d := dx*dx + dy*dy; d < bestD || d == bestD && bestL >= 0 && p.layer > bestL {
+			if d := dx*dx + dy*dy; d < bestD || d == bestD && p.layer > bestL {
 				best, bestD, bestL = p.id, d, p.layer
 			}
 		}
