@@ -289,8 +289,8 @@ func (t *terminalLaunch) block(argv []string) map[string]any {
 		opts["interactive"] = true
 	}
 	if t.cwd != "" {
-		// A relative directory goes as it is: the server takes it from the
-		// home directory, as the reference does (TERM-SPAWN-001).
+		// A relative directory goes as it is: the server takes it from its
+		// own working directory, as the reference does (TERM-SPAWN-001).
 		opts["cwd"] = t.cwd
 		if strings.HasPrefix(t.cwd, "~/") {
 			if abs, err := absPath(t.cwd); err == nil {

@@ -4,23 +4,29 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
-- From a third outside compatibility report:
-  - `--cwd` with a relative directory is taken from the home directory, as Rex does, and the CLI sends
-    it as given instead of resolving it from its own directory; a relative command such as
-    `./bin/tool` in that directory starts again (it failed in 0.5.0). `PWD` is the directory as given,
-    and a `PWD` in `--env` no longer replaces it.
-  - Undoing the close of a window brings back its focused pane and its zooms, as Rex does, instead of
-    focusing its first pane, so a command without a target reaches the same pane as before the close.
-  - After a restart, closing, detaching or minimizing a floating pane over a zoomed tiled pane goes back
-    to the zoomed pane and keeps the zoom, as Rex does.
-  - `focus_history.reverse` goes back as Rex does: each pane is in the history once (a revisit moves it
-    to the newest end), and going back starts from the pane focused now, so after a close, a minimize or
-    a detach it no longer returns the pane already focused.
-  - Moving focus by direction onto floating panes at the same spot picks the one in front, as Rex does.
-  - A key whose Alt (Option) composed its text, such as Option+A giving `å`, sends that text instead of an
-    Alt shortcut, also under the kitty protocol and modifyOtherKeys, as Rex does.
-  - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
-    Rex.
+Changes that can break a script:
+
+- `--cwd` with a relative directory (`run -c demo`, `-c .`) is now sent as given and taken from the
+  server's working directory, as Rex does, instead of from the directory the command ran in. A server
+  the CLI starts on its own runs in your home directory. Pass `-c "$PWD/demo"` for the old meaning.
+
+Other changes, from a third outside compatibility report:
+
+- A relative command such as `./bin/tool` in a relative `--cwd` starts again (it failed in 0.5.0).
+  `PWD` is the directory as given, and a `PWD` in `--env` no longer replaces it.
+- Undoing the close of a window brings back its focused pane and its zooms, as Rex does, instead of
+  focusing its first pane, so a command without a target reaches the same pane as before the close.
+- After a restart, closing, detaching or minimizing a floating pane over a zoomed tiled pane goes back
+  to the zoomed pane and keeps the zoom, as Rex does.
+- `focus_history.reverse` goes back as Rex does: each pane is in the history once (a revisit moves it
+  to the newest end), and going back starts from the pane focused now, so after a close, a minimize or
+  a detach it no longer returns the pane already focused. The pane such a change moves the focus to is
+  recorded.
+- Moving focus by direction onto floating panes at the same spot picks the one in front, as Rex does.
+- A key whose Alt (Option) composed its text, such as Option+A giving `å`, sends that text instead of an
+  Alt shortcut, also under the kitty protocol and modifyOtherKeys, as Rex does.
+- Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
+  Rex.
 
 ## 0.5.0
 

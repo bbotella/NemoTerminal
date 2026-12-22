@@ -8,7 +8,8 @@ A terminal block runs `options.command` (argv) through the user's shell (TERM-SH
 absent, that shell itself as a login shell (`argv[0]` starting with `-`). The shell is `$SHELL`, or
 `/bin/sh` when that is unset. The process starts in its own session with a controlling PTY, in
 `options.cwd`, or in the user's home directory when that is empty or is not a directory (observed: a
-missing directory is not an error). A relative `options.cwd` is taken from the home directory, and the CLI
+missing directory is not an error). A relative `options.cwd` is taken from the server's own working directory (observed; a server the CLI
+starts on demand runs in the home directory, `nemo-choice`), and the CLI
 sends `--cwd` as given, expanding only a leading `~/`. `PWD` names the directory it starts in, as given
 (relative too, and without resolving links), whatever `env` holds (observed). The program and the shell are found as the started process would find them: a name with a `/` from
 that directory, any other name in the absolute directories of the child's own `PATH` (with the client's

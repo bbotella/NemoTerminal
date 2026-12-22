@@ -139,13 +139,15 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	// none is given or the one given is not a directory (observed); PWD
 	// names it, and the program is found from there with the pane's own
 	// PATH (TERM-SPAWN-001).
-	// A relative directory is taken from the home directory, where the
-	// reference's programs start (observed).
-	// PWD is the directory as given, relative too (observed).
+	// A relative directory is taken from the server's own working
+	// directory, and PWD is the directory as given, relative too
+	// (observed).
 	home, _ := os.UserHomeDir()
 	dir, pwd := opts.Cwd, opts.Cwd
 	if dir != "" && !filepath.IsAbs(dir) {
-		dir = filepath.Join(home, dir)
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
 	}
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
 		dir, pwd = home, home

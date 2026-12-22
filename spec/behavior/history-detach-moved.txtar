@@ -1,0 +1,24 @@
+# covers: LAYOUT-HISTORY-001
+# The focus a detach moves to is recorded.
+cli new one --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s one session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli window new -s one Two --shell=none --json -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s one --shell=none --json -- /bin/sleep 60
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s one $A
+cli focus -s one $C
+cli focus -s one $E
+cli focus -s one $D
+cli focus -s one $C
+cli api call -s one session.detach_block '{"block_id":"'$C'"}'
+cli api call -s one session.view
+stdout '"focused_block_id": *"'$A'"'
+cli api call -s one focus_history.reverse
+stdout '"block_id": *"'$D'"'
+cli api call -s one focus_history.reverse
+stdout '"block_id": *"'$A'"'

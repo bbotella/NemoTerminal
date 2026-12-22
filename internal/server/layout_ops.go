@@ -912,6 +912,23 @@ func (s *Server) noteFocus(c *conn, sess *Session) {
 	st.history[c.principal.UID] = h
 }
 
+// focusOf is where focus is in sess: its active window's focused block.
+func focusOf(sess *Session) string {
+	if w := sess.activeWindow(); w != nil {
+		return w.Focused
+	}
+	return ""
+}
+
+// noteMoved records the focus in the caller's history when the request
+// moved it away from before, as when a close, a minimize or a detach picks
+// the next block (LAYOUT-HISTORY-001, observed). Called with s.mu held.
+func (s *Server) noteMoved(c *conn, sess *Session, before string) {
+	if focusOf(sess) != before {
+		s.noteFocus(c, sess)
+	}
+}
+
 func (s *Server) mFocusHistoryReverse(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		SessionID    string `json:"session_id"`

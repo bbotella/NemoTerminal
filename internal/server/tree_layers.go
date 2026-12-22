@@ -185,6 +185,7 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 		s.mu.Unlock()
 		return nil, proto.Errorf("bad_request", "cannot close tiled layer %s", w.LayerID)
 	}
+	before := focusOf(sess)
 	blocks := l.Root.leaves(nil)
 	w.Floating = slices.DeleteFunc(w.Floating, func(x *Layer) bool { return x == l })
 	for _, z := range []string{w.Zoomed, w.FloatZoomed} {
@@ -203,6 +204,7 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 		s.removeWindow(sess, w)
 	}
 	rev := s.bump(sess)
+	s.noteMoved(c, sess, before)
 	s.mu.Unlock()
 	waitReaped(termsOf(blocks))
 	return o("revision", rev), nil
@@ -349,10 +351,13 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 		if w.layerOf(w.FloatZoomed) == l {
 			w.FloatZoomed = ""
 		}
+		before := focusOf(sess)
 		if w.layerOf(w.Focused) == l {
 			w.refocusShown()
 		}
-		return o("revision", s.bump(sess)), nil
+		rev := s.bump(sess)
+		s.noteMoved(c, sess, before)
+		return o("revision", rev), nil
 	}
 	changed := l.Minimized
 	l.Minimized = false
@@ -456,10 +461,13 @@ func (s *Server) mDetachBlock(c *conn, payload json.RawMessage) (any, *proto.Err
 		return o("revision", sess.Revision), nil // already detached
 	}
 	// The block keeps running, out of every view (TREE-DETACH-001).
+	before := focusOf(sess)
 	if removeBlock(w, b) {
 		s.removeWindow(sess, w)
 	}
 	b.win = nil
 	sess.Detached = append(sess.Detached, b)
-	return o("revision", s.bump(sess)), nil
+	rev := s.bump(sess)
+	s.noteMoved(c, sess, before)
+	return o("revision", rev), nil
 }

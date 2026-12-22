@@ -595,12 +595,15 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 		s.mu.Unlock()
 		return nil, perr
 	}
+	before := focusOf(sess)
 	if full.Undoable && w != nil && holding(c, sess) {
 		rev := s.holdBlock(c, sess, w, b) // TREE-UNDO-001
+		s.noteMoved(c, sess, before)
 		s.mu.Unlock()
 		return o("block_id", b.ID, "revision", rev), nil
 	}
 	rev := s.closeBlock(sess, w, b)
+	s.noteMoved(c, sess, before)
 	s.mu.Unlock()
 	waitReaped(termsOf([]*Block{b}))
 	return o("block_id", b.ID, "revision", rev), nil
@@ -633,15 +636,18 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
+	before := focusOf(sess)
 	if req.Undoable && holding(c, sess) {
 		s.holdWindow(c, sess, w) // TREE-UNDO-001
 		rev := sess.Revision
+		s.noteMoved(c, sess, before)
 		s.mu.Unlock()
 		return o("revision", rev), nil
 	}
 	blocks := w.blocks()
 	s.removeWindow(sess, w)
 	rev := s.bump(sess)
+	s.noteMoved(c, sess, before)
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
 		b.end()

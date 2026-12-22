@@ -301,6 +301,12 @@ func startDetachedServer(runArgs ...string) error {
 	cmd := exec.Command(self, append([]string{"server", "run"}, runArgs...)...)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// A relative --cwd is taken from the server's working directory
+	// (TERM-SPAWN-001): start it in the home directory, not wherever this
+	// command happened to run.
+	if home, err := os.UserHomeDir(); err == nil {
+		cmd.Dir = home
+	}
 	// The server must not inherit pane variables of the shell that started it.
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
