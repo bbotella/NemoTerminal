@@ -2,7 +2,7 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.7.0
 
 From a fourth, wider outside compatibility report:
 
