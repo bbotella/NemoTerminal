@@ -1,0 +1,18 @@
+# covers: TREE-UNDO-004 LAYOUT-HISTORY-001
+# Reopen tab C after visiting A. From B, go back to C.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work C --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w session.close_window '{"session_id":"'$SID'","undoable":true}'
+cli focus -s work $A
+ctl call w client.undo_close '{}'
+cli focus -s work $B
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'

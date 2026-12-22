@@ -263,6 +263,7 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 		s.ownerEvent(sess, b, prev, "take")
 	}
 	s.bump(sess)
+	s.noteFocus(c, sess) // the restored focus is recorded for the caller (observed)
 	return o("session_id", sess.ID, "window_id", w.ID, "block_id", w.Focused), nil
 }
 

@@ -1,0 +1,11 @@
+# covers: LAYOUT-HISTORY-001
+# Reverse in work with a single session.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work B --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work C --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s work $B
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'

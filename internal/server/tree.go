@@ -304,13 +304,16 @@ func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.E
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, b, _, perr := s.lookupBlock(req)
+	sess, b, _, perr := s.lookupBlock(req)
 	if perr != nil {
 		if perr.Code == "not_found" && req.BlockID != "" {
 			perr = proto.Errorf("not_found", "block not found: %s", req.BlockID)
 		}
 		return nil, perr
 	}
+	// As reading the view does, describing a block records its session's
+	// focus in the caller's history (LAYOUT-HISTORY-001, observed).
+	s.noteFocus(c, sess)
 	return o("block", s.placedBlockJSON(b), "api", creatorAPI(b.Creator)), nil
 }
 

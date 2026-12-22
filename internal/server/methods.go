@@ -661,6 +661,9 @@ func (s *Server) mSessionView(c *conn, payload json.RawMessage) (any, *proto.Err
 	if perr != nil {
 		return nil, perr
 	}
+	// Reading a session's view records its focus in the caller's history
+	// (LAYOUT-HISTORY-001, observed).
+	s.noteFocus(c, sess)
 	return s.viewJSON(sess), nil
 }
 

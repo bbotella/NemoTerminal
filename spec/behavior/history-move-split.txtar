@@ -1,0 +1,15 @@
+# covers: LAYOUT-MOVE-001 LAYOUT-HISTORY-001
+# If another pane stays in tab C, moving D still records its focus.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work C --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $C --shell=none --json -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s work $A
+cli move -s work $D right $A
+cli focus -s work $B
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$D'"'

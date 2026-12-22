@@ -50,8 +50,10 @@ Verification: unit
 The server keeps, per principal, a history of the places (session and block) where that principal's
 requests put the focus: focusing a block or window, focus by direction or order, zooming, a new window or
 split that takes the focus, a transfer with `focus`, and `focus_history.reverse` itself. Each place is in
-the history once: recording it again moves it to the newest end. A close, a minimize, a detach or a closed layer or window that moves the focus records
-where it went, for the requester (observed). Each entry has a sequence number from a server-wide counter.
+the history once: recording it again moves it to the newest end. A close, a minimize, a detach, a closed layer or window, a moved block that takes the focus
+along, and an undone close record where the focus went, for the requester; reading a session's view
+(`session.view`) or describing one of its blocks (`session.describe_block`) records that session's focus
+(observed). Each entry has a sequence number from a server-wide counter.
 `focus_history.reverse` looks back from the newest entry, or from entries older than `cursor` when given,
 for the first entry whose block is still in a window, is not the block focused now in the newest entry's
 session, and passes the

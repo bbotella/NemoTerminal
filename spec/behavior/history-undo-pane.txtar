@@ -1,0 +1,18 @@
+# covers: TREE-UNDO-004 LAYOUT-HISTORY-001
+# Undo activates C. Focus B and go back to C.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $B --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w block.close '{"session_id":"'$SID'","block_id":"'$C'","undoable":true}'
+cli focus -s work $A
+ctl call w client.undo_close '{}'
+cli focus -s work $B
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'

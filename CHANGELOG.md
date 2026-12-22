@@ -10,6 +10,9 @@ From a fourth, wider outside compatibility report:
   as Rex does, so `-c current/..` no longer starts a program from the wrong directory.
 - Moving a tab to another session activates the tab that takes its place (else the new last one) in the
   session it left, as Rex does, instead of the most recently used one.
+- `focus_history.reverse` matches Rex in more cases: reading a session's view or describing one of its
+  panes (as `capture` and `inspect` do) records that session's focus, and so do a pane move that takes
+  the focus along and an undone close.
 - Closing a floating layer focuses the pane that had focus most recently, showing its layer again if it
   was minimized, as closing a pane does in Rex.
 - Undoing the close of a floating pane keeps the zoom of the tiled pane under it.

@@ -429,6 +429,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		return o("created_split_id", created, "revision", s.bump(sess)), nil
 	}
 	wasFocused := src.Focused == b.ID
+	before := focusOf(sess)
 	beside := src.paneBeside(b.ID)
 	removed, _ := detachLeaf(src, b.ID)
 	if src != dst {
@@ -464,6 +465,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		}
 	}
 	rev := s.bump(sess)
+	s.noteMoved(c, sess, before) // focus that travels with the block is recorded (observed)
 	out := o("created_split_id", created)
 	if removed != "" {
 		out = append(out, kv{"removed_split_id", removed})
