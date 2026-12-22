@@ -1,0 +1,17 @@
+# covers: LAYOUT-HISTORY-001 TREE-LAYER-006
+# Step back twice through a floating pane and a tiled zoom.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$C'","bounds":[0.1,0.1,0.4,0.4]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli zoom -s work $A --on
+cli focus -s work $C
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$A'"'
+stdoutvar CUR '"cursor": *([0-9]+)'
+cli api call -s work focus_history.reverse '{"cursor":'$CUR'}'
+stdout '"block_id": *"'$B'"'

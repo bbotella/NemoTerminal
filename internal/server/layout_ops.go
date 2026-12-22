@@ -880,7 +880,8 @@ type layoutState struct {
 const maxFocusHistory = 512
 
 // noteFocus records where focus is in sess as the newest place in the
-// calling principal's history, unless it is already the newest
+// calling principal's history, unless it is already the newest; an older
+// entry for the same place leaves the history, so each place is in it once
 // (LAYOUT-HISTORY-001). Called with s.mu held.
 func (s *Server) noteFocus(c *conn, sess *Session) {
 	if c == nil {
@@ -898,6 +899,7 @@ func (s *Server) noteFocus(c *conn, sess *Session) {
 	if n := len(h); n > 0 && h[n-1].block == w.Focused {
 		return
 	}
+	h = slices.DeleteFunc(h, func(e focusEntry) bool { return e.session == sess.ID && e.block == w.Focused })
 	st.seq++
 	h = append(h, focusEntry{seq: st.seq, session: sess.ID, block: w.Focused})
 	if len(h) > maxFocusHistory {
@@ -923,7 +925,16 @@ func (s *Server) mFocusHistoryReverse(c *conn, payload json.RawMessage) (any, *p
 	if len(h) == 0 {
 		return o("reversed", false), nil
 	}
+	// Going back starts from where focus is now in the newest entry's
+	// session, which a close or a minimize may have moved (observed).
 	current := h[len(h)-1].block
+	for _, x := range s.sessions {
+		if x.ID == h[len(h)-1].session {
+			if w := x.activeWindow(); w != nil && w.Focused != "" {
+				current = w.Focused
+			}
+		}
+	}
 	// A client attached to sessions only goes back within them, or to the
 	// session it names.
 	attached := map[string]bool{}

@@ -48,10 +48,12 @@ neither keeps the revision. The reply is `{"block_id","zoomed","revision"}` with
 Verification: unit
 The server keeps, per principal, a history of the places (session and block) where that principal's
 requests put the focus: focusing a block or window, focus by direction or order, zooming, a new window or
-split that takes the focus, a transfer with `focus`, and `focus_history.reverse` itself. A place equal to
-the newest entry is not added again. Each entry has a sequence number from a server-wide counter.
+split that takes the focus, a transfer with `focus`, and `focus_history.reverse` itself. Each place is in
+the history once: recording it again moves it to the newest end. Focus that moves on its own (a close, a
+minimize, a detach) is not recorded. Each entry has a sequence number from a server-wide counter.
 `focus_history.reverse` looks back from the newest entry, or from entries older than `cursor` when given,
-for the first entry whose block still exists, differs from the newest entry's block, and passes the
+for the first entry whose block is still in a window, is not the block focused now in the newest entry's
+session, and passes the
 filters (`session_id`, `not_session_id`, `window_id`, `not_window_id`, judged by where the block is now).
 A connection attached to sessions only goes back into those sessions or the one named by `session_id`.
 The found block is focused as in LAYOUT-FOCUS-001 and recorded, and the reply is

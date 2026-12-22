@@ -13,6 +13,9 @@ Each release's section is also its notes on GitHub.
     focusing its first pane, so a command without a target reaches the same pane as before the close.
   - After a restart, closing, detaching or minimizing a floating pane over a zoomed tiled pane goes back
     to the zoomed pane and keeps the zoom, as Rex does.
+  - `focus_history.reverse` goes back as Rex does: each pane is in the history once (a revisit moves it
+    to the newest end), and going back starts from the pane focused now, so after a close, a minimize or
+    a detach it no longer returns the pane already focused.
   - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
     Rex.
 

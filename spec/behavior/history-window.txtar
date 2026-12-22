@@ -1,0 +1,12 @@
+# covers: LAYOUT-HISTORY-001 TREE-M-CLOSE-001
+# Reverse after returning to Alpha should go to Gamma.
+cli new work --window Alpha --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work Beta --shell=none --json -- /bin/sleep 60
+cli window new -s work Gamma --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window focus -s work Alpha
+cli window focus -s work Beta
+cli window close -s work Beta
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'

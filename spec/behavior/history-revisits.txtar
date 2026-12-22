@@ -1,0 +1,33 @@
+# covers: LAYOUT-HISTORY-001
+# Each place is in the history once: a walk back after repeated visits.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s work $A
+cli focus -s work $C
+cli focus -s work $B
+cli focus -s work $C
+cli focus -s work $A
+cli focus -s work $D
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$A'"'
+stdoutvar CUR '"cursor": *([0-9]+)'
+cli api call -s work focus_history.reverse '{"cursor":'$CUR'}'
+stdout '"block_id": *"'$C'"'
+stdoutvar CUR '"cursor": *([0-9]+)'
+cli api call -s work focus_history.reverse '{"cursor":'$CUR'}'
+stdout '"block_id": *"'$B'"'
+stdoutvar CUR '"cursor": *([0-9]+)'
+cli api call -s work focus_history.reverse '{"cursor":'$CUR'}'
+stdout '"reversed": *false'
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$B'"'
+cli api call -s work focus_history.reverse
+stdout '"block_id": *"'$C'"'
