@@ -80,8 +80,9 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 			return nil
 		}
 		// Equal pane labels go in the order their windows were made,
-		// which the time-ordered window IDs give; detached panes come
-		// last (observed).
+		// detached panes last (observed). Window IDs give that order:
+		// proto.NewID makes UUIDv7s, which google/uuid keeps monotonic
+		// within the process, and an ID never changes after.
 		var made []string
 		for _, sess := range sessions {
 			for _, w := range sess.Windows {

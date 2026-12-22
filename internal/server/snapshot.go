@@ -6,6 +6,7 @@ package server
 import (
 	"errors"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/persist"
@@ -312,7 +313,7 @@ func (s *Server) saveSnapshot() {
 		for _, w := range sess.Windows {
 			pw := persist.Window{ID: w.ID, Label: w.Label, LayerID: w.LayerID,
 				Focused: w.Focused, Zoomed: w.Zoomed, FloatZoomed: w.FloatZoomed, Root: node(w.Root),
-				TiledFocused: w.last[w.LayerID], RecentLayers: w.layers}
+				TiledFocused: w.last[w.LayerID], RecentLayers: slices.Clone(w.layers)}
 			for _, l := range w.Floating {
 				pw.Floating = append(pw.Floating, persist.Layer{ID: l.ID, Bounds: l.Bounds, Minimized: l.Minimized, Root: node(l.Root),
 					Focused: w.last[l.ID]})
