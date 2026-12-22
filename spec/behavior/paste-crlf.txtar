@@ -1,0 +1,9 @@
+# covers: TERM-EVENT-003
+# CRLF paste without bracketed paste.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat -v'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work
+cli api call -s work block.event '{"block_id":"'$A'","event":{"type":"paste","payload":{"text":"X\r\nY"}}}'
+cli send -s work END
+until 5s END cli capture -s work
+stdout 'X\^M\^MYEND'

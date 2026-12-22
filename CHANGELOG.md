@@ -2,6 +2,16 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- From a third outside compatibility report:
+  - `--cwd` with a relative directory is taken from the home directory, as Rex does, and the CLI sends
+    it as given instead of resolving it from its own directory; a relative command such as
+    `./bin/tool` in that directory starts again (it failed in 0.5.0). `PWD` is the directory as given,
+    and a `PWD` in `--env` no longer replaces it.
+  - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
+    Rex.
+
 ## 0.5.0
 
 Changes that can break a script:

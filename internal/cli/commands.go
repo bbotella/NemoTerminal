@@ -289,8 +289,13 @@ func (t *terminalLaunch) block(argv []string) map[string]any {
 		opts["interactive"] = true
 	}
 	if t.cwd != "" {
-		if abs, err := absPath(t.cwd); err == nil {
-			opts["cwd"] = abs
+		// A relative directory goes as it is: the server takes it from the
+		// home directory, as the reference does (TERM-SPAWN-001).
+		opts["cwd"] = t.cwd
+		if strings.HasPrefix(t.cwd, "~/") {
+			if abs, err := absPath(t.cwd); err == nil {
+				opts["cwd"] = abs
+			}
 		}
 	}
 	if len(t.env) > 0 {

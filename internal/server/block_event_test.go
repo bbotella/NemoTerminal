@@ -13,7 +13,7 @@ func TestPasteBytes(t *testing.T) {
 		want      string
 	}{
 		{"", true, ""},
-		{"a\nb\r\nc", false, "a\rb\rc"},
+		{"a\nb\r\nc", false, "a\rb\r\rc"},
 		{"a\nb", true, "\x1b[200~a\nb\x1b[201~"},
 		{"x\x1b[201~y\x03\x01\t\x7fé", true, "\x1b[200~x [201~y \x01\t é\x1b[201~"},
 		{"\x00\x04\x1a\u0085", false, "   \u0085"},

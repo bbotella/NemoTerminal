@@ -194,8 +194,8 @@ var pasteUnsafe = [128]bool{0x00: true, 0x03: true, 0x04: true, 0x05: true, 0x08
 
 // pasteBytes encodes pasted text (TERM-EVENT-003): its unsafe control
 // characters as spaces, then between the bracketed paste markers when the
-// program turned them on (mode 2004), or otherwise with each line ending
-// sent as a carriage return.
+// program turned them on (mode 2004), or otherwise with each line feed sent
+// as a carriage return, so CR LF becomes two (observed).
 func pasteBytes(text string, bracketed bool) []byte {
 	if text == "" {
 		return nil
@@ -210,7 +210,6 @@ func pasteBytes(text string, bracketed bool) []byte {
 	if bracketed {
 		return []byte("\x1b[200~" + text + "\x1b[201~")
 	}
-	text = strings.ReplaceAll(text, "\r\n", "\r")
 	return []byte(strings.ReplaceAll(text, "\n", "\r"))
 }
 

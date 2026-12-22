@@ -8,8 +8,9 @@ A terminal block runs `options.command` (argv) through the user's shell (TERM-SH
 absent, that shell itself as a login shell (`argv[0]` starting with `-`). The shell is `$SHELL`, or
 `/bin/sh` when that is unset. The process starts in its own session with a controlling PTY, in
 `options.cwd`, or in the user's home directory when that is empty or is not a directory (observed: a
-missing directory is not an error). `PWD` names the directory it starts in, as given, without resolving
-links. The program and the shell are found as the started process would find them: a name with a `/` from
+missing directory is not an error). A relative `options.cwd` is taken from the home directory, and the CLI
+sends `--cwd` as given, expanding only a leading `~/`. `PWD` names the directory it starts in, as given
+(relative too, and without resolving links), whatever `env` holds (observed). The program and the shell are found as the started process would find them: a name with a `/` from
 that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
 `env` applied; relative entries are not searched, observed), not the server's. The initial size is 80×24
 until a client sets one. The
@@ -163,7 +164,8 @@ Source: rex-observed (Rex 1.0.1). The payload is `{text}`; an empty text sends n
 characters are sent as spaces: NUL, 0x03, 0x04, 0x05, 0x08, 0x0F, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x1A,
 ESC (0x1B), 0x1C and DEL (0x7F); the others, and C1 characters, are kept. As ESC is among them, pasted text
 cannot end a bracketed paste early. When the program turned bracketed paste on (mode 2004) the text then goes
-between `ESC [ 200 ~` and `ESC [ 201 ~`; otherwise each line ending (CR LF or LF) is sent as CR.
+between `ESC [ 200 ~` and `ESC [ 201 ~`; otherwise each LF is sent as CR, so a CR LF line ending arrives
+as two CRs (observed).
 
 ### TERM-EVENT-004: Key and mouse events
 Verification: conformance, unit

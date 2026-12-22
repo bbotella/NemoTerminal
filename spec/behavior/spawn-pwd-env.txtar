@@ -1,0 +1,7 @@
+# covers: TERM-ENV-001
+# An inherited PWD must not override the requested working directory.
+cli new work --shell=none -- /bin/sleep 60
+mkdir demo05
+cli run -s work --keep-open --wait --shell=none -c $WORK/demo05 --env PWD=/tmp -- /usr/bin/printenv PWD
+cli capture -s work --trim --unwrap
+stdout '/demo05$'

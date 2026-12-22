@@ -1,0 +1,16 @@
+# covers: TERM-SPAWN-001 TERM-SHELL-001
+# Both the repository root and its project have a bin/run05.
+cli new work --shell=none -- /bin/sleep 60
+chmod 755 home/bin/run05
+chmod 755 home/demo/bin/run05
+cli run -s work --keep-open --wait --shell=none -c demo -- ./bin/run05
+cli capture -s work --trim
+stdout '^DEMO_OK$'
+
+-- home/demo/bin/run05 --
+#!/bin/sh
+echo DEMO_OK
+
+-- home/bin/run05 --
+#!/bin/sh
+echo ROOT_OK

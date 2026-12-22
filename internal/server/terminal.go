@@ -139,9 +139,16 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	// none is given or the one given is not a directory (observed); PWD
 	// names it, and the program is found from there with the pane's own
 	// PATH (TERM-SPAWN-001).
-	dir := opts.Cwd
+	// A relative directory is taken from the home directory, where the
+	// reference's programs start (observed).
+	// PWD is the directory as given, relative too (observed).
+	home, _ := os.UserHomeDir()
+	dir, pwd := opts.Cwd, opts.Cwd
+	if dir != "" && !filepath.IsAbs(dir) {
+		dir = filepath.Join(home, dir)
+	}
 	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
-		dir, _ = os.UserHomeDir()
+		dir, pwd = home, home
 	}
 	// Without restore nothing could be resumed, so panes get no token and
 	// every resume report is ignored (OSC7577-TOKEN-006, observed).
@@ -151,7 +158,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 			return err
 		}
 	}
-	env := s.childEnv(b, sess, opts.Env, t.token, dir)
+	env := s.childEnv(b, sess, opts.Env, t.token, pwd)
 	pathEnv := ""
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
@@ -385,7 +392,9 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 	// Client-supplied variables cannot replace the pane's identity or its
 	// resume secret (TERM-ENV-001, OSC7577-TOKEN-004).
 	for k, v := range extra {
-		if reservedEnv(k) {
+		// PWD names the directory the program starts in, whatever the
+		// client sends (TERM-ENV-001, observed).
+		if reservedEnv(k) || k == "PWD" && dir != "" {
 			continue
 		}
 		env = append(env, k+"="+v)
