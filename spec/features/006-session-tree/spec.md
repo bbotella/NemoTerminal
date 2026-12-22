@@ -721,7 +721,8 @@ focused pane of the restored window (or of a restored session's active window).
 - A pane goes back into its old split (with the split's ID, direction and ratio), around the sibling that
   took the split's place. When that sibling is gone, the pane comes back in a new window at the end.
 - A window comes back with its ID, at its old place in the window order, with its layout.
-- The restored window becomes active (`active_window_changed`), the pane focused, and its zoom ends. Then
+- The restored window becomes active (`active_window_changed`). A restored pane is focused and its window's
+  zoom ends; a restored window keeps the focus and both zooms it had (observed). Then
   `session_view_changed`, `block_owner_changed` with reason `take` for each restored pane (now owned by the
   caller; no `previous` when the caller owned it already), and `session_view_changed` again.
 - A session comes back with its ID at its old place in the session list (`session_created`, then
@@ -787,11 +788,13 @@ that had focus, and also remembers which of its layers had focus most recently a
 block that had focus there last. Where focus goes when it has to move, all observed:
 - the focused block's layer is minimized or closed: the shown layer that had focus most recently, on the
   block that had focus there last, or on its first block when that one has left the layer; else the
-  first tiled block, else the first block of the front-most shown layer;
+  tiled zoom, else the first tiled block, else the first block of the front-most shown layer;
 - the focused block moves to another window: see LAYOUT-MOVE-001 (pane order, not the history);
 - the focused block is closed: the most recently focused block left, its layer shown again if it was
   minimized, else the shown block before it in pane order (the tiled layer, then the floating layers from
-  the back), else the shown one after it, else as for minimizing.
+  the back; under a tiled zoom, a floating block sees only the zoomed tiled block), else the shown one
+  after it, else as for minimizing.
+The history is not saved: after a restart a window starts with none, so the pane order decides.
 A window's focused block is never left in a minimized layer: whatever puts focus there (a zoom, a split,
 a move or a swap) shows the layer again. When the last shown block of a window closes while minimized
 layers remain, the most recently focused of their blocks (else the first block of the front-most one) is

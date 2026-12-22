@@ -264,6 +264,11 @@ func (w *Window) refocusShown() {
 		}
 		return
 	}
+	// A tiled zoom shows only its block (observed).
+	if w.Root.find(w.Zoomed) != nil {
+		w.Focused = w.Zoomed
+		return
+	}
 	if bs := w.Root.leaves(nil); len(bs) > 0 {
 		w.Focused = bs[0].ID
 		return
@@ -311,6 +316,11 @@ func (w *Window) showFocused() {
 // after it, else nil (observed).
 func (w *Window) paneBeside(id string) *Block {
 	bs := w.Root.leaves(nil)
+	// Under a tiled zoom, the zoomed block is the only tiled one shown to a
+	// floating block (observed).
+	if z := w.Root.find(w.Zoomed); z != nil && w.Root.find(id) == nil {
+		bs = []*Block{z.Block}
+	}
 	for _, l := range w.Floating {
 		bs = l.Root.leaves(bs)
 	}

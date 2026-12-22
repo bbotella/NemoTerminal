@@ -1,0 +1,22 @@
+# covers: TREE-UNDO-004
+# Undo should restore the focused pane, not the first pane.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+until 5s READY cli capture -s work -b $B
+cli ls -q
+stdoutvar SID
+ctl open w
+ctl call w session.attach '{"session_id":"'$SID'"}'
+ctl call w session.close_window '{"session_id":"'$SID'","undoable":true}'
+ctl call w client.undo_close '{}'
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -b $A
+! stdout ROUTE
+cli capture -s work -b $B
+stdout ROUTE
+ctl call w session.view '{"session_id":"'$SID'"}'
+stdout '"focused_block_id": *"'$B'"'

@@ -9,6 +9,10 @@ Each release's section is also its notes on GitHub.
     it as given instead of resolving it from its own directory; a relative command such as
     `./bin/tool` in that directory starts again (it failed in 0.5.0). `PWD` is the directory as given,
     and a `PWD` in `--env` no longer replaces it.
+  - Undoing the close of a window brings back its focused pane and its zooms, as Rex does, instead of
+    focusing its first pane, so a command without a target reaches the same pane as before the close.
+  - After a restart, closing, detaching or minimizing a floating pane over a zoomed tiled pane goes back
+    to the zoomed pane and keeps the zoom, as Rex does.
   - Pasted text without bracketed paste turns each LF into CR, so CR LF arrives as two CRs, as under
     Rex.
 

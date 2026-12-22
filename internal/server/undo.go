@@ -231,13 +231,16 @@ func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error
 	for _, b := range e.blocks {
 		b.win = w
 	}
-	w.Zoomed, w.FloatZoomed = "", ""
-	w.Focused = e.blocks[0].ID
 	if e.kind == "window" {
-		w.Focused = e.win.Focused
-		if b, _ := findBlock(sess, w.Focused); b == nil {
+		// A window comes back as it was: its focus and both zooms
+		// (bump's fixZoom drops one whose block is gone), as observed.
+		if b, _ := findBlock(sess, w.Focused); b == nil || w.find(w.Focused) == nil {
 			w.Focused = e.blocks[0].ID
 		}
+	} else {
+		// A block comes back focused, and the window's zoom ends.
+		w.Zoomed, w.FloatZoomed = "", ""
+		w.Focused = e.blocks[0].ID
 	}
 	if sess.Active != w.ID || e.kind == "window" {
 		sess.Active = w.ID
