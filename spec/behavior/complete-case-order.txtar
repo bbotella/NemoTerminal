@@ -1,0 +1,9 @@
+# covers: TREE-M-COMPLETE-001
+# Equal case-folded labels have a visible order in the menu.
+cli new work --window Main --shell=none -- /bin/sleep 60
+cli block rename -s work shell Edit
+cli split -s work --label edit --shell=none -- /bin/sleep 60
+cli window new -s work Logs --shell=none -- /bin/sleep 60
+cli block rename -s work -w Logs shell EDIT
+cli api call target.complete '{"kinds":["block"],"scope":{"session":"work"},"prefix":"e"}'
+stdout '"value": *"EDIT".*"value": *"Edit".*"value": *"edit"'

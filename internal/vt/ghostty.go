@@ -391,9 +391,7 @@ func (g *ghosttyTerm) Modes() []ModeInfo {
 	return out
 }
 
-// ClearSequence follows TERM-CLEAR-001 like the cvt engine, except that the
-// C API does not expose the scrolling region, so a region set by the
-// program is not restored after the move (a gap of this engine).
+// ClearSequence follows TERM-CLEAR-001 like the cvt engine.
 func (g *ghosttyTerm) ClearSequence() []byte {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -402,12 +400,7 @@ func (g *ghosttyTerm) ClearSequence() []byte {
 	}
 	x, _ := g.t.CursorX()
 	y, _ := g.t.CursorY()
-	var b strings.Builder
-	if y > 0 {
-		fmt.Fprintf(&b, "\x1b[r\x1b[H\x1b[%dM", y)
-	}
-	fmt.Fprintf(&b, "\x1b[1;%dH\x1b[3J", x+1)
-	return []byte(b.String())
+	return clearBytes(int(x), int(y))
 }
 
 // Snapshot repaints the active screen (DATA-TERM-002) with the VT

@@ -104,6 +104,10 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 		if a != b {
 			return a < b
 		}
+		// Labels that differ only in case go in byte order (observed).
+		if labels[i].value != labels[j].value {
+			return labels[i].value < labels[j].value
+		}
 		return labels[i].rank < labels[j].rank
 	})
 	sort.SliceStable(ordinals, func(i, j int) bool {

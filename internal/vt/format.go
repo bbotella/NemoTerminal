@@ -1031,6 +1031,20 @@ func (t *cvtTerm) snapshotRows(b *strings.Builder) {
 	}
 }
 
+// clearBytes is the clear method's sequence for a cursor at column x and
+// row y (from 0, from the screen's top): home, delete y lines, back to the
+// column, erase the scrollback. A scrolling region and origin mode the
+// program set are left as they are and act on the sequence as on any other
+// output, as in the reference (TERM-CLEAR-001, observed).
+func clearBytes(x, y int) []byte {
+	var b strings.Builder
+	if y > 0 {
+		fmt.Fprintf(&b, "\x1b[H\x1b[%dM", y)
+	}
+	fmt.Fprintf(&b, "\x1b[1;%dH\x1b[3J", x+1)
+	return []byte(b.String())
+}
+
 // ClearSequence returns the bytes that clear the terminal as the clear
 // method does (TERM-CLEAR-001): the rows above the cursor's are dropped,
 // without going to the scrollback, so the cursor's row becomes the top one;
@@ -1042,18 +1056,5 @@ func (t *cvtTerm) ClearSequence() []byte {
 		return nil
 	}
 	p := t.e.CursorPosition()
-	var b strings.Builder
-	if p.Y > 0 {
-		top, bottom := t.e.ScrollRegion()
-		full := top == 0 && bottom == t.e.Height()-1
-		if !full {
-			b.WriteString("\x1b[r")
-		}
-		fmt.Fprintf(&b, "\x1b[H\x1b[%dM", p.Y)
-		if !full {
-			fmt.Fprintf(&b, "\x1b[%d;%dr", top+1, bottom+1)
-		}
-	}
-	fmt.Fprintf(&b, "\x1b[1;%dH\x1b[3J", p.X+1)
-	return []byte(b.String())
+	return clearBytes(p.X, p.Y)
 }

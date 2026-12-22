@@ -495,6 +495,19 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 	case 1:
 		res.Status, res.Target = "resolved", found[0]
 	default:
+		// Grouped by kind in the order the request names the kinds
+		// (observed).
+		rank := func(t obj) int {
+			for _, f := range t {
+				if f.k == "kind" {
+					if i := slices.Index(req.Kinds, f.v.(string)); i >= 0 {
+						return i
+					}
+				}
+			}
+			return len(req.Kinds)
+		}
+		slices.SortStableFunc(found, func(a, b obj) int { return rank(a) - rank(b) })
 		res.Status, res.Candidates = "ambiguous", found
 	}
 	return res

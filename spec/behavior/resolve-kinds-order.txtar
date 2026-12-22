@@ -1,0 +1,7 @@
+# covers: TREE-M-RESOLVE-005
+# A window and a pane can share the same label.
+cli new work --window Main --shell=none -- /bin/sleep 60
+cli block rename -s work shell Main
+cli api call target.resolve '{"kinds":["block","window"],"queries":["Main"],"scope":{"session":"work"}}'
+stdout '"status": *"ambiguous"'
+stdout '"kind": *"block".*"kind": *"window"'

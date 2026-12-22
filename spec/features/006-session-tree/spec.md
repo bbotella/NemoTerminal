@@ -311,7 +311,8 @@ of its ID (`id`). A value is offered when it starts with `prefix`, letter case a
 `prefix` ignored; an absent `prefix` offers everything, and full IDs are never offered.
 
 Each kind's completions follow the previous kind's, as `kinds` lists them. Within a kind, labels come first, ordered
-without regard to case; then positions, in numeric order; then short IDs, in text order. Equal values keep
+without regard to case, labels that differ only in case in byte order (`EDIT`, `Edit`, `edit`; observed);
+then positions, in numeric order; then short IDs, in text order. Equal values keep
 the order of the tree (sessions in order, then windows, then panes), except that equal pane labels are
 ordered by their window's position, with detached panes last.
 
@@ -437,7 +438,8 @@ kind gives no reason. Scope failures and the default-target reasons keep their o
 
 ### TREE-M-RESOLVE-005: Ambiguity and where
 Verification: unit
-An `ambiguous` result carries `candidates`, the targets the query matched at the stage that decided it
+An `ambiguous` result carries `candidates`, the targets the query matched at the stage that decided it,
+all of the first kind `kinds` names, then all of the next, and so on (observed)
 (for the default query, every session; for an ambiguous session or window scope, the sessions or windows
 that scope matched). Without a session scope on a server with more than one session, `where` names the
 session: `window N of LABEL` for a block, `in LABEL` for a window (which otherwise has no `where`). A

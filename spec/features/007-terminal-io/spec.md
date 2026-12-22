@@ -399,8 +399,10 @@ Verification: unit
 `clear` returns `{}`. On the main screen it drops the rows above the cursor's (they do not go to the scrollback),
 so that the cursor's row becomes the top one, new rows at the bottom taking the current background, and erases the
 scrollback; the cursor keeps its column. While the alternate screen is active it changes nothing. Source: observed.
-nemo does it by passing escape sequences through the emulator and to attached clients; with a scrolling region set,
-the region is reset for the move and set again.
+nemo does it by passing escape sequences through the emulator and to attached clients: cursor home, delete as many
+lines as the cursor's row number, cursor back to its column, erase the scrollback. A scrolling region or origin mode
+the program set is left in place and acts on those sequences as on any output, as in the reference (observed): with
+origin mode, home is the region's top, so the rows deleted are counted from there.
 
 ### TERM-RESET-001: block.method reset
 Verification: unit

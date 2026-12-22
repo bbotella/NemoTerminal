@@ -18,6 +18,10 @@ From a fourth, wider outside compatibility report:
 - Undoing the close of a floating pane keeps the zoom of the tiled pane under it.
 - A floating layer remembers its last focused pane across a restart, so bringing the layer back focuses
   that pane, as in Rex.
+- `block call clear` leaves a scroll region and origin mode the program set in place, as Rex does, instead
+  of resetting the region around the clear (DEV-030 no longer covers it).
+- Ambiguous `target.resolve` candidates list every match of the first kind in `kinds`, then of the next, and completions
+  whose labels differ only in case come in byte order (`EDIT`, `Edit`, `edit`), as in Rex.
 - `block call reset` clears the program's status records, as a reset the program asks for does.
 - Setting a split ratio, or a session, window or pane label, to the value it already has changes
   nothing: no new revision and no event.

@@ -1,0 +1,9 @@
+# covers: TERM-CLEAR-001 TERM-FORMAT-007
+# The region remains observable after clearing in origin mode.
+cli new work --shell=none -- /bin/sh -c 'printf "\033[2;10r\033[?6h\033[4;6HREADY"; exec sleep 60'
+until 5s READY cli capture -s work
+cli block call -s work clear '{}'
+cli block call -s work format '{"format":"vt","extra_scrolling_region":true}'
+stdout '\\u001b\[2;10r'
+cli capture -s work --trim
+! stdout READY
