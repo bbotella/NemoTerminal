@@ -353,7 +353,7 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 		}
 		before := focusOf(sess)
 		if w.layerOf(w.Focused) == l {
-			w.refocusShown()
+			w.refocusShownNear(w.paneBeside(w.Focused))
 		}
 		rev := s.bump(sess)
 		s.noteMoved(c, sess, before)

@@ -804,19 +804,22 @@ tiled layer state ID`); `normal` on it changes nothing. A layer that holds the w
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
 in a minimized layer shows the layer again. The session keeps a focus history, newest first, of the blocks
 that had focus, wherever they have moved since; a window's history is the part of it on its blocks (so a block
-swapped in from another window brings its place). The first block of a new session joins it; the block of a
+swapped in from another window brings its place). The first block of a new session joins it, and so does a window's focused block each time the window is
+activated by a focus request (`focus_window`, `focus_next_window`, `focus_previous_window`); the block of a
 window made in the background, and a block handed the focus by a swap across windows, do not. Each window also
 remembers which of its layers had focus most recently and, for each layer, the
 block that had focus there last. Where focus goes when it has to move, all observed:
 - the focused block's layer is minimized: the shown layer that had focus most recently, on the
   block that had focus there last, or on its first block when that one has left the layer; else the
-  tiled zoom, else the tiled block that had focus last, else the first tiled block, else the first block of
-  the front-most shown layer;
+  tiled zoom, else the tiled block that had focus last, else the first tiled block, else the shown block
+  beside it in pane order (as below), else the first block of the front-most shown layer;
 - the focused block moves to another window: see LAYOUT-MOVE-001 (pane order, not the history);
 - the focused block is closed, or its layer is: the most recently focused block left, its layer shown again if it was
   minimized, else the shown block before it in pane order (the tiled layer, then the floating layers from
   the back; under a tiled zoom, a floating block sees only the zoomed tiled block), else the shown one
   after it, else as for minimizing.
+Focus that falls back to a block of a hidden layer (showing it again), and focus handed to the block beside a
+moved one, do not make that block its layer's remembered one (observed).
 The history is not saved: after a restart a window starts with none, so the pane order decides. Each
 layer's last focused block is saved, and which layers had focus most recently, so showing a floating layer with `focus` after a restart focuses it
 again, and focus that falls back to the tiled layer goes to its last focused block (observed).

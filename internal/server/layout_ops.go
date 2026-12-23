@@ -282,6 +282,7 @@ func (s *Server) stepWindow(c *conn, payload json.RawMessage, step int) (any, *p
 	}
 	w := sess.Windows[n]
 	sess.Active = w.ID
+	w.noted = "" // its focused block joins the history again (TREE-LAYER-004, observed)
 	s.emit(sess, "active_window_changed", o("window_id", w.ID))
 	return s.focusResult(c, sess, true)
 }
@@ -448,9 +449,9 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 			s.dropEmptyWindow(sess, src, want)
 		} else if wasFocused && beside != nil {
 			// The shown block before it in pane order, else the one after;
-			// it does not join the history (observed).
-			src.Focused = beside.ID
-			src.noted = beside.ID
+			// it neither joins the history nor becomes its layer's
+			// remembered block (observed).
+			src.Focused, src.noted, src.seen = beside.ID, beside.ID, beside.ID
 		} else if wasFocused {
 			src.refocusShown() // nothing else is shown (TREE-LAYER-004)
 		}

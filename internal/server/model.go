@@ -262,7 +262,13 @@ func (w *Window) refocus(beside *Block) {
 // block left, else the first block of the front-most layer, gets focus and
 // its layer is shown again; an empty window focuses none (TREE-LAYER-004,
 // observed).
-func (w *Window) refocusShown() {
+func (w *Window) refocusShown() { w.refocusShownNear(nil) }
+
+// refocusShownNear is refocusShown for a block whose layer was minimized:
+// with no tiled block to go to, the shown block beside it in pane order
+// (taken while its layer was hidden) comes before the front-most layer's
+// first block (observed).
+func (w *Window) refocusShownNear(beside *Block) {
 	for _, lid := range w.layers {
 		var root *Node
 		if lid == w.LayerID {
@@ -294,22 +300,29 @@ func (w *Window) refocusShown() {
 		w.Focused = bs[0].ID
 		return
 	}
+	if beside != nil && w.shown(beside.ID) {
+		w.Focused = beside.ID
+		return
+	}
 	for i := len(w.Floating) - 1; i >= 0; i-- {
 		if l := w.Floating[i]; !l.Minimized {
 			w.Focused = l.Root.leaves(nil)[0].ID
 			return
 		}
 	}
+	// Focus that so shows a hidden layer again does not make the block
+	// that layer's remembered one (observed).
 	w.Focused = ""
 	for _, id := range w.history() {
 		if l := w.layerOf(id); l != nil {
-			w.Focused, l.Minimized = id, false
+			w.Focused, l.Minimized, w.seen = id, false, id
 			return
 		}
 	}
 	if n := len(w.Floating); n > 0 {
 		l := w.Floating[n-1]
 		w.Focused, l.Minimized = l.Root.leaves(nil)[0].ID, false
+		w.seen = w.Focused
 	}
 }
 

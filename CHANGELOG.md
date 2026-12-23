@@ -15,8 +15,9 @@ From a sixth, exhaustive outside compatibility report:
   first pane is focused. Typed input sent without naming a pane no longer goes to a different pane than Rex.
 - Closing, detaching or moving away the focused pane goes back to the pane focused most recently across
   the whole session that is now in that tab, as in Rex. The first pane of a new session counts, and so does
-  a pane swapped in from another tab; a tab made in the background or a pane handed the focus by a swap does
-  not.
+  a pane swapped in from another tab, and switching to a tab counts its focused pane again; a tab made in the
+  background or a pane handed the focus by a swap does not. Minimizing the focused pane's layer with no tiled
+  pane left goes to the pane beside it, as Rex does.
 - `focus --direction … --wrap` breaks a tie in distance towards the later pane, as Rex does.
 - A pane moved or swapped into a floating layer of another tab keeps that tab's tiled zoom.
 - Control of a pane goes back to the right client after a reconnect: an owner that comes back after another

@@ -347,6 +347,7 @@ func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		return o("revision", sess.Revision), nil // nothing changes (LAYOUT-FOCUS-001)
 	}
 	sess.Active = w.ID
+	w.noted = "" // its focused block joins the history again (TREE-LAYER-004, observed)
 	s.emit(sess, "active_window_changed", o("window_id", w.ID))
 	return s.focusResult(c, sess, true)
 }
