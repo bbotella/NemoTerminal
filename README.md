@@ -85,7 +85,7 @@ archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and
 and put `nemo` on your `PATH`, for example:
 
 ```sh
-v=0.7.0 t=darwin-arm64
+v=0.8.0 t=darwin-arm64
 curl -fsSLO https://github.com/bbotella/NemoTerminal/releases/download/v$v/nemo-$v-$t.tar.gz
 tar -xzf nemo-$v-$t.tar.gz
 install nemo-$v-$t/nemo ~/.local/bin/
