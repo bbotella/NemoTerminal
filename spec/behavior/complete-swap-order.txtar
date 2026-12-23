@@ -1,0 +1,13 @@
+# covers: TREE-M-COMPLETE-001 TREE-M-RESOLVE-005
+# Equal labels retain their order after swapping panes between windows.
+cli new work --window Main --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work Logs --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli swap -s work $A $C
+cli api call target.complete '{"kinds":["block"],"prefix":"sh","scope":{"session":"work"}}'
+stdout '"block_id": *"'$A'".*"block_id": *"'$B'".*"block_id": *"'$C'"'
+cli api call target.resolve '{"kinds":["block"],"queries":["shell"],"scope":{"session":"work"}}'
+stdout '"block_id": *"'$A'".*"block_id": *"'$B'".*"block_id": *"'$C'"'

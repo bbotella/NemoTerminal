@@ -1,0 +1,18 @@
+# covers: LAYOUT-HISTORY-001 LAYOUT-TRANSFER-001
+# Reverse twice without reading session.view between the transfer and the walk.
+cli new work --window Main --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work TabB --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work TabC --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli new other --window X --shell=none -- /bin/sleep 60
+cli window new -s other Y --shell=none -- /bin/sleep 60
+cli focus -s work $A
+cli focus -s work $B
+cli window move -s work TabB --to other
+cli api call -s work focus_history.reverse '{}'
+stdout '"block_id": *"'$A'"'
+stdoutvar CUR '"cursor": *([0-9]+)'
+cli api call -s work focus_history.reverse '{"cursor":'$CUR'}'
+stdout '"reversed": *false'

@@ -79,11 +79,23 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 		if !ok {
 			return nil
 		}
-		// Equal pane labels go in the order their windows were made,
-		// detached panes last (observed). Window IDs give that order:
-		// proto.NewID makes UUIDv7s, which google/uuid keeps monotonic
-		// within the process, and an ID never changes after.
+		// Equal pane labels go in the order the panes were made, wherever
+		// a swap or a detach put them since (observed). Block IDs give that
+		// order: proto.NewID makes UUIDv7s, which google/uuid keeps
+		// monotonic within the process, and an ID never changes after.
 		var made []string
+		for _, sess := range sessions {
+			for _, w := range sess.Windows {
+				for _, b := range w.blocks() {
+					made = append(made, b.ID)
+				}
+			}
+			for _, b := range sess.Detached {
+				made = append(made, b.ID)
+			}
+		}
+		slices.Sort(made)
+		madeRank := func(id string) int { r, _ := slices.BinarySearch(made, id); return r }
 		for _, sess := range sessions {
 			for _, w := range sess.Windows {
 				made = append(made, w.ID)
@@ -100,13 +112,12 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 					continue
 				}
 				for _, b := range w.blocks() {
-					rank, _ := slices.BinarySearch(made, w.ID)
-					add(blockTarget(sess, w, wi+1, b, named), b.ID, b.Label, 0, rank)
+					add(blockTarget(sess, w, wi+1, b, named), b.ID, b.Label, 0, madeRank(b.ID))
 				}
 			}
 			if kind == "block" && inWindow == nil {
 				for _, b := range sess.Detached {
-					add(blockTarget(sess, nil, 0, b, named), b.ID, b.Label, 0, len(made))
+					add(blockTarget(sess, nil, 0, b, named), b.ID, b.Label, 0, madeRank(b.ID))
 				}
 			}
 		}

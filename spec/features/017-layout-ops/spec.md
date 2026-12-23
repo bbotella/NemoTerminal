@@ -49,15 +49,19 @@ neither keeps the revision. The reply is `{"block_id","zoomed","revision"}` with
 Verification: unit
 The server keeps, per principal, a history of the places (session and block) where that principal's
 requests put the focus: focusing a block or window, focus by direction or order, zooming, a new window or
-split that takes the focus, a transfer with `focus`, and `focus_history.reverse` itself. A focus request records
-its place also when that place had the focus already. Each place is in the history once: recording it again moves it to the newest end. A close, a minimize, a detach, a closed layer or window, a moved block that takes the focus
-along, and an undone close record where the focus went, for the requester; reading a session's view
+split that takes the focus, and `focus_history.reverse` itself; a transfer records nothing, even with
+`focus` (observed). A focus request records
+its place also when that place had the focus already. Each place is in the history once: recording it again moves it to the newest end. A close, a minimize, a detach, a closed layer, a moved block that takes the focus
+along, and an undone close record where the focus went, for the requester; closing a window records the
+session's focus even when it stays where it was; reading a session's view
 (`session.view`) or describing one of its blocks (`session.describe_block`) records that session's focus
 (observed). A repeated `session.attach` returns the view without recording, and nemo's own clients refetch
 the view that way, so following a session does not count as visiting it (`nemo-choice`). Each entry has a sequence number from a server-wide counter.
-`focus_history.reverse` looks back from the newest entry, or from entries older than `cursor` when given,
-for the first entry whose block is still in a window, is not the block focused now in the newest entry's
-session, and passes the
+Before looking back, `focus_history.reverse` checks the newest entry: when its block is no longer the
+focus of its session (its tab moved away, or the focus moved without being recorded), the entry is replaced
+by that session's focus, which leaves its older place in the history (observed). It then looks back from the
+newest entry, or from entries older than `cursor` when given, for the first entry whose block is still in a
+window of its session, is not the block focused now in the newest entry's session, and passes the
 filters (`session_id`, `not_session_id`, `window_id`, `not_window_id`, judged by where the block is now).
 A connection attached to sessions only goes back into those sessions or the one named by `session_id`.
 The found block is focused as in LAYOUT-FOCUS-001 and recorded, and the reply is

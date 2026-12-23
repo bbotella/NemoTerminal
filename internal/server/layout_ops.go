@@ -874,9 +874,8 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 		s.emit(dst, "active_window_changed", o("window_id", w.ID))
 	}
 	dstRev := s.bump(dst)
-	if req.Focus != nil && *req.Focus {
-		s.noteFocus(c, dst)
-	}
+	// Nothing is recorded, not even focus given at the destination; a
+	// walk back replaces a newest entry the move left stale (observed).
 	return o("revision", srcRev, "to_revision", dstRev), nil
 }
 
@@ -915,7 +914,7 @@ func (s *Server) noteFocus(c *conn, sess *Session) {
 		st.history = map[int][]focusEntry{}
 	}
 	h := st.history[c.principal.UID]
-	if n := len(h); n > 0 && h[n-1].block == w.Focused {
+	if n := len(h); n > 0 && h[n-1].session == sess.ID && h[n-1].block == w.Focused {
 		return
 	}
 	h = slices.DeleteFunc(h, func(e focusEntry) bool { return e.session == sess.ID && e.block == w.Focused })
@@ -962,14 +961,24 @@ func (s *Server) mFocusHistoryReverse(c *conn, payload json.RawMessage) (any, *p
 		return o("reversed", false), nil
 	}
 	// Going back starts from where focus is now in the newest entry's
-	// session, which a close or a minimize may have moved (observed).
-	current := h[len(h)-1].block
+	// session. When that is no longer the newest entry's place (its tab
+	// moved away, or focus moved without being recorded), the entry is
+	// replaced by the current focus, and the old place leaves the history
+	// (observed).
+	newest := h[len(h)-1]
+	current := newest.block
 	for _, x := range s.sessions {
-		if x.ID == h[len(h)-1].session {
-			if w := x.activeWindow(); w != nil && w.Focused != "" {
-				current = w.Focused
+		if x.ID == newest.session {
+			if f := focusOf(x); f != "" {
+				current = f
 			}
 		}
+	}
+	if current != newest.block {
+		h = slices.DeleteFunc(h[:len(h)-1], func(e focusEntry) bool { return e.session == newest.session && e.block == current })
+		s.layout.seq++
+		h = append(h, focusEntry{seq: s.layout.seq, session: newest.session, block: current})
+		s.layout.history[c.principal.UID] = h
 	}
 	// A client attached to sessions only goes back within them, or to the
 	// session it names.

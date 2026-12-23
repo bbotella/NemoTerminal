@@ -314,7 +314,7 @@ Each kind's completions follow the previous kind's, as `kinds` lists them. Withi
 without regard to case, labels that differ only in case in byte order (`EDIT`, `Edit`, `edit`; observed);
 then positions, in numeric order; then short IDs, in text order. Equal values keep
 the order of the tree (sessions in order, then windows, then panes), except that equal pane labels are
-ordered by when their windows were made, with detached panes last.
+ordered by when the panes were made, wherever a swap or a detach has put them since.
 
 Sessions are completed from every session; clients from every client. Windows and panes come from the part
 of the tree the scope or context selects, as in `target.resolve`, detached panes included unless a window
@@ -439,7 +439,8 @@ kind gives no reason. Scope failures and the default-target reasons keep their o
 ### TREE-M-RESOLVE-005: Ambiguity and where
 Verification: unit
 An `ambiguous` result carries `candidates`, the targets the query matched at the stage that decided it,
-all of the first kind `kinds` names, then all of the next, and so on (observed)
+all of the first kind `kinds` names, then all of the next, and so on, panes by creation time,
+wherever a swap or a detach has put them since (observed)
 (for the default query, every session; for an ambiguous session or window scope, the sessions or windows
 that scope matched). Without a session scope on a server with more than one session, `where` names the
 session: `window N of LABEL` for a block, `in LABEL` for a window (which otherwise has no `where`). A
@@ -782,7 +783,8 @@ Verification: conformance
 Source: rex-observed. `session.set_layer_state {session_id, layer_id, state, focus?}` sets `state` `normal`
 or `minimized` (else `input: validating: state must be 'normal' or 'minimized'`). `focus` needs `normal`
 (`input: validating: focus needs state to be 'normal'`) and also brings the layer to the front, focuses its
-most recently focused block (else its first) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
+most recently focused block (else its first, also when that block has since left the layer, as after a
+swap; observed) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
 in a minimized layer shows the layer again. Each window keeps a focus history, newest first, of the blocks

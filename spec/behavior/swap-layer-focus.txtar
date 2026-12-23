@@ -1,0 +1,22 @@
+# covers: TREE-LAYER-004 LAYOUT-SWAP-001
+# After D leaves the floating layer, reactivation selects C.
+cli new work --window Main --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $B --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$C'","bounds":[0,0.2,0.4,0.6]}'
+stdoutvar LC '"(layer:[0-9a-f-]+)"'
+cli split -s work -b $C --shell=none --json -- /bin/sleep 60
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sleep 60
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$E'","bounds":[0.6,0.2,0.4,0.6]}'
+cli focus -s work $A
+cli focus -s work $D
+cli focus -s work $E
+cli swap -s work $D $A
+cli api call -s work session.set_layer_state '{"layer_id":"'$LC'","state":"normal","focus":true}'
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$C'"'

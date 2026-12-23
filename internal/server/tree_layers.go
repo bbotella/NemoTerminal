@@ -367,9 +367,16 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 			w.Floating = append(slices.Delete(w.Floating, i, i+1), l)
 			changed = true
 		}
-		// The layer's most recently focused block, else its first.
+		// The layer's most recently focused block, else its first. Once
+		// the layer has had a focus, the window's history is not walked:
+		// a remembered block that left the layer (a swap) gives the
+		// first block, not one that came in (observed).
 		focus := l.Root.leaves(nil)[0]
-		for _, id := range append([]string{w.Focused, w.last[l.ID]}, w.recent...) {
+		look := []string{w.Focused, w.last[l.ID]}
+		if w.last[l.ID] == "" {
+			look = append(look, w.recent...)
+		}
+		for _, id := range look {
 			if n := l.Root.find(id); n != nil {
 				focus = n.Block
 				break

@@ -1,0 +1,13 @@
+# covers: TERM-SPAWN-001
+# Only the versioned directory contains the project tool.
+cli new work --shell=none -- /bin/sleep 60
+mkdir home/releases/v1/src
+exec /bin/ln -s releases/v1/src home/current
+chmod 755 home/releases/v1/runme
+cli run -s work --keep-open --wait --shell=none -c . -- $WORK/home/current/../runme
+cli capture -s work --trim --unwrap
+stdout '^VERSION_1$'
+
+-- home/releases/v1/runme --
+#!/bin/sh
+echo VERSION_1

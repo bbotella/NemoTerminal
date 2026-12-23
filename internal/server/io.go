@@ -495,19 +495,34 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 	case 1:
 		res.Status, res.Target = "resolved", found[0]
 	default:
-		// Grouped by kind in the order the request names the kinds
-		// (observed).
-		rank := func(t obj) int {
+		// Grouped by kind in the order the request names the kinds, and
+		// panes in the order they were made, which their time-ordered IDs
+		// give, wherever a swap or a detach put them since (observed).
+		field := func(t obj, k string) string {
 			for _, f := range t {
-				if f.k == "kind" {
-					if i := slices.Index(req.Kinds, f.v.(string)); i >= 0 {
-						return i
+				if f.k == k {
+					if v, ok := f.v.(string); ok {
+						return v
 					}
 				}
 			}
+			return ""
+		}
+		rank := func(t obj) int {
+			if i := slices.Index(req.Kinds, field(t, "kind")); i >= 0 {
+				return i
+			}
 			return len(req.Kinds)
 		}
-		slices.SortStableFunc(found, func(a, b obj) int { return rank(a) - rank(b) })
+		slices.SortStableFunc(found, func(a, b obj) int {
+			if d := rank(a) - rank(b); d != 0 {
+				return d
+			}
+			if field(a, "kind") == "block" && field(b, "kind") == "block" {
+				return strings.Compare(field(a, "block_id"), field(b, "block_id"))
+			}
+			return 0
+		})
 		res.Status, res.Candidates = "ambiguous", found
 	}
 	return res

@@ -2,6 +2,20 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+From a fifth outside compatibility report:
+
+- A program named by an absolute path through a link (`/…/current/../tool`) starts again, as in Rex and
+  0.6.0; only relative names must also exist at the cleaned path.
+- Focusing a floating layer again after one of its panes was swapped out focuses its first pane, as Rex
+  does, so typed input no longer goes to the pane that was swapped in.
+- `focus_history.reverse` after moving a tab to another session matches Rex: a transfer records nothing
+  (even with `--focus`); when the newest entry is no longer where its session's focus is, the walk replaces
+  it with that focus first; and closing a tab records the session's focus even when it stays put.
+- Candidates and completions with the same pane label come in the order the panes were made, wherever a
+  swap or a detach has put them, as in Rex.
+
 ## 0.7.0
 
 From a fourth, wider outside compatibility report:

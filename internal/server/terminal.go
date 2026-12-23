@@ -313,10 +313,11 @@ func joinRaw(dir, rel string) string {
 
 func lookPathIn(name, dir, pathEnv string) (string, error) {
 	if strings.Contains(name, "/") {
-		// The program must exist at the cleaned path, but runs from the
-		// raw one, whose ".." the kernel resolves after a link (observed:
-		// the reference checks one and starts the other).
-		p, check := name, filepath.Clean(name)
+		// A relative name must exist at the cleaned path, but runs from
+		// the raw one, whose ".." the kernel resolves after a link; an
+		// absolute name is checked as given (observed: the reference
+		// checks one and starts the other only for relative names).
+		p, check := name, name
 		if !filepath.IsAbs(p) {
 			p, check = joinRaw(dir, p), filepath.Join(dir, p)
 		}

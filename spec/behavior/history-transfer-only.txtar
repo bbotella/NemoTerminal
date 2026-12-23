@@ -1,0 +1,16 @@
+# covers: LAYOUT-HISTORY-001 LAYOUT-TRANSFER-001
+# A single window remains after a transfer and a close.
+cli new work --window Main --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work TabB --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli window new -s work TabC --shell=none --json -- /bin/sleep 60
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli new other --window X --shell=none -- /bin/sleep 60
+cli window new -s other Y --shell=none -- /bin/sleep 60
+cli focus -s work $A
+cli focus -s work $C
+cli window move -s work Main --to other --index 1
+cli window close -s work TabB
+cli api call -s work focus_history.reverse '{}'
+stdout '"reversed": *false'

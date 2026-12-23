@@ -651,18 +651,17 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
-	before := focusOf(sess)
 	if req.Undoable && holding(c, sess) {
 		s.holdWindow(c, sess, w) // TREE-UNDO-001
 		rev := sess.Revision
-		s.noteMoved(c, sess, before)
+		s.noteFocus(c, sess) // also when the focus stays (observed)
 		s.mu.Unlock()
 		return o("revision", rev), nil
 	}
 	blocks := w.blocks()
 	s.removeWindow(sess, w)
 	rev := s.bump(sess)
-	s.noteMoved(c, sess, before)
+	s.noteFocus(c, sess) // also when the focus stays (observed)
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
 		b.end()
