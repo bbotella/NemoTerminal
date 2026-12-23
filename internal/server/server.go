@@ -70,6 +70,7 @@ type Config struct {
 type Server struct {
 	tickets    map[string]*ticket     // data stream tickets; guarded by mu
 	undo       map[*conn][]*undoEntry // each client's undoable closes, newest last; guarded by mu
+	idem       idemCache              // creation replies by idempotency key; its own lock
 	cfg        Config
 	log        *slog.Logger
 	endpoint   clientcore.Endpoint

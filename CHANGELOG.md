@@ -2,6 +2,31 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+From a sixth, exhaustive outside compatibility report:
+
+- Creation requests with an `idempotency_key` (`session.create`, `new_window`, `new_split`, `new_layer`,
+  `new_block`) made again with the same key by the same user return the first result instead of making a
+  second session, tab or pane, as in Rex. Calls made at the same time wait for the first one.
+- Which pane a floating layer focuses when it is shown with `--focus` now follows what Rex remembers: a
+  focus request, a zoom or a swap in the active tab makes a pane its layer's remembered one, while a pane
+  that a move, a float or a swap brings in with the focus does not; with nothing remembered, the layer's
+  first pane is focused. Typed input sent without naming a pane no longer goes to a different pane than Rex.
+- Closing, detaching or moving away the focused pane goes back to the pane focused most recently across
+  the whole session that is now in that tab, as in Rex. The first pane of a new session counts, and so does
+  a pane swapped in from another tab; a tab made in the background or a pane handed the focus by a swap does
+  not.
+- `focus --direction … --wrap` breaks a tie in distance towards the later pane, as Rex does.
+- A pane moved or swapped into a floating layer of another tab keeps that tab's tiled zoom.
+- Control of a pane goes back to the right client after a reconnect: an owner that comes back after another
+  client took the pane waits next in line for it, and a client waiting in line keeps its place while its
+  connection is lost.
+- `format` in the `vt` format with `trim` leaves out the empty rows at the end, as Rex does.
+- A relative program path (`./bin/tool`) is run as given, so a script sees it unchanged in `$0`.
+- Candidates and completions with equal labels follow Rex: panes by session then creation, tabs by
+  creation.
+
 ## 0.8.0
 
 From a fifth outside compatibility report:

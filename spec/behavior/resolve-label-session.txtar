@@ -1,0 +1,13 @@
+# covers: TREE-M-RESOLVE-005
+# Equal block candidates are grouped by session.
+cli new work --window shell --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W1 '"window_id": *"(window:[0-9a-f-]+)"'
+cli new other --window shell --shell=none --json -- /bin/sleep 60
+stdoutvar X '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W2 '"window_id": *"(window:[0-9a-f-]+)"'
+cli window new -s work shell --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W3 '"window_id": *"(window:[0-9a-f-]+)"'
+cli api call target.resolve '{"kinds":["block"],"queries":["shell"]}'
+stdout '"block_id": *"'$A'".*"block_id": *"'$B'".*"block_id": *"'$X'"'

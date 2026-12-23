@@ -1,0 +1,11 @@
+# covers: TERM-SPAWN-001
+# The project script observes the same relative name supplied on the command line.
+cli new work --shell=none -- /bin/sleep 60
+chmod 755 home/tarea
+cli run -s work --keep-open --wait --shell=none -c . -- ./tarea
+cli capture -s work --trim --unwrap
+stdout '^\./tarea$'
+
+-- home/tarea --
+#!/bin/sh
+printf '%s\n' "$0"

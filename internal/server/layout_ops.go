@@ -56,8 +56,10 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 		changed = true
 	}
 	// A focus request joins the history even when the block already had
-	// focus, chosen when a layer was hidden (TREE-LAYER-004).
-	w.noted = ""
+	// focus, chosen when a layer was hidden, and makes the block its
+	// layer's remembered one even when a move brought it there with the
+	// focus (TREE-LAYER-004).
+	w.noted, w.seen = "", ""
 	w.noteFocus()
 	return changed
 }
@@ -119,10 +121,11 @@ func paneRects(w *Window) []paneRect {
 // the block in the layer further in front (a floating layer over the tiled
 // one, a front floating layer over one behind it), then to the first in
 // layout order (observed). With wrap and nothing on that side, f is moved
-// one layer across to the opposite side and the search runs again. It
+// one layer across to the opposite side and the search runs again, where
+// a tie in distance goes to the last in layout order instead (observed). It
 // returns "" when nothing qualifies.
 func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool) string {
-	pick := func(f rect) string {
+	pick := func(f rect, later bool) string {
 		best, bestD, bestL := "", math.Inf(1), -1
 		for _, p := range panes {
 			if p.id == self {
@@ -144,13 +147,13 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 				continue
 			}
 			dx, dy := x-f[0], y-f[1]
-			if d := dx*dx + dy*dy; d < bestD || d == bestD && p.layer > bestL {
+			if d := dx*dx + dy*dy; d < bestD || d == bestD && (p.layer > bestL || later && p.layer == bestL) {
 				best, bestD, bestL = p.id, d, p.layer
 			}
 		}
 		return best
 	}
-	if id := pick(f); id != "" || !wrap {
+	if id := pick(f, false); id != "" || !wrap {
 		return id
 	}
 	switch dir {
@@ -163,7 +166,7 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 	default:
 		f[1]--
 	}
-	return pick(f)
+	return pick(f, true)
 }
 
 func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -456,10 +459,12 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	b.win = dst
 	if wasFocused {
 		// Focus travels with the block, and its window becomes active,
-		// also when the block stays in its window.
-		dst.Focused = b.ID
+		// also when the block stays in its window. Focus that a move
+		// brings does not make the block its layer's remembered one
+		// (TREE-LAYER-004, observed).
+		dst.Focused, dst.seen = b.ID, b.ID
 		if src != dst {
-			dst.Zoomed, dst.FloatZoomed = "", ""
+			dst.endZoomsFor(b.ID)
 		}
 		if sess.Active != dst.ID {
 			sess.Active = dst.ID
@@ -525,16 +530,22 @@ func (s *Server) mSwapBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 // block moved, activate is called with the window it moved to, whose zoom
 // on another block ends.
 func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activate func(*Window)) {
+	// In the active window, a swap of the focused block makes it its
+	// layer's remembered one, as a focus request does; focus a swap
+	// hands to another block does not (TREE-LAYER-004, observed).
 	na, nb := wa.find(a.ID), wb.find(b.ID)
 	na.Block, nb.Block = b, a
 	a.win, b.win = wb, wa
 	if wa == wb {
+		if sess.Active == wa.ID && (wa.Focused == a.ID || wa.Focused == b.ID) {
+			wa.seen = ""
+		}
 		if sess.Active != wa.ID {
 			switch wa.Focused {
 			case a.ID:
-				wa.Focused = b.ID
+				wa.Focused, wa.seen, wa.noted = b.ID, b.ID, b.ID
 			case b.ID:
-				wa.Focused = a.ID
+				wa.Focused, wa.seen, wa.noted = a.ID, a.ID, a.ID
 			}
 		}
 		return
@@ -546,17 +557,20 @@ func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activ
 	} else if sess.Active == wb.ID && wb.Focused == b.ID {
 		follow, followed = wa, b
 	}
+
+	// A block that takes the focused one's place across windows gets the
+	// focus without becoming its layer's remembered one (observed).
 	if wa.Focused == a.ID {
-		wa.Focused = b.ID
+		wa.Focused, wa.seen, wa.noted = b.ID, b.ID, b.ID
 	}
 	if wb.Focused == b.ID {
-		wb.Focused = a.ID
+		wb.Focused, wb.seen, wb.noted = a.ID, a.ID, a.ID
 	}
 	wa.unzoom(a.ID)
 	wb.unzoom(b.ID)
 	if follow != nil {
-		follow.Focused = followed.ID
-		follow.Zoomed, follow.FloatZoomed = "", ""
+		follow.Focused, follow.seen = followed.ID, "" // its layer remembers it (observed)
+		follow.endZoomsFor(followed.ID)
 		activate(follow)
 	}
 }
@@ -847,7 +861,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	s.dropEmptyWindow(src, w, next)
 	srcRev := s.bump(src)
 	for _, b := range blocks {
-		b.owner, b.lostFrom, b.queue = nil, nil, nil
+		b.owner, b.lostFrom, b.queue, b.lostWait = nil, nil, nil, nil
 		s.emit(src, "block_closed", o("block_id", b.ID))
 	}
 	// Join the destination.

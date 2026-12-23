@@ -83,9 +83,12 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 		// a swap or a detach put them since (observed). Block IDs give that
 		// order: proto.NewID makes UUIDv7s, which google/uuid keeps
 		// monotonic within the process, and an ID never changes after.
+		// Equal window labels likewise go in the order the windows were
+		// made (observed).
 		var made []string
 		for _, sess := range sessions {
 			for _, w := range sess.Windows {
+				made = append(made, w.ID)
 				for _, b := range w.blocks() {
 					made = append(made, b.ID)
 				}
@@ -102,7 +105,7 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 					continue
 				}
 				if kind == "window" {
-					add(windowTarget(sess, w, wi+1, named), w.ID, w.Label, wi+1, 0)
+					add(windowTarget(sess, w, wi+1, named), w.ID, w.Label, wi+1, madeRank(w.ID))
 					continue
 				}
 				for _, b := range w.blocks() {

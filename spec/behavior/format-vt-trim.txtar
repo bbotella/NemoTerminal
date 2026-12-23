@@ -1,0 +1,9 @@
+# covers: TERM-FORMAT-006
+# With trim, the vt format leaves out the blank rows at the end and keeps
+# the spaces the program wrote.
+cli new work --shell=none -- /bin/sh -c 'printf "END  "; exec sleep 60'
+until 5s END cli capture -s work
+cli block call -s work format '{"format":"vt","trim":true}'
+stdout '"content": *"END  "'
+cli block call -s work format '{"format":"vt"}'
+stdout '"content": *"END  (\\r\\n){23}"'

@@ -4,7 +4,9 @@
 package server
 
 import (
+	"cmp"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -79,10 +81,6 @@ type Window struct {
 	Zoomed      string
 	FloatZoomed string
 	sess        *Session
-	// recent holds the blocks focused in this window, newest first; focus
-	// goes back to the newest one left when a layer goes away
-	// (TREE-LAYER-004).
-	recent []string
 	// noted is the focus noteFocus last saw; a focus noted without
 	// joining recent is left out of the history (TREE-LAYER-004).
 	noted string
@@ -207,14 +205,32 @@ func (w *Window) noteFocus() {
 		return
 	}
 	w.noted = w.Focused
-	if w.Focused == "" || (len(w.recent) > 0 && w.recent[0] == w.Focused) {
-		return
+	if n := w.find(w.Focused); n != nil {
+		n.Block.focused = focusClock.Add(1)
 	}
-	w.recent = slices.DeleteFunc(w.recent, func(id string) bool { return id == w.Focused })
-	w.recent = append([]string{w.Focused}, w.recent...)
-	if len(w.recent) > 64 {
-		w.recent = w.recent[:64]
+}
+
+// focusClock orders the focus history. It is shared by every server in
+// the process (tests run several), so it is atomic.
+var focusClock atomic.Int64
+
+// history is the window's focus history, newest first: its blocks that
+// had focus, by when they last did. The history is the session's, so a
+// block that moves in from another window brings its place in it
+// (TREE-LAYER-004, observed).
+func (w *Window) history() []string {
+	var bs []*Block
+	for _, b := range w.blocks() {
+		if b.focused > 0 {
+			bs = append(bs, b)
+		}
 	}
+	slices.SortFunc(bs, func(a, b *Block) int { return cmp.Compare(b.focused, a.focused) })
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = b.ID
+	}
+	return out
 }
 
 // refocus moves focus off a block that closed: to the newest focused block
@@ -222,7 +238,7 @@ func (w *Window) noteFocus() {
 // shown block next to it in pane order (paneBeside, taken before it went),
 // else as refocusShown does (TREE-LAYER-004, observed).
 func (w *Window) refocus(beside *Block) {
-	for _, id := range w.recent {
+	for _, id := range w.history() {
 		if id != w.Focused && w.find(id) != nil {
 			w.Focused = id
 			if l := w.layerOf(id); l != nil {
@@ -285,7 +301,7 @@ func (w *Window) refocusShown() {
 		}
 	}
 	w.Focused = ""
-	for _, id := range w.recent {
+	for _, id := range w.history() {
 		if l := w.layerOf(id); l != nil {
 			w.Focused, l.Minimized = id, false
 			return
@@ -384,6 +400,13 @@ type Block struct {
 	// lostFrom is the lost client that owned it, while nobody else has
 	// changed its ownership (SRV-CLIENT-005).
 	lostFrom *conn
+	// lostWait are lost owners whose block another client took
+	// meanwhile; each joins the head of the line when it is taken back
+	// (TREE-OWNER-007).
+	lostWait []*conn
+	// focused orders the block in its window's focus history (history);
+	// 0 when it never had focus.
+	focused int64
 	// ephemeral blocks are left out of snapshots (TREE-DETACHED-003).
 	// Only the creating request can set it; a label cannot.
 	ephemeral bool
@@ -633,6 +656,17 @@ func (w *Window) unzoom(id string) {
 	}
 	if w.FloatZoomed == id {
 		w.FloatZoomed = ""
+	}
+}
+
+// endZoomsFor ends w's zooms for focus that a block brought in from another
+// window: a block that came into a floating layer ends only the floating
+// zoom, the tiled one lasting as it does for any floating focus
+// (TREE-LAYER-006, observed).
+func (w *Window) endZoomsFor(id string) {
+	w.FloatZoomed = ""
+	if w.Root.find(id) != nil {
+		w.Zoomed = ""
 	}
 }
 

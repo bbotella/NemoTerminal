@@ -1,0 +1,13 @@
+# covers: TREE-M-COMPLETE-001
+# Window completions with identical labels follow creation order.
+cli new work --window shell --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W1 '"window_id": *"(window:[0-9a-f-]+)"'
+cli new other --window shell --shell=none --json -- /bin/sleep 60
+stdoutvar X '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W2 '"window_id": *"(window:[0-9a-f-]+)"'
+cli window new -s work shell --shell=none --json -- /bin/sleep 60
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar W3 '"window_id": *"(window:[0-9a-f-]+)"'
+cli api call target.complete '{"kinds":["window"],"prefix":"sh"}'
+stdout '"window_id": *"'$W1'".*"window_id": *"'$W2'".*"window_id": *"'$W3'"'

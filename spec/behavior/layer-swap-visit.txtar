@@ -1,0 +1,24 @@
+# covers: TREE-LAYER-004 LAYOUT-SWAP-001
+# The focused pane changes layer without changing its ID.
+cli new work --window Main --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s work -b $A --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli api call -s work session.float_block '{"block_id":"'$B'","bounds":[0,0.2,0.4,0.6]}'
+stdoutvar LB '"(layer:[0-9a-f-]+)"'
+cli split -s work -b $B --shell=none --json -- /bin/sh -c 'stty raw -echo; printf "READY\r\n"; exec cat'
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+until 5s READY cli capture -s work -b $B
+until 5s READY cli capture -s work -b $C
+cli focus -s work $C
+cli focus -s work $A
+cli swap -s work $B $A
+cli focus -s work $B
+cli api call -s work session.set_layer_state '{"layer_id":"'$LB'","state":"normal","focus":true}'
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -b $A
+stdout ROUTE
+cli capture -s work -b $C
+! stdout ROUTE

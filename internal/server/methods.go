@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -101,7 +102,7 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 	if perr := checkRequired(method, f); perr != nil {
 		return nil, perr
 	}
-	return h(s, c, payload)
+	return s.idempotent(c, method, payload, func() (any, *proto.Error) { return h(s, c, payload) })
 }
 
 // decodeInput is decode for the methods that name their input in their
@@ -204,7 +205,11 @@ func (s *Server) detachLocked(c *conn) {
 func (s *Server) releaseOwned(sess *Session, c *conn, reason string) {
 	released := false
 	for _, b := range sess.allBlocks() {
-		b.unqueue(c)
+		if reason != "lost" {
+			// A lost client keeps its place in the line (TREE-OWNER-007).
+			b.unqueue(c)
+			b.forgetLost(c)
+		}
 		if b.owner == c {
 			if reason == "lost" {
 				b.lostFrom = c // given back if c returns (SRV-CLIENT-005)
@@ -280,6 +285,13 @@ func (s *Server) restoreClient(c *conn) {
 				b.owner, b.lostFrom = c, nil
 				placed = placed || b.win != nil
 				s.ownerEvent(sess, b, prev, "restore")
+			}
+			if i := slices.Index(b.lostWait, c); i >= 0 {
+				// Back in line, at its head (TREE-OWNER-007).
+				b.lostWait = slices.Delete(b.lostWait, i, i+1)
+				if b.owner != c && !slices.Contains(b.queue, c) {
+					b.queue = append(b.queue, c)
+				}
 			}
 		}
 		if placed {
@@ -587,9 +599,11 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 			b.win = w
 		}
 		w.Focused = blocks[0].ID
+		w.noteFocus() // the first block joins the history (TREE-LAYER-004, observed)
 		sess.Windows = append(sess.Windows, w)
 		if sess.Active == "" {
 			sess.Active = w.ID
+			sess.noteActive() // TREE-M-CLOSE-001
 		}
 		sess.Revision++
 		outs = append(outs, winOut{WindowID: w.ID, BlockIDs: blockIDs(blocks), Revision: sess.Revision})

@@ -68,7 +68,7 @@ var ErrTooLarge = errors.New("the rendered terminal is larger than the limit")
 // FormatOptions select how Format renders the terminal.
 type FormatOptions struct {
 	Format string // text (the default), html or vt
-	Trim   bool   // text only: drop the spaces that end each line
+	Trim   bool   // text: drop the spaces that end each line; vt: drop blank rows at the end
 	Unwrap bool   // join rows the terminal soft-wrapped
 	Extras Extra  // vt only
 	Pwd    string // the reported directory, for ExtraPwd
@@ -326,11 +326,12 @@ func (l layout) each(f func(ln *line) bool) {
 	}
 }
 
-// dropBlankTail leaves out the lines without text at the end.
-func (l layout) dropBlankTail() layout {
-	// Only which cells are text matters here, not their styles.
+// dropBlankTail leaves out the lines without text at the end; with styled,
+// a blank cell that shows a style (an erase's background) counts as text.
+func (l layout) dropBlankTail(styled bool) layout {
+	// Unless styled, only which cells are text matters, not their styles.
 	tl := l
-	tl.styled = false
+	tl.styled = styled
 	for i := l.n - 1; i >= 0; {
 		start := i
 		for start > 0 && l.joined(start-1) {
@@ -347,7 +348,7 @@ func (l layout) dropBlankTail() layout {
 				continue
 			}
 			for j := range v.cells {
-				if cvt.IsText(&v.cells[j]) {
+				if cvt.IsText(&v.cells[j]) || (styled && !v.cells[j].Style.IsZero()) {
 					l.n = i + 1
 					return l
 				}
@@ -375,14 +376,18 @@ func (t *cvtTerm) Format(o FormatOptions) (string, error) {
 	var ok bool
 	switch o.Format {
 	case FormatHTML:
-		l := newLayout(&c.rows, c.width, o.Unwrap, textEnd, true).dropBlankTail()
+		l := newLayout(&c.rows, c.width, o.Unwrap, textEnd, true).dropBlankTail(false)
 		ok = renderHTML(&b, l, limit)
 	case FormatVT:
 		b.WriteString(c.head)
-		ok = renderVT(&b, newLayout(&c.rows, c.width, o.Unwrap, styledEnd, true), limit)
+		l := newLayout(&c.rows, c.width, o.Unwrap, styledEnd, true)
+		if o.Trim {
+			l = l.dropBlankTail(true) // empty rows at the end are left out (TERM-FORMAT-006)
+		}
+		ok = renderVT(&b, l, limit)
 		b.WriteString(c.tail)
 	default:
-		l := newLayout(&c.rows, c.width, o.Unwrap, textEnd, false).dropBlankTail()
+		l := newLayout(&c.rows, c.width, o.Unwrap, textEnd, false).dropBlankTail(false)
 		ok = renderText(&b, l, o.Trim, limit)
 	}
 	if !ok || b.Len() > limit {

@@ -49,6 +49,16 @@ func (b *Block) unqueue(c *conn) bool {
 	return true
 }
 
+// forgetLost drops what b remembers of c as a lost client.
+func (b *Block) forgetLost(c *conn) {
+	if b.lostFrom == c {
+		b.lostFrom = nil
+	}
+	if i := slices.Index(b.lostWait, c); i >= 0 {
+		b.lostWait = slices.Delete(b.lostWait, i, i+1)
+	}
+}
+
 // giveUp passes b, owned by c, to the head of its line, or leaves it without
 // an owner when nobody waits (TREE-OWNER-006). It reports whether b is
 // placed, so that the caller bumps the revision. Called with s.mu held.
@@ -153,7 +163,13 @@ func (s *Server) mOwnBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 			}
 			continue
 		}
+		if b.lostFrom != nil && b.lostFrom != c {
+			// The lost owner is not given the block back; it waits
+			// for it when it returns (TREE-OWNER-007).
+			b.lostWait = append(b.lostWait, b.lostFrom)
+		}
 		b.owner, b.lostFrom = c, nil
+		b.forgetLost(c)
 		s.ownerEvent(sess, b, prev, req.Mode)
 		placed = placed || b.win != nil
 		changed = append(changed, b)

@@ -95,9 +95,10 @@ func TestVTFormat(t *testing.T) {
 	if got := format(t, term, FormatOptions{Format: FormatVT}); got != want {
 		t.Fatalf("vt =\n%q\nwant\n%q", got, want)
 	}
-	// Blank cells inside a line are cursor moves; every row is kept.
+	// Blank cells inside a line are cursor moves; with trim the empty rows
+	// at the end go, the written spaces stay.
 	term = newTerm(t, 10, 3, "a\x1b[5Cb  ")
-	if got := format(t, term, FormatOptions{Format: FormatVT, Trim: true}); got != "a\x1b[5Cb  \r\n\r\n" {
+	if got := format(t, term, FormatOptions{Format: FormatVT, Trim: true}); got != "a\x1b[5Cb  " {
 		t.Fatalf("vt gaps = %q", got)
 	}
 	// Hyperlinks open and close around their text.

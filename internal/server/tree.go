@@ -103,6 +103,10 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if req.Focus == nil || *req.Focus || sess.Active == "" {
 		sess.Active = w.ID
 		s.emit(sess, "active_window_changed", o("window_id", w.ID))
+	} else {
+		// A window made in the background starts without a focus
+		// history (TREE-LAYER-004, observed).
+		w.seen, w.noted = w.Focused, w.Focused
 	}
 	rev := s.bump(sess)
 	s.noteFocus(c, sess)
@@ -415,9 +419,13 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 		w.Focused = b.ID
 		focused = true
 	}
+	// The block becomes its layer's remembered one, as on a focus
+	// request, also when it had the focus already (TREE-LAYER-004).
+	w.seen = ""
 	if focused {
 		s.bump(sess)
 	}
+	w.noteFocus()
 	tiled, floating := w.Zoomed, w.FloatZoomed
 	switch {
 	case !zoom:

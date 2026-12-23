@@ -1,0 +1,24 @@
+# covers: TREE-M-IDEM-001
+# A repeated key replays the first successful reply, across arguments and
+# sessions; a failed call is not remembered; methods do not share keys.
+cli new work --shell=none --json -- /bin/sleep 60
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli ls -q
+stdoutvar SID
+cli new other --shell=none -- /bin/sleep 60
+cli api call session.new_window '{"session_id":"'$SID'","window_label":"A","idempotency_key":"k1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
+stdoutvar W '"window_id": *"(window:[0-9a-f-]+)"'
+cli api call -s other session.new_window '{"window_label":"O","idempotency_key":"k1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
+stdout '"window_id": *"'$W'"'
+cli window ls -s other --json
+! stdout '"label": *"O"'
+cli api call session.new_split '{"session_id":"'$SID'","anchor_id":"'$A'","idempotency_key":"k1","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
+stdout '"split_ids"'
+! cli api call session.new_split '{"session_id":"'$SID'","anchor_id":"block:01a2a1d0-0000-7000-8000-000000000000","idempotency_key":"k2","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
+cli api call session.new_split '{"session_id":"'$SID'","anchor_id":"'$A'","idempotency_key":"k2","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
+stdout '"split_ids"'
+cli api call session.create '{"label":"c1","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
+cli api call session.create '{"label":"c2","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
+cli ls
+stdout c1
+! stdout c2

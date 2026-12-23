@@ -190,8 +190,9 @@ func (l layoutRef) each(f func(line [][]uv.Cell) bool) {
 	}
 }
 
-// dropBlankTail leaves out the lines without text at the end.
-func (l layoutRef) dropBlankTail() layoutRef {
+// dropBlankTail leaves out the lines without text at the end; with styled,
+// a blank cell that shows a style counts as text.
+func (l layoutRef) dropBlankTail(styled bool) layoutRef {
 	for i := len(l.rows) - 1; i >= 0; {
 		start := i
 		for start > 0 && l.joined(start-1) {
@@ -200,7 +201,7 @@ func (l layoutRef) dropBlankTail() layoutRef {
 		for k := start; k <= i; k++ {
 			cells := l.cells(k)
 			for j := range cells {
-				if cvt.IsText(&cells[j]) {
+				if cvt.IsText(&cells[j]) || (styled && !cells[j].Style.IsZero()) {
 					l.rows = l.rows[:i+1]
 					return l
 				}
@@ -228,14 +229,18 @@ func (t *cvtTerm) formatRef(o FormatOptions) (string, error) {
 	var ok bool
 	switch o.Format {
 	case FormatHTML:
-		l := layoutRef{c.rows, c.width, o.Unwrap, textEndRef}.dropBlankTail()
+		l := layoutRef{c.rows, c.width, o.Unwrap, textEndRef}.dropBlankTail(false)
 		ok = renderHTMLRef(&b, l, limit)
 	case FormatVT:
 		b.WriteString(c.head)
-		ok = renderVTRef(&b, layoutRef{c.rows, c.width, o.Unwrap, styledEndRef}, limit)
+		l := layoutRef{c.rows, c.width, o.Unwrap, styledEndRef}
+		if o.Trim {
+			l = l.dropBlankTail(true)
+		}
+		ok = renderVTRef(&b, l, limit)
 		b.WriteString(c.tail)
 	default:
-		l := layoutRef{c.rows, c.width, o.Unwrap, textEndRef}.dropBlankTail()
+		l := layoutRef{c.rows, c.width, o.Unwrap, textEndRef}.dropBlankTail(false)
 		ok = renderTextRef(&b, l, o.Trim, limit)
 	}
 	if !ok || b.Len() > limit {

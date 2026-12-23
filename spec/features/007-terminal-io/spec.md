@@ -14,7 +14,8 @@ sends `--cwd` as given, expanding only a leading `~/`. `PWD` names the directory
 (relative too, and without resolving links), whatever `env` holds (observed). Paths are joined without
 being cleaned, so a `..` after a symbolic link goes up from where the link leads; a program named with a
 relative path containing a `/` must exist at the cleaned path as well, else the start fails, while an absolute
-path is only checked as given (observed). The program
+path is only checked as given. A relative name is then run as given from the directory, so a script sees
+it unchanged in `$0` (observed). The program
 and the shell are found as the started process would find them: a name with a `/` from that directory, any other name in the absolute directories of the child's own `PATH` (with the client's
 `env` applied; relative entries are not searched, observed), not the server's. The initial size is 80×24
 until a client sets one. The
@@ -264,7 +265,7 @@ Source: observed; overline is not rendered by nemo (its emulator does not keep i
 ### TERM-FORMAT-006: The vt format
 Verification: unit
 `vt` renders every row (no row is left out), joined with `\r\n`, so that writing the result to a fresh terminal
-redraws it. Written cells are written as they are. A run of blank cells before the row's last written or styled
+redraws it; with `trim` the blank rows at the end are left out, while the spaces a program wrote stay (observed). Written cells are written as they are. A run of blank cells before the row's last written or styled
 cell becomes `CSI N C`; when the cells carry a style (a background from an erase), it is set first and the run is
 `CSI N X CSI N C`. Each change of style writes `CSI 0 m` followed by one sequence per attribute, in the order bold
 (1), faint (2), italic (3), blink (5), rapid blink (6), inverse (7), invisible (8), strikethrough (9), underline

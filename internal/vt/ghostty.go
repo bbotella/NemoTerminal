@@ -291,10 +291,11 @@ func (g *ghosttyTerm) Format(o FormatOptions) (string, error) {
 				ex |= e.theirs
 			}
 		}
-		// Without trim the vt format keeps every row and the spaces a
-		// program wrote, as TERM-FORMAT-006 asks.
+		// Without trim the vt format keeps every row; with it the blank
+		// rows at the end are left out. Either way the spaces a program
+		// wrote stay, as TERM-FORMAT-006 asks.
 		opts = append(opts, libghostty.WithFormatterFormat(libghostty.FormatterFormatVT),
-			libghostty.WithFormatterExtras(ex), libghostty.WithFormatterTrim(false))
+			libghostty.WithFormatterExtras(ex), libghostty.WithFormatterTrim(o.Trim))
 	default:
 		opts = append(opts, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain),
 			libghostty.WithFormatterTrim(o.Trim))

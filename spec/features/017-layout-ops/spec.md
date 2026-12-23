@@ -27,7 +27,8 @@ the comparison is exact, without tolerance). Among them the one whose top-left c
 top-left corner wins (Euclidean distance; on a tie, the block in the layer further in front, a floating layer counting as in
 front of the tiled one, then the first in layout order; observed). The candidates need not
 overlap F. With `wrap` and no candidate, F's rect is moved one layer across (by -1 or +1 on that axis, to
-the far side) and the search runs again. With no candidate, nothing changes.
+the far side) and the search runs again; in that search a tie between blocks of the same layer goes to the last in
+layout order (observed). With no candidate, nothing changes.
 
 ### LAYOUT-FOCUS-003: Focus by order
 Verification: unit

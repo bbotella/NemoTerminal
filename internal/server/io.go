@@ -496,8 +496,13 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 		res.Status, res.Target = "resolved", found[0]
 	default:
 		// Grouped by kind in the order the request names the kinds, and
-		// panes in the order they were made, which their time-ordered IDs
-		// give, wherever a swap or a detach put them since (observed).
+		// panes by session, then in the order they were made, which their
+		// time-ordered IDs give, wherever a swap or a detach put them
+		// since (observed).
+		sessionRank := map[string]int{}
+		for i, x := range s.sessions {
+			sessionRank[x.ID] = i
+		}
 		field := func(t obj, k string) string {
 			for _, f := range t {
 				if f.k == k {
@@ -519,6 +524,9 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 				return d
 			}
 			if field(a, "kind") == "block" && field(b, "kind") == "block" {
+				if d := sessionRank[field(a, "session_id")] - sessionRank[field(b, "session_id")]; d != 0 {
+					return d
+				}
 				return strings.Compare(field(a, "block_id"), field(b, "block_id"))
 			}
 			return 0

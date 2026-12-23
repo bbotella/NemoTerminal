@@ -152,6 +152,16 @@ blocks go on `side`, and the anchor keeps the other part, so `ratio` always appl
 A split that takes focus ends its window's zoom; one made with `focus: false` keeps it.
 Response: `{"anchor_id","block_ids","split_ids","revision"}`.
 
+### TREE-M-IDEM-001: Idempotency keys
+Verification: diff
+`session.create`, `session.new_window`, `session.new_split`, `session.new_layer` and `session.new_block` take an
+optional `idempotency_key`. The first call that succeeds with a key is remembered per principal and method; a
+later call by the same principal to the same method with that key creates nothing and gets that first reply
+again, whatever its other arguments or session, also from another connection. A call that fails is not
+remembered, so a retry runs. A call that arrives while the first one with its key is still running waits for
+it and gets its reply. Source: observed. How long a reply is kept is not observed: nemo keeps it 24 hours and
+at most 4096 replies (`nemo-choice`).
+
 ### TREE-M-RESOLVE-001: target.resolve
 Verification: diff
 Given `kinds`, `queries` and an optional `scope` (`{"session":Q}`), each query resolves in this order:
@@ -240,14 +250,16 @@ session (`session.detach`, or closing its connection: `"disconnect"`) or by losi
 SRV-CLIENT-004). `block_owner_changed` carries the new `owner` when there is one, then `previous` and
 `reason`; one `session_view_changed` follows when a placed block changed hands. `session.disown_block` on a
 block the caller does not own takes the caller out of its line, silently. A client that leaves the session
-or loses its connection leaves every line it waits in.
+leaves every line it waits in; one that loses its connection keeps its place (TREE-OWNER-007).
 
 ### TREE-OWNER-007: Restoring a lost owner
 Verification: unit
 Source: rex-observed (Rex 1.0.1). A block a lost client owned and that passed down its line to another
 client (TREE-OWNER-006) is still given back when the lost client is taken back (SRV-CLIENT-005), as long as
 no client took it with `session.own_block` meanwhile: `block_owner_changed {block_id, owner, previous,
-reason: "restore"}`, and the client that held it waits at the head of the line again.
+reason: "restore"}`, and the client that held it waits at the head of the line again. When a client did take
+it meanwhile, the returning owner instead waits at the head of the line (observed). A lost client that waits in a
+line keeps its place in it while lost (observed); one that leaves for good leaves it.
 
 ### TREE-M-FOCUS-001: session.focus_window / session.zoom_block
 Verification: diff
@@ -783,12 +795,18 @@ Verification: conformance
 Source: rex-observed. `session.set_layer_state {session_id, layer_id, state, focus?}` sets `state` `normal`
 or `minimized` (else `input: validating: state must be 'normal' or 'minimized'`). `focus` needs `normal`
 (`input: validating: focus needs state to be 'normal'`) and also brings the layer to the front, focuses its
-most recently focused block (else its first, also when that block has since left the layer, as after a
-swap; observed) and activates its window, all in one revision. The tiled layer cannot be minimized (`cannot change
+remembered block (else its first, also when that block has since left the layer, as after a swap; observed)
+and activates its window, all in one revision. A layer's remembered block is set by a focus request (a
+focus, a zoom, a split or new layer with focus, focus that follows a block swapped across windows) and by a
+swap of the focused block within the active window, even when that block already had focus; focus that a
+move, a float or a swap hands to a block leaves it as it was (observed). The tiled layer cannot be minimized (`cannot change
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
-in a minimized layer shows the layer again. Each window keeps a focus history, newest first, of the blocks
-that had focus, and also remembers which of its layers had focus most recently and, for each layer, the
+in a minimized layer shows the layer again. The session keeps a focus history, newest first, of the blocks
+that had focus, wherever they have moved since; a window's history is the part of it on its blocks (so a block
+swapped in from another window brings its place). The first block of a new session joins it; the block of a
+window made in the background, and a block handed the focus by a swap across windows, do not. Each window also
+remembers which of its layers had focus most recently and, for each layer, the
 block that had focus there last. Where focus goes when it has to move, all observed:
 - the focused block's layer is minimized: the shown layer that had focus most recently, on the
   block that had focus there last, or on its first block when that one has left the layer; else the
