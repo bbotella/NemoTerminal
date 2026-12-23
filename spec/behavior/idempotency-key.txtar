@@ -17,8 +17,9 @@ stdout '"split_ids"'
 ! cli api call session.new_split '{"session_id":"'$SID'","anchor_id":"block:01a2a1d0-0000-7000-8000-000000000000","idempotency_key":"k2","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
 cli api call session.new_split '{"session_id":"'$SID'","anchor_id":"'$A'","idempotency_key":"k2","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}'
 stdout '"split_ids"'
-cli api call session.create '{"label":"c1","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
-cli api call session.create '{"label":"c2","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
+cli api call session.create '{"label":"made-first","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
+cli api call session.create '{"label":"made-second","idempotency_key":"k1","initial_windows":[{"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"command":["/bin/sleep","60"],"shell":"none"}}}}]}'
+# Labels with letters past f, so no short ID can match them.
 cli ls
-stdout c1
-! stdout c2
+stdout made-first
+! stdout made-second
