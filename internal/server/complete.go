@@ -97,12 +97,6 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 		slices.Sort(made)
 		madeRank := func(id string) int { r, _ := slices.BinarySearch(made, id); return r }
 		for _, sess := range sessions {
-			for _, w := range sess.Windows {
-				made = append(made, w.ID)
-			}
-		}
-		slices.Sort(made)
-		for _, sess := range sessions {
 			for wi, w := range sess.Windows {
 				if inWindow != nil && w != inWindow {
 					continue
