@@ -29,6 +29,8 @@ func TestServerPluginsLive(t *testing.T) {
 	os.WriteFile(filepath.Join(pd, "plugin.json"), []byte(`{"name":"tally","version":"0.1.0","kind":"server","api":1}`), 0o644)
 	os.WriteFile(filepath.Join(pd, "server.lua"), []byte(`
 rex.on("window_created", function(ctx, ev)
+  -- Counted first, so a test that sees the label sees the count.
+  rex.storage.set("tabs", (rex.storage.get("tabs") or 0) + 1)
   -- Handlers call the API as the plugin: label every new tab.
   local v = assert(rex.call("session.view", { session_id = ctx.session_id }))
   for _, w in ipairs(v.windows) do
@@ -36,7 +38,6 @@ rex.on("window_created", function(ctx, ev)
       assert(rex.call("session.set_window_label", { session_id = ctx.session_id, window_id = w.window_id, label = "tallied" }))
     end
   end
-  rex.storage.set("tabs", (rex.storage.get("tabs") or 0) + 1)
 end)
 rex.action{ name = "count", title = "Count", run = function() return rex.storage.get("tabs") or 0 end }
 rex.finder{ name = "tabs", title = "Tabs", items = function(ctx, q)
