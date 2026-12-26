@@ -2,7 +2,7 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.10.1
 
 - Fixed a macOS bug that could reopen a pane in the wrong directory after a server restart.
   When a directory name contains a backslash or a control character such as a tab or newline,
