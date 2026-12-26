@@ -155,12 +155,16 @@ Response: `{"anchor_id","block_ids","split_ids","revision"}`.
 ### TREE-M-IDEM-001: Idempotency keys
 Verification: diff
 `session.create`, `session.new_window`, `session.new_split`, `session.new_layer` and `session.new_block` take an
-optional `idempotency_key`. The first call that succeeds with a key is remembered per principal and method; a
-later call by the same principal to the same method with that key creates nothing and gets that first reply
+optional `idempotency_key`. The first call that succeeds with a key is remembered per principal and method. While the
+reply is retained, a repeat by the same principal to the same method with that key creates nothing and gets that first reply
 again, whatever its other arguments or session, also from another connection. A call that fails is not
 remembered, so a retry runs. A call that arrives while the first one with its key is still running waits for
-it and gets its reply. Source: observed. How long a reply is kept is not observed: nemo keeps it 24 hours and
-at most 4096 replies (`nemo-choice`).
+it and gets its reply. The 1024 most recent successful creations with keys share their capacity
+across methods and sessions. Replaying a reply does not refresh its position. With sequential calls,
+adding the 1025th distinct key drops the first reply and retains the second (observed on Rex 1.0.1).
+A reply lasts about ten minutes from the successful creation. An immediate retry does not extend
+that interval. A repeat at 599 seconds returned the saved reply and one at 601 seconds created
+again (observed).
 
 ### TREE-M-RESOLVE-001: target.resolve
 Verification: diff
@@ -281,8 +285,14 @@ When it was focused, its window focuses the most recently focused block left, sh
 it was minimized (TREE-LAYER-004).
 It emits `session_view_changed` then `block_closed`, and returns `{"block_id","revision"}`. Closing the last
 block of a window closes the window: `window_closed`, then `active_window_changed` when it was the active
-window, before `session_view_changed`. The window that becomes active is the most recently active one left
-(each session remembers its active windows, newest first), as observed, not the closed one's neighbour. Closing the last window does not destroy the session
+window, before `session_view_changed`. When the active window goes away, the session consults
+the server's 64 most recent distinct block visits, shared across sessions. A visit records the session
+and window where it took place. Initial window creation and attachment alone leave this return
+order empty for the session. Reading the initial view records a visit. Following a focused block
+through a swap updates its visit. A background swap leaves it alone. Use the newest visit made
+in this session whose window is still here.
+With none, use the vacated position or the last window when the position is past the end (observed).
+Closing the last window does not destroy the session
 (TREE-EMPTY-001). `session.close_window` returns `{"revision"}`. `session.destroy` closes every block (in reverse creation order),
 emits `session_destroyed` as a server-level event, and returns `{}`.
 
@@ -802,11 +812,13 @@ swap of the focused block within the active window, even when that block already
 move, a float or a swap hands to a block leaves it as it was (observed). The tiled layer cannot be minimized (`cannot change
 tiled layer state ID`); `normal` on it changes nothing. A layer that holds the window's last shown panes
 cannot be minimized (`cannot minimize layer ID: it has the window's last visible panes`). Focusing a block
-in a minimized layer shows the layer again. The session keeps a focus history, newest first, of the blocks
-that had focus, wherever they have moved since; a window's history is the part of it on its blocks (so a block
-swapped in from another window brings its place). The first block of a new session joins it, and so does a window's focused block each time the window is
-activated by a focus request (`focus_window`, `focus_next_window`, `focus_previous_window`); the block of a
-window made in the background, and a block handed the focus by a swap across windows, do not. Each window also
+in a minimized layer shows the layer again. For pane return, use the same 64 most recent
+distinct block visits as TREE-M-CLOSE-001, considering the blocks now in this window. A swapped
+block brings its place in that order. The first pane of a session is selected on creation. Reading
+the initial view visits it, while attaching alone does not. Activating a window records a visit
+to its selected block, including activation by a move, a zoom request or closing the active window.
+A background selection change leaves this order alone. A new background window remembers its
+initial tiled selection as a layer preference, without a visit to that block. Each window also
 remembers which of its layers had focus most recently and, for each layer, the
 block that had focus there last. Where focus goes when it has to move, all observed:
 - the focused block's layer is minimized: the shown layer that had focus most recently, on the
@@ -814,10 +826,16 @@ block that had focus there last. Where focus goes when it has to move, all obser
   tiled zoom, else the tiled block that had focus last, else the first tiled block, else the shown block
   beside it in pane order (as below), else the first block of the front-most shown layer;
 - the focused block moves to another window: see LAYOUT-MOVE-001 (pane order, not the history);
-- the focused block is closed, or its layer is: the most recently focused block left, its layer shown again if it was
-  minimized, else the shown block before it in pane order (the tiled layer, then the floating layers from
-  the back; under a tiled zoom, a floating block sees only the zoomed tiled block), else the shown one
-  after it, else as for minimizing.
+- after closing or detaching the focused block, prefer the most recently focused surviving block,
+  showing its layer if needed. Otherwise take the preceding shown pane in layout order, or the next
+  shown pane. A floating pane sees only the zoomed tiled pane during a tiled zoom. If every remaining
+  pane is hidden, repeat the neighbour choice among those panes and show the selected layer.
+- after closing the entire layer, use the same history first. Without a visit, apply the usual
+  layer selection if tiled panes or a previously selected visible layer remain. A layer remembers
+  its place even if its previously selected pane left. In that case select its first pane. Otherwise
+  take the last pane of the preceding visible layer, or the first pane of the next visible layer.
+  If every remaining layer is hidden, show the most recently selected layer, defaulting to the
+  first pane in layout order when there is no previous selection.
 Focus that falls back to a block of a hidden layer (showing it again), and focus handed to the block beside a
 moved one, do not make that block its layer's remembered one (observed).
 The history is not saved: after a restart a window starts with none, so the pane order decides. Each

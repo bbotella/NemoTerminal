@@ -4,9 +4,7 @@
 package server
 
 import (
-	"cmp"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -33,31 +31,45 @@ type Session struct {
 	Revision int64
 	clients  map[*conn]bool
 	created  time.Time
-	// recent holds the windows that were active, newest first; when the
-	// active window goes, the newest one left becomes active
-	// (TREE-M-CLOSE-001).
-	recent []string
+	// layout is shared with the server, including its bounded visit order.
+	layout *layoutState
 }
 
-// noteActive puts the active window first in sess.recent.
-func (sess *Session) noteActive() {
-	if sess.Active == "" || len(sess.recent) > 0 && sess.recent[0] == sess.Active {
+// paneVisit remembers where a block was when it was visited.
+type paneVisit struct {
+	session, window, block string
+}
+
+const maxPaneVisits = 64
+
+// noteActive updates the return order shared across sessions. A visit
+// follows a block through an active swap, but a background swap leaves its
+// last visit untouched. Called with s.mu held (TREE-M-CLOSE-001).
+func (s *Server) noteActive(sess *Session) {
+	w := sess.activeWindow()
+	if w == nil || w.Focused == "" {
 		return
 	}
-	sess.recent = slices.DeleteFunc(sess.recent, func(id string) bool { return id == sess.Active })
-	sess.recent = append([]string{sess.Active}, sess.recent...)
-	if len(sess.recent) > 64 {
-		sess.recent = sess.recent[:64]
+	v := paneVisit{sess.ID, w.ID, w.Focused}
+	h := s.layout.visits
+	if len(h) > 0 && h[0] == v {
+		return
 	}
+	h = slices.DeleteFunc(h, func(old paneVisit) bool { return old.block == v.block })
+	if len(h) < maxPaneVisits {
+		h = append(h, paneVisit{})
+	}
+	copy(h[1:], h)
+	h[0] = v
+	s.layout.visits = h
 }
 
-// nextActive is the window to activate when the active one has gone: the
-// newest active one left, else the one at idx, where the gone one was, else
-// the last one, else "".
-func (sess *Session) nextActive(idx int) string {
-	for _, id := range sess.recent {
-		if findWindow(sess, id) != nil {
-			return id
+// nextActive returns the window of the newest visit that still has
+// a window in this session. With none, use the vacated position.
+func (s *Server) nextActive(sess *Session, idx int) string {
+	for _, v := range s.layout.visits {
+		if v.session == sess.ID && findWindow(sess, v.window) != nil {
+			return v.window
 		}
 	}
 	if len(sess.Windows) == 0 {
@@ -81,9 +93,6 @@ type Window struct {
 	Zoomed      string
 	FloatZoomed string
 	sess        *Session
-	// noted is the focus noteFocus last saw; a focus noted without
-	// joining recent is left out of the history (TREE-LAYER-004).
-	noted string
 	// layers holds the layers that had focus, newest first (the tiled
 	// one by its LayerID), and last each one's block that had it last,
 	// for focus that leaves a hidden layer (TREE-LAYER-004).
@@ -181,9 +190,9 @@ func (w *Window) shownBlocks() []*Block {
 	return out
 }
 
-// noteFocus records w's focused block as the newest in its history, and its
-// layer as the newest that had focus.
-func (w *Window) noteFocus() {
+// rememberLayer records a selection without visiting that pane. A layer
+// can have a preferred pane even when its window is in the background.
+func (w *Window) rememberLayer() {
 	if w.Focused != w.seen {
 		w.seen = w.Focused
 		if lid := w.layerIDOf(w.Focused); lid != "" {
@@ -201,44 +210,25 @@ func (w *Window) noteFocus() {
 			}
 		}
 	}
-	if w.Focused == w.noted {
-		return
-	}
-	w.noted = w.Focused
-	if n := w.find(w.Focused); n != nil {
-		n.Block.focused = focusClock.Add(1)
-	}
 }
 
-// focusClock orders the focus history. It is shared by every server in
-// the process (tests run several), so it is atomic.
-var focusClock atomic.Int64
-
-// history is the window's focus history, newest first: its blocks that
-// had focus, by when they last did. The history is the session's, so a
-// block that moves in from another window brings its place in it
-// (TREE-LAYER-004, observed).
-func (w *Window) history() []string {
-	var bs []*Block
-	for _, b := range w.blocks() {
-		if b.focused > 0 {
-			bs = append(bs, b)
-		}
+// recentVisits is shared by pane and tab return. A pane brings its visit
+// with it when moved. Callers consider only panes still in this window.
+// Neither this order nor the per-client reverse history is persisted.
+func (w *Window) recentVisits() []paneVisit {
+	if w.sess == nil || w.sess.layout == nil {
+		return nil
 	}
-	slices.SortFunc(bs, func(a, b *Block) int { return cmp.Compare(b.focused, a.focused) })
-	out := make([]string, len(bs))
-	for i, b := range bs {
-		out[i] = b.ID
-	}
-	return out
+	return w.sess.layout.visits
 }
 
 // refocus moves focus off a block that closed: to the newest focused block
 // left, whose layer is shown again if it was minimized, else to beside, the
-// shown block next to it in pane order (paneBeside, taken before it went),
+// fallback in pane order (paneBeside for a pane, besideLayer for a layer),
 // else as refocusShown does (TREE-LAYER-004, observed).
 func (w *Window) refocus(beside *Block) {
-	for _, id := range w.history() {
+	for _, visit := range w.recentVisits() {
+		id := visit.block
 		if id != w.Focused && w.find(id) != nil {
 			w.Focused = id
 			if l := w.layerOf(id); l != nil {
@@ -247,8 +237,9 @@ func (w *Window) refocus(beside *Block) {
 			return
 		}
 	}
-	if beside != nil && beside.ID != w.Focused && w.shown(beside.ID) {
+	if beside != nil && beside.ID != w.Focused && w.find(beside.ID) != nil {
 		w.Focused = beside.ID
+		w.showFocused()
 		return
 	}
 	w.refocusShown()
@@ -313,7 +304,8 @@ func (w *Window) refocusShownNear(beside *Block) {
 	// Focus that so shows a hidden layer again does not make the block
 	// that layer's remembered one (observed).
 	w.Focused = ""
-	for _, id := range w.history() {
+	for _, visit := range w.recentVisits() {
+		id := visit.block
 		if l := w.layerOf(id); l != nil {
 			w.Focused, l.Minimized, w.seen = id, false, id
 			return
@@ -345,14 +337,57 @@ func (w *Window) showFocused() {
 	}
 }
 
+// besideLayer supplies the fallback after removing a floating layer at i.
+// Tiled panes or a previously selected visible layer use refocusShown.
+// Otherwise prefer the pane just before this layer, else the next. If all
+// remaining layers are hidden, choose the most recent layer, falling back
+// to the first pane in layout order when none has a selection.
+func (w *Window) besideLayer(i int) *Block {
+	if w.Root != nil || len(w.Floating) == 0 {
+		return nil
+	}
+	// A visited layer can outlive the pane that brought focus to it.
+	// In that case prefer its first pane over an adjacent unvisited layer.
+	for _, id := range w.layers {
+		if l := w.layer(id); l != nil && !l.Minimized {
+			return nil
+		}
+	}
+	for j := i - 1; j >= 0; j-- {
+		if l := w.Floating[j]; !l.Minimized {
+			bs := l.Root.leaves(nil)
+			return bs[len(bs)-1]
+		}
+	}
+	for _, l := range w.Floating[i:] {
+		if !l.Minimized {
+			return l.Root.leaves(nil)[0]
+		}
+	}
+	for _, id := range w.layers {
+		if l := w.layer(id); l != nil {
+			if n := l.Root.find(w.last[id]); n != nil {
+				return n.Block
+			}
+			return l.Root.leaves(nil)[0]
+		}
+	}
+	return w.Floating[0].Root.leaves(nil)[0]
+}
+
 // paneBeside returns the shown block nearest before id in pane order (the
 // tiled layer, then the floating layers from the back), else the nearest
-// after it, else nil (observed).
+// after it, repeating the choice with hidden panes if necessary (observed).
 func (w *Window) paneBeside(id string) *Block {
+	return w.neighbor(id, true)
+}
+
+// Moving a pane away uses the full tiled order, even during a tiled zoom.
+func (w *Window) neighbor(id string, respectZoom bool) *Block {
 	bs := w.Root.leaves(nil)
 	// Under a tiled zoom, the zoomed block is the only tiled one shown to a
 	// floating block (observed).
-	if z := w.Root.find(w.Zoomed); z != nil && w.Root.find(id) == nil {
+	if z := w.Root.find(w.Zoomed); respectZoom && z != nil && w.Root.find(id) == nil {
 		bs = []*Block{z.Block}
 	}
 	for _, l := range w.Floating {
@@ -371,6 +406,13 @@ func (w *Window) paneBeside(id string) *Block {
 		if w.shown(bs[j].ID) {
 			return bs[j]
 		}
+	}
+	// With no visible alternative the nearest pane is shown again.
+	if i > 0 {
+		return bs[i-1]
+	}
+	if i+1 < len(bs) {
+		return bs[i+1]
 	}
 	return nil
 }
@@ -417,9 +459,6 @@ type Block struct {
 	// meanwhile; each joins the head of the line when it is taken back
 	// (TREE-OWNER-007).
 	lostWait []*conn
-	// focused orders the block in its window's focus history (history);
-	// 0 when it never had focus.
-	focused int64
 	// ephemeral blocks are left out of snapshots (TREE-DETACHED-003).
 	// Only the creating request can set it; a label cannot.
 	ephemeral bool

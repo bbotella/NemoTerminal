@@ -187,14 +187,15 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	before := focusOf(sess)
 	blocks := l.Root.leaves(nil)
-	w.Floating = slices.DeleteFunc(w.Floating, func(x *Layer) bool { return x == l })
+	i := slices.Index(w.Floating, l)
+	w.Floating = slices.Delete(w.Floating, i, i+1)
 	for _, z := range []string{w.Zoomed, w.FloatZoomed} {
 		if z != "" && w.find(z) == nil {
 			w.unzoom(z)
 		}
 	}
 	if w.Focused != "" && w.find(w.Focused) == nil && !w.empty() {
-		w.refocus(nil) // as for a closed block, a minimized layer included (observed)
+		w.refocus(w.besideLayer(i))
 	}
 	for _, b := range blocks {
 		s.emit(sess, "block_closed", o("block_id", b.ID))
@@ -272,7 +273,7 @@ func (s *Server) restackLayer(payload json.RawMessage, raise bool) (any, *proto.
 	}
 	order = slices.Insert(order, at, l)
 	if slices.Equal(order, w.Floating) {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	w.Floating = order
 	return o("revision", s.bump(sess)), nil
@@ -303,7 +304,7 @@ func (s *Server) mResizeLayer(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, proto.Errorf("bad_request", "cannot resize tiled layer %s", w.LayerID)
 	}
 	if l.Bounds == bounds {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	l.Bounds = bounds
 	return o("revision", s.bump(sess)), nil
@@ -337,11 +338,11 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 		if req.State == "minimized" {
 			return nil, proto.Errorf("bad_request", "cannot change tiled layer state %s", w.LayerID)
 		}
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	if req.State == "minimized" {
 		if l.Minimized {
-			return o("revision", sess.Revision), nil
+			return s.unchanged(sess)
 		}
 		l.Minimized = true
 		if len(w.shownBlocks()) == 0 {
@@ -387,7 +388,7 @@ func (s *Server) mSetLayerState(c *conn, payload json.RawMessage) (any, *proto.E
 		}
 	}
 	if !changed {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	rev := s.bump(sess)
 	if req.Focus {
@@ -465,7 +466,7 @@ func (s *Server) mDetachBlock(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, proto.Errorf("not_found", "block not found: %s", *req.BlockID)
 	}
 	if w == nil {
-		return o("revision", sess.Revision), nil // already detached
+		return s.unchanged(sess) // already detached
 	}
 	// The block keeps running, out of every view (TREE-DETACH-001).
 	before := focusOf(sess)

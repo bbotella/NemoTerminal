@@ -24,11 +24,11 @@ Verification: unit
 window's focused block F, with the rects of TREE-RECT-001. The candidates are the other blocks lying
 wholly on that side of F (for `left`, a block whose right edge is at or left of F's left edge, and so on;
 the comparison is exact, without tolerance). Among them the one whose top-left corner is nearest to F's
-top-left corner wins (Euclidean distance; on a tie, the block in the layer further in front, a floating layer counting as in
-front of the tiled one, then the first in layout order; observed). The candidates need not
-overlap F. With `wrap` and no candidate, F's rect is moved one layer across (by -1 or +1 on that axis, to
-the far side) and the search runs again; in that search a tie between blocks of the same layer goes to the last in
-layout order (observed). With no candidate, nothing changes.
+top-left corner wins by Euclidean distance. On a tie, prefer the layer further in front, with
+floating layers above tiled panes. Within the same layer the last candidate in layout order wins,
+both with and without wrap (observed). The candidates need not overlap F. With wrap and no candidate,
+shift F's rect by one unit on the direction axis to the opposite side and repeat the search.
+With no candidate, nothing changes.
 
 ### LAYOUT-FOCUS-003: Focus by order
 Verification: unit
@@ -83,9 +83,11 @@ blocks, a block equal to its anchor, a ratio out of range, and unknown `directio
 `bad_request`; a block not in the session is `not_found`. Within one window, focus and zoom do not
 change, except that moving the window's focused block makes the window active. When the block moves to
 another window: the window it leaves loses a zoom on it, and if the block was focused there, focus passes
-to the shown block before it in pane order (the tiled layer, then the floating layers from the back), else
-the shown one after it, and that block does not join the window's focus history (TREE-LAYER-004, observed);
-a window left empty is closed (`window_closed`, then `active_window_changed` when it was active). If the
+to the preceding shown block in pane order, else the following one. This search includes all
+tiled panes even under a tiled zoom, then the floating layers from the back. When no other block
+is shown, use the same order among hidden panes and show the chosen layer. This selection in the
+source window does not add a focus visit (TREE-LAYER-004, observed).
+A window left empty is closed (`window_closed`, then `active_window_changed` when it was active). If the
 moved block was its window's focused block, it is focused in the new window, a zoom there on another
 block ends, and the new window becomes active. The reply is `{"created_split_id",
 "removed_split_id","revision"}`; `removed_split_id` is left out when no split was removed. One revision.
@@ -133,6 +135,13 @@ block. The source session stays even when it has no window left. The destination
 `block_created` and, when the caller is attached there, `block_owner_changed {reason: "create"}` (the
 caller becomes the owner); then `window_created`, `active_window_changed` when `focus` is true or it had
 no active window, and `session_view_changed`. The reply is `{"revision","to_revision"}`.
+Transferring the window by itself leaves the block visits for TREE-M-CLOSE-001 alone. Viewing the
+destination session with that window active, or focusing its block there, updates the block's visit
+to point to the destination. Moving the window back in the background does not restore its former
+visit in the source session (observed). Listing the blocks or clients, inspecting a block or
+reading the session help also observes the selected pane. A successful session operation can do so
+even when the revision stays the same, for example assigning the same label. Attaching a client
+alone leaves the order unchanged.
 
 ### LAYOUT-RESOLVE-001: Window scope
 Verification: unit

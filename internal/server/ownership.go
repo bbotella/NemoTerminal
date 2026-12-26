@@ -176,6 +176,8 @@ func (s *Server) mOwnBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	}
 	if placed {
 		s.bump(sess)
+	} else {
+		s.noteActive(sess)
 	}
 	reply := ownersReply(blocks)
 	s.mu.Unlock()
@@ -207,6 +209,8 @@ func (s *Server) mDisownBlock(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	if placed {
 		s.bump(sess)
+	} else {
+		s.noteActive(sess)
 	}
 	reply := ownersReply(blocks)
 	s.mu.Unlock()

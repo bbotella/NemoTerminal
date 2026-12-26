@@ -1,0 +1,23 @@
+# covers: TREE-LAYER-004 LAYOUT-MOVE-001
+# Rex 1.0.1. Trace 992601.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; echo READY; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+cli api call -s work session.new_split '{"anchor_id":"'$A'","direction":"horizontal","side":"after","focus":false,"ratio":0.5,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $B
+cli api call -s work session.new_window '{"focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $C
+cli api call -s work session.float_block '{"block_id":"'$B'","bounds":[0.2,0.1,0.6,0.7]}'
+stdoutvar L2 '"layer_id": *"(layer:[0-9a-f-]+)"'
+cli api call -s work session.new_split '{"anchor_id":"'$B'","direction":"horizontal","side":"after","focus":false,"ratio":0.5,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $D
+cli api call -s work session.focus_block '{"block_id":"'$D'"}'
+cli api call -s work session.focus_block '{"block_id":"'$A'"}'
+cli api call -s work session.set_layer_state '{"layer_id":"'$L2'","state":"minimized","focus":false}'
+cli api call -s work session.move_block '{"block_id":"'$A'","anchor_block_id":"'$C'","side":"after","direction":"horizontal","ratio":0.5}'
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$B'"'
+! stdout '"focused_block_id": *"'$D'"'

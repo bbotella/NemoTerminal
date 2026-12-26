@@ -46,3 +46,6 @@ func procName(pid int) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+// Linux can read each cwd directly through /proc.
+func snapshotCwds(_ []snapshotPane) map[int]string { return nil }

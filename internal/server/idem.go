@@ -22,8 +22,8 @@ var idemMethods = map[string]bool{
 }
 
 const (
-	idemTTL = 24 * time.Hour // nemo-choice: the reference's retention is unknown
-	idemMax = 4096
+	idemTTL = 10 * time.Minute // TREE-M-IDEM-001, measured from the first success
+	idemMax = 1024             // shared across methods and sessions
 )
 
 type idemKey struct {

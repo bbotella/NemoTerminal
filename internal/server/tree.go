@@ -103,11 +103,9 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if req.Focus == nil || *req.Focus || sess.Active == "" {
 		sess.Active = w.ID
 		s.emit(sess, "active_window_changed", o("window_id", w.ID))
-	} else {
-		// A window made in the background starts without a focus
-		// history (TREE-LAYER-004, observed).
-		w.seen, w.noted = w.Focused, w.Focused
 	}
+	// In the background, bump remembers the tiled selection but does
+	// not record a visit to the pane (TREE-LAYER-004).
 	rev := s.bump(sess)
 	s.noteFocus(c, sess)
 	return o("window_id", w.ID, "block_ids", blockIDs(blocks), "revision", rev), nil
@@ -276,6 +274,7 @@ func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if perr != nil {
 		return nil, perr
 	}
+	s.noteActive(sess)
 	out := []BlockInfo{}
 	for _, b := range creationOrder(sess.allBlocks()) {
 		out = append(out, s.placedBlockJSON(b))
@@ -347,7 +346,6 @@ func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		return o("revision", sess.Revision), nil // nothing changes (LAYOUT-FOCUS-001)
 	}
 	sess.Active = w.ID
-	w.noted = "" // its focused block joins the history again (TREE-LAYER-004, observed)
 	s.emit(sess, "active_window_changed", o("window_id", w.ID))
 	return s.focusResult(c, sess, true)
 }
@@ -426,7 +424,7 @@ func (s *Server) mZoomBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	if focused {
 		s.bump(sess)
 	}
-	w.noteFocus()
+	w.rememberLayer()
 	tiled, floating := w.Zoomed, w.FloatZoomed
 	switch {
 	case !zoom:
@@ -458,7 +456,7 @@ func (s *Server) mSetSessionLabel(c *conn, payload json.RawMessage) (any, *proto
 		return nil, perr
 	}
 	if sess.Label == req.Label {
-		return o("revision", sess.Revision), nil // no change, nothing announced (observed)
+		return s.unchanged(sess) // no change, nothing announced (observed)
 	}
 	sess.Label = req.Label
 	s.emit(sess, "session_label_changed", o("label", sess.Label)) // before the view change, as observed
@@ -492,7 +490,7 @@ func (s *Server) mSetWindowLabel(c *conn, payload json.RawMessage) (any, *proto.
 		label = defaultWindowLabel(w.ID)
 	}
 	if w.Label == label {
-		return o("revision", sess.Revision), nil // no change, nothing announced (observed)
+		return s.unchanged(sess) // no change, nothing announced (observed)
 	}
 	w.Label = label
 	s.emit(sess, "window_label_changed", o("window_id", w.ID, "label", w.Label))
@@ -521,14 +519,14 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 		label = "shell"
 	}
 	if b.Label == label {
-		return o("revision", sess.Revision), nil // no change (observed)
+		return s.unchanged(sess) // no change (observed)
 	}
 	b.Label = label
 	if b.win == nil {
 		// A detached block is in no view: the revision stays
 		// (TREE-DETACHED-002).
 		s.requestSave()
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	return o("revision", s.bump(sess)), nil
 }

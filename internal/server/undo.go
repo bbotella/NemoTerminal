@@ -317,7 +317,7 @@ func (s *Server) pruneHidden(sess *Session, b *Block) {
 		if w.find(b.ID) != nil && removeBlock(w, b) {
 			sess.Windows = slices.DeleteFunc(sess.Windows, func(x *Window) bool { return x == w })
 			if sess.Active == w.ID {
-				sess.Active = sess.nextActive(0)
+				sess.Active = s.nextActive(sess, 0)
 			}
 			return
 		}

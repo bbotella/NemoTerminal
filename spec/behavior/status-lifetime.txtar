@@ -9,8 +9,7 @@ sleep 1500ms
 cli block call program_status -s st -b prompt
 golden after-prompt
 
-cli run -s st --label exit --keep-open -- sh $WORK/records.sh exit
-sleep 1500ms
+cli run -s st --label exit --keep-open --wait -- sh $WORK/records.sh exit
 cli block call program_status -s st -b exit
 golden after-exit
 

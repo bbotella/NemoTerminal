@@ -59,8 +59,8 @@ func (s *Server) setFocus(sess *Session, w *Window, b *Block) bool {
 	// focus, chosen when a layer was hidden, and makes the block its
 	// layer's remembered one even when a move brought it there with the
 	// focus (TREE-LAYER-004).
-	w.noted, w.seen = "", ""
-	w.noteFocus()
+	w.seen = ""
+	w.rememberLayer()
 	return changed
 }
 
@@ -119,13 +119,12 @@ func paneRects(w *Window) []paneRect {
 // moving in dir (LAYOUT-FOCUS-002): among the other blocks lying wholly on
 // that side of f, the one whose top-left corner is nearest to f's. Ties go to
 // the block in the layer further in front (a floating layer over the tiled
-// one, a front floating layer over one behind it), then to the first in
+// one, a front floating layer over one behind it), then to the last in
 // layout order (observed). With wrap and nothing on that side, f is moved
-// one layer across to the opposite side and the search runs again, where
-// a tie in distance goes to the last in layout order instead (observed). It
+// one layer across to the opposite side and the search runs again. It
 // returns "" when nothing qualifies.
 func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool) string {
-	pick := func(f rect, later bool) string {
+	pick := func(f rect) string {
 		best, bestD, bestL := "", math.Inf(1), -1
 		for _, p := range panes {
 			if p.id == self {
@@ -147,13 +146,13 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 				continue
 			}
 			dx, dy := x-f[0], y-f[1]
-			if d := dx*dx + dy*dy; d < bestD || d == bestD && (p.layer > bestL || later && p.layer == bestL) {
+			if d := dx*dx + dy*dy; d < bestD || d == bestD && p.layer >= bestL {
 				best, bestD, bestL = p.id, d, p.layer
 			}
 		}
 		return best
 	}
-	if id := pick(f, false); id != "" || !wrap {
+	if id := pick(f); id != "" || !wrap {
 		return id
 	}
 	switch dir {
@@ -166,7 +165,7 @@ func pickDirection(panes []paneRect, self string, f rect, dir string, wrap bool)
 	default:
 		f[1]--
 	}
-	return pick(f, true)
+	return pick(f)
 }
 
 func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -202,7 +201,7 @@ func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.
 	}
 	id := pickDirection(panes, w.Focused, f, req.Direction, req.Wrap)
 	if id == "" {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	b, _ := findBlock(sess, id)
 	return s.focusResult(c, sess, s.setFocus(sess, w, b))
@@ -234,7 +233,7 @@ func (s *Server) stepPane(c *conn, payload json.RawMessage, step int) (any, *pro
 	}
 	n, ok := stepIndex(i, step, len(bs), req.Wrap)
 	if !ok {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	return s.focusResult(c, sess, s.setFocus(sess, w, bs[n]))
 }
@@ -278,11 +277,10 @@ func (s *Server) stepWindow(c *conn, payload json.RawMessage, step int) (any, *p
 	}
 	n, ok := stepIndex(windowOrdinal(sess, cur)-1, step, len(sess.Windows), req.Wrap)
 	if !ok {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	w := sess.Windows[n]
 	sess.Active = w.ID
-	w.noted = "" // its focused block joins the history again (TREE-LAYER-004, observed)
 	s.emit(sess, "active_window_changed", o("window_id", w.ID))
 	return s.focusResult(c, sess, true)
 }
@@ -360,7 +358,7 @@ func (s *Server) dropEmptyWindow(sess *Session, w *Window, want string) {
 	}
 	sess.Active = want
 	if want == "" {
-		sess.Active = sess.nextActive(idx)
+		sess.Active = s.nextActive(sess, idx)
 	}
 	if sess.Active == "" {
 		s.emit(sess, "active_window_changed", o())
@@ -436,7 +434,7 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 	}
 	wasFocused := src.Focused == b.ID
 	before := focusOf(sess)
-	beside := src.paneBeside(b.ID)
+	beside := src.neighbor(b.ID, false)
 	removed, _ := detachLeaf(src, b.ID)
 	if src != dst {
 		// The window the block leaves (LAYOUT-MOVE-001).
@@ -448,12 +446,12 @@ func (s *Server) mMoveBlock(c *conn, payload json.RawMessage) (any, *proto.Error
 			}
 			s.dropEmptyWindow(sess, src, want)
 		} else if wasFocused && beside != nil {
-			// The shown block before it in pane order, else the one after;
-			// it neither joins the history nor becomes its layer's
+			// Prefer a shown neighbour, including hidden ones only if
+			// necessary. It neither joins the history nor becomes its layer's
 			// remembered block (observed).
-			src.Focused, src.noted, src.seen = beside.ID, beside.ID, beside.ID
+			src.Focused, src.seen = beside.ID, beside.ID
 		} else if wasFocused {
-			src.refocusShown() // nothing else is shown (TREE-LAYER-004)
+			src.refocusShown() // no adjacent pane (TREE-LAYER-004)
 		}
 	}
 	created := insertBeside(dst.find(anchorBlock.ID), b, direction, side, ratio)
@@ -544,9 +542,9 @@ func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activ
 		if sess.Active != wa.ID {
 			switch wa.Focused {
 			case a.ID:
-				wa.Focused, wa.seen, wa.noted = b.ID, b.ID, b.ID
+				wa.Focused, wa.seen = b.ID, b.ID
 			case b.ID:
-				wa.Focused, wa.seen, wa.noted = a.ID, a.ID, a.ID
+				wa.Focused, wa.seen = a.ID, a.ID
 			}
 		}
 		return
@@ -562,10 +560,10 @@ func swapBlocks(sess *Session, a *Block, wa *Window, b *Block, wb *Window, activ
 	// A block that takes the focused one's place across windows gets the
 	// focus without becoming its layer's remembered one (observed).
 	if wa.Focused == a.ID {
-		wa.Focused, wa.seen, wa.noted = b.ID, b.ID, b.ID
+		wa.Focused, wa.seen = b.ID, b.ID
 	}
 	if wb.Focused == b.ID {
-		wb.Focused, wb.seen, wb.noted = a.ID, a.ID, a.ID
+		wb.Focused, wb.seen = a.ID, a.ID
 	}
 	wa.unzoom(a.ID)
 	wb.unzoom(b.ID)
@@ -636,7 +634,7 @@ func (s *Server) mResizePane(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, proto.Errorf("bad_request", "no %s split has block %s before it and block %s after it", *req.Direction, before.ID, after.ID)
 	}
 	if split.Ratio == *req.Ratio {
-		return o("revision", sess.Revision), nil // no change (observed)
+		return s.unchanged(sess) // no change (observed)
 	}
 	split.Ratio = *req.Ratio
 	return o("revision", s.bump(sess)), nil
@@ -733,7 +731,7 @@ func (s *Server) mMoveWindow(c *conn, payload json.RawMessage) (any, *proto.Erro
 	}
 	order := reorder(len(sess.Windows), windowOrdinal(sess, w)-1, bi)
 	if identity(order) {
-		return o("revision", sess.Revision), nil
+		return s.unchanged(sess)
 	}
 	ws := make([]*Window, len(order))
 	for i, j := range order {
@@ -860,7 +858,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 		next = src.Windows[i-1].ID
 	}
 	s.dropEmptyWindow(src, w, next)
-	srcRev := s.bump(src)
+	srcRev := s.bumpTree(src)
 	for _, b := range blocks {
 		b.owner, b.lostFrom, b.queue, b.lostWait = nil, nil, nil, nil
 		s.emit(src, "block_closed", o("block_id", b.ID))
@@ -888,7 +886,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 		dst.Active = w.ID
 		s.emit(dst, "active_window_changed", o("window_id", w.ID))
 	}
-	dstRev := s.bump(dst)
+	dstRev := s.bumpTree(dst)
 	// Nothing is recorded, not even focus given at the destination; a
 	// walk back replaces a newest entry the move left stale (observed).
 	return o("revision", srcRev, "to_revision", dstRev), nil
@@ -905,6 +903,7 @@ type focusEntry struct {
 
 // layoutState is the server's layout bookkeeping, guarded by Server.mu.
 type layoutState struct {
+	visits  []paneVisit // newest first, shared between sessions
 	seq     uint64
 	history map[int][]focusEntry // by principal UID
 }
@@ -924,6 +923,7 @@ func (s *Server) noteFocus(c *conn, sess *Session) {
 	if w == nil || w.Focused == "" {
 		return
 	}
+	s.noteActive(sess)
 	st := &s.layout
 	if st.history == nil {
 		st.history = map[int][]focusEntry{}

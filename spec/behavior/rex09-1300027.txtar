@@ -1,0 +1,25 @@
+# covers: TREE-M-CLOSE-001 LAYOUT-TRANSFER-001
+# Rex 1.0.1. Return a tab without focusing it after viewing it in another session.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; echo READY; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar SOURCE '"session_id": *"(session:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+cli api call -s work session.new_window '{"focus":true,"window_label":"Tab5","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar TAB '"window_id": *"(window:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $B
+cli api call -s work session.new_window '{"focus":true,"window_label":"Tab10","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $C
+cli new other --shell=none --json -- /bin/sleep 120
+stdoutvar OTHER '"session_id": *"(session:[0-9a-f-]+)"'
+cli api call session.transfer_window '{"session_id":"'$SOURCE'","window_id":"'$TAB'","to_session_id":"'$OTHER'","focus":true}'
+cli api call session.view '{"session_id":"'$OTHER'"}'
+cli api call session.transfer_window '{"session_id":"'$OTHER'","window_id":"'$TAB'","to_session_id":"'$SOURCE'","focus":false}'
+cli api call -s work block.close '{"block_id":"'$C'"}'
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -b $A
+stdout ROUTE
+cli capture -s work -b $B
+! stdout ROUTE

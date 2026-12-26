@@ -1,0 +1,42 @@
+# covers: TREE-LAYER-004 LAYOUT-SWAP-001 LAYOUT-MOVE-001
+# Rex 1.0.1. Trace 1000062.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; echo READY; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+cli api call -s work session.new_split '{"direction":"horizontal","side":"after","ratio":0.4,"anchor_id":"'$A'","focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $B
+cli api call -s work session.new_split '{"direction":"horizontal","side":"after","ratio":0.5,"anchor_id":"'$B'","focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $C
+cli api call -s work session.float_block '{"block_id":"'$A'","bounds":[0.1,0.1,0.8,0.8]}'
+cli api call -s work session.new_split '{"direction":"vertical","side":"after","ratio":0.4,"anchor_id":"'$A'","focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $D
+cli api call -s work session.detach_block '{"block_id":"'$A'"}'
+cli api call -s work session.new_layer '{"focus":false,"bounds":[0.2,0.1,0.6,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar L2 '"layer_id": *"(layer:[0-9a-f-]+)"'
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $E
+cli api call -s work session.new_window '{"focus":false,"window_label":"Tab10","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar F '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $F
+cli api call -s work session.new_split '{"direction":"horizontal","side":"after","ratio":0.75,"anchor_id":"'$E'","focus":true,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar G '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $G
+cli api call -s work session.focus_block '{"block_id":"'$F'"}'
+cli api call -s work session.swap_blocks '{"block_id":"'$E'","other_block_id":"'$C'"}'
+cli api call -s work session.close_layer '{"layer_id":"'$L2'"}'
+cli api call -s work session.detach_block '{"block_id":"'$B'"}'
+cli api call -s work session.move_block '{"direction":"vertical","side":"before","ratio":0.25,"block_id":"'$D'","anchor_block_id":"'$E'"}'
+cli api call -s work session.swap_blocks '{"block_id":"'$D'","other_block_id":"'$F'"}'
+cli api call -s work session.new_split '{"direction":"horizontal","side":"before","ratio":0.25,"anchor_id":"'$E'","focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar H '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $H
+cli api call -s work session.new_window '{"focus":true,"window_label":"Tab39","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar I '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $I
+cli api call -s work block.close '{"block_id":"'$F'"}'
+cli api call -s work session.view
+stdout '"focused_block_id": *"'$H'"'
+! stdout '"focused_block_id": *"'$E'"'

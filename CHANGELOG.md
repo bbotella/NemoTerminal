@@ -2,6 +2,23 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+From a seventh outside compatibility report, which came with the patches applied here:
+
+- Where focus goes after closing or detaching a pane, closing a layer or closing the active tab now
+  follows one server-wide list of the 64 most recent pane visits, each with the session and tab where it
+  happened, as Rex does. Typed input sent without naming a pane no longer goes to a different pane than
+  Rex after these steps, including when panes or tabs move between sessions. Reading the session's view or
+  focusing a pane counts as a visit; a selection made in the background does not.
+- Closing a whole floating layer with nothing to go back to focuses the pane next to it, and a hidden
+  layer is shown again when it is all that is left.
+- `focus --direction` breaks a tie in distance towards the later pane with or without `--wrap`.
+- Creation replies for an `idempotency_key` are kept for ten minutes and at most 1024 of them, as in Rex
+  (they were kept 24 hours, 4096 at most).
+- On macOS, saving the session looks up every terminal's directory in one go, so quitting with many
+  terminals open is faster.
+
 ## 0.9.0
 
 From a sixth, exhaustive outside compatibility report:

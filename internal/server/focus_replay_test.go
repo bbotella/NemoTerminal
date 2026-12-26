@@ -13,9 +13,10 @@ import (
 // reference (an outside compatibility campaign on the reference server).
 // Blocks, windows and layers are named by creation order: blocks A, B, …;
 // windows W0, W1, …; layers L0, L1, … (a window's tiled layer counts).
-// The replay reads session.view after every step, as the campaign's walks
-// did; that adds to the caller's focus_history, not to the windows' focus
-// history these cases depend on.
+// These walks read session.view before the first step and after each
+// action. Keep that schedule when replaying them. A view can record
+// a visit even if the revision does not change. TestReturnAfterInitialSplit
+// and TestReturnAfterInitialView also cover clients that skip those reads.
 
 type replayView struct {
 	Active  string `json:"active_window_id"`

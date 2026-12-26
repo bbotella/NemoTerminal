@@ -160,13 +160,27 @@ func (s *Server) emitBlock(sess *Session, b *Block, name string, payload any) {
 	s.emit(sess, "block_event", o("block_id", b.ID, "creator_name", b.Creator, "name", name, "payload", payload))
 }
 
+// unchanged replies to a successful tree request that kept the same
+// revision. It still observes the current pane, as listing the session's
+// blocks does (TREE-M-CLOSE-001). Called with s.mu held.
+func (s *Server) unchanged(sess *Session) (any, *proto.Error) {
+	s.noteActive(sess)
+	return o("revision", sess.Revision), nil
+}
+
 // bump increases the revision and announces it (TREE-REV-001).
 func (s *Server) bump(sess *Session) int64 {
-	sess.noteActive() // TREE-M-CLOSE-001
+	s.noteActive(sess)
+	return s.bumpTree(sess)
+}
+
+// A transfer by itself records no visit in either session. Reading the
+// resulting view or focusing a pane there does (LAYOUT-TRANSFER-001).
+func (s *Server) bumpTree(sess *Session) int64 {
 	for _, w := range sess.Windows {
 		w.showFocused() // TREE-LAYER-004
 		w.fixZoom()     // TREE-LAYER-006
-		w.noteFocus()
+		w.rememberLayer()
 	}
 	sess.Revision++
 	s.emit(sess, "session_view_changed", o("revision", sess.Revision))
@@ -352,7 +366,15 @@ func (s *Server) mHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
 
 // mSessionHelp is a session's view of the API (SRV-API-004). Its session
 // was checked, and the caller's attachment, before the method ran.
-func (s *Server) mSessionHelp(c *conn, _ json.RawMessage) (any, *proto.Error) {
+func (s *Server) mSessionHelp(c *conn, payload json.RawMessage) (any, *proto.Error) {
+	var req sessionReq
+	if decode(payload, &req) == nil && req.SessionID != "" {
+		s.mu.Lock()
+		if sess, err := s.session(req.SessionID); err == nil {
+			s.noteActive(sess)
+		}
+		s.mu.Unlock()
+	}
 	return json.RawMessage(sessionHelpJSON()), nil
 }
 
@@ -574,7 +596,7 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	if req.Label == "" {
 		req.Label = s.generateLabel()
 	}
-	sess := &Session{ID: proto.NewID("session"), Label: req.Label, clients: map[*conn]bool{}, created: time.Now()}
+	sess := &Session{layout: &s.layout, ID: proto.NewID("session"), Label: req.Label, clients: map[*conn]bool{}, created: time.Now()}
 	type winOut struct {
 		WindowID string   `json:"window_id"`
 		BlockIDs []string `json:"block_ids"`
@@ -599,11 +621,10 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 			b.win = w
 		}
 		w.Focused = blocks[0].ID
-		w.noteFocus() // the first block joins the history (TREE-LAYER-004, observed)
+		w.rememberLayer() // creation selects a pane but does not visit it (TREE-LAYER-004)
 		sess.Windows = append(sess.Windows, w)
 		if sess.Active == "" {
 			sess.Active = w.ID
-			sess.noteActive() // TREE-M-CLOSE-001
 		}
 		sess.Revision++
 		outs = append(outs, winOut{WindowID: w.ID, BlockIDs: blockIDs(blocks), Revision: sess.Revision})
@@ -692,6 +713,7 @@ func (s *Server) mSessionListClients(c *conn, payload json.RawMessage) (any, *pr
 	if perr != nil {
 		return nil, perr
 	}
+	s.noteActive(sess)
 	clients := []any{}
 	for _, cl := range orderedClients(sess) {
 		clients = append(clients, append(o("client_id", cl.id, "principal", cl.principal, "info", cl.info, "connected_at", cl.connected.Format(clientTime)), cl.connectionState()...))

@@ -10,7 +10,8 @@ cli ls -q
 stdoutvar SID
 cli run -s data --label p --keep-open -- sh -c 'stty -echo; printf "one\ntwo\n"; read a; printf "three\033]0;ti"; read b; printf "tle\007four\n"; read c; printf "x\033]0;open"; read d; exit 3'
 stdoutvar BID
-sleep 500ms
+# Both lines must already be in the first snapshot, not arrive as live data.
+until 5s '^two$' cli capture -s data -b $BID --trim
 
 ctl open c
 ctl call c session.attach '{"session_id":"'$SID'"}'

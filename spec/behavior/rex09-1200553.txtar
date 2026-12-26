@@ -1,0 +1,31 @@
+# covers: TREE-LAYER-004 LAYOUT-ZOOM-001 LAYOUT-SWAP-001 LAYOUT-MOVE-001
+# Rex 1.0.1. Trace 1200553.
+cli new work --shell=none --json -- /bin/sh -c 'stty raw -echo; echo READY; exec cat'
+stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $A
+cli api call -s work session.new_split '{"direction":"horizontal","side":"before","ratio":0.25,"anchor_id":"'$A'","focus":true,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar B '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $B
+cli api call -s work session.new_window '{"focus":false,"window_label":"Tab1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar C '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $C
+cli api call -s work session.new_split '{"direction":"horizontal","side":"before","ratio":0.25,"anchor_id":"'$C'","focus":true,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar D '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $D
+cli api call -s work session.focus_next_pane '{"wrap":true}'
+cli api call -s work session.focus_next_window '{"wrap":true}'
+cli api call -s work session.new_layer '{"focus":false,"bounds":[0.2,0.1,0.6,0.7],"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","stty raw -echo; echo READY; exec cat"]}}}}'
+stdoutvar L2 '"layer_id": *"(layer:[0-9a-f-]+)"'
+stdoutvar E '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+until 5s READY cli capture -s work -b $E
+cli api call -s work session.focus_direction '{"wrap":true,"direction":"down"}'
+cli api call -s work session.zoom_block '{"block_id":"'$C'","zoom":true}'
+cli api call -s work session.swap_blocks '{"block_id":"'$C'","other_block_id":"'$A'"}'
+cli api call -s work session.move_block '{"direction":"vertical","side":"before","ratio":0.25,"block_id":"'$A'","anchor_block_id":"'$E'"}'
+cli api call -s work session.close_layer '{"layer_id":"'$L2'"}'
+cli send -s work ROUTE
+until 5s ROUTE cli capture -s work
+cli capture -s work -b $C
+stdout ROUTE
+cli capture -s work -b $B
+! stdout ROUTE

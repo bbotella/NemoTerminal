@@ -90,7 +90,7 @@ func (s *Server) restoreSession(ps persist.Session) *Session {
 	if s.restoreDup("session", ps.ID) {
 		return nil
 	}
-	sess := &Session{ID: ps.ID, Label: ps.Label, Active: ps.Active, clients: map[*conn]bool{},
+	sess := &Session{layout: &s.layout, ID: ps.ID, Label: ps.Label, Active: ps.Active, clients: map[*conn]bool{},
 		created: ps.Created, Revision: s.generation * generationStep}
 	for _, pw := range ps.Windows {
 		if s.restoreDup("window", pw.ID) {
@@ -258,6 +258,11 @@ func (s *Server) saveLoop() {
 	}
 }
 
+type snapshotPane struct {
+	pb *persist.Block
+	t  *termBlock
+}
+
 // saveSnapshot writes the current state unless the server is stopping (the
 // final snapshot is written by Stop before programs end).
 func (s *Server) saveSnapshot() {
@@ -269,11 +274,7 @@ func (s *Server) saveSnapshot() {
 		return
 	}
 	snap := &persist.Snapshot{Generation: s.generation, SavedAt: time.Now()}
-	type pending struct {
-		pb *persist.Block
-		t  *termBlock
-	}
-	var cwds []pending
+	var cwds []snapshotPane
 	block := func(b *Block) *persist.Block {
 		pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
 		if b.tun != nil {
@@ -284,7 +285,7 @@ func (s *Server) saveSnapshot() {
 		}
 		if b.term != nil {
 			pb.Cols, pb.Rows = b.term.vt.Size()
-			cwds = append(cwds, pending{pb, b.term})
+			cwds = append(cwds, snapshotPane{pb, b.term})
 		}
 		return pb
 	}
@@ -331,8 +332,9 @@ func (s *Server) saveSnapshot() {
 	dir := s.snapDir
 	s.mu.Unlock()
 	// Directories are read without the lock: it can take a process lookup.
+	dirs := snapshotCwds(cwds)
 	for _, p := range cwds {
-		p.pb.Cwd = p.t.cwd()
+		p.pb.Cwd = p.t.cwd(dirs)
 		p.pb.Resume = p.t.persistResume()
 	}
 	if err := persist.Save(dir, snap); err != nil {
@@ -342,8 +344,11 @@ func (s *Server) saveSnapshot() {
 
 // cwd is the directory a restored block starts in: the foreground
 // process's, else the program's, else where it started.
-func (t *termBlock) cwd() string {
+func (t *termBlock) cwd(dirs map[int]string) string {
 	if fg := t.foreground(); fg > 0 {
+		if dir := dirs[fg]; dir != "" {
+			return dir
+		}
 		if p := procInfo(fg, ""); p.Cwd != "" {
 			return p.Cwd
 		}

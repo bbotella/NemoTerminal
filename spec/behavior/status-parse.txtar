@@ -5,7 +5,8 @@
 
 cli new st
 cli run -s st --label p --keep-open -- sh $WORK/parse.sh
-sleep 1500ms
+# q1 is the last valid record emitted by parse.sh.
+until 5s '"id": *"q1"' cli block call program_status -s st -b p
 cli block call program_status -s st -b p
 golden records
 
