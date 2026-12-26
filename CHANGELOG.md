@@ -2,7 +2,7 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.10.0
 
 From a seventh outside compatibility report. The report came with patches, which are applied here after
 review and verification against Rex 1.0.1. As the report describes them, they are based only on running
