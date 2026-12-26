@@ -171,3 +171,42 @@ func TestIdempotentCreationTimeLimit(t *testing.T) {
 		})
 	}
 }
+
+// covers: TREE-M-IDEM-001
+func TestIdempotentRunningCallNotCounted(t *testing.T) {
+	s := &Server{}
+	c := &conn{principal: Principal{UID: 501}}
+	const method = "session.new_window"
+	release, started := make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = s.idempotent(c, method, json.RawMessage(`{"idempotency_key":"held"}`), func() (any, *proto.Error) {
+			close(started)
+			<-release
+			return o("n", 0), nil
+		})
+	}()
+	<-started
+	calls := 0
+	call := func(n int) {
+		t.Helper()
+		payload := json.RawMessage(`{"idempotency_key":"k-` + strconv.Itoa(n) + `"}`)
+		if _, err := s.idempotent(c, method, payload, func() (any, *proto.Error) {
+			calls++
+			return o("n", calls), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := 1; n <= 1024; n++ {
+		call(n)
+	}
+	before := calls
+	call(1) // 1024 finished replies: the running call must not push k-1 out
+	close(release)
+	<-done
+	if calls != before {
+		t.Fatal("a call still running counted towards the limit")
+	}
+}

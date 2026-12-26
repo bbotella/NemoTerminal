@@ -157,8 +157,8 @@ Verification: diff
 `session.create`, `session.new_window`, `session.new_split`, `session.new_layer` and `session.new_block` take an
 optional `idempotency_key`. The first call that succeeds with a key is remembered per principal and method.
 While the reply is retained, a repeat by the same principal to the same method with that key creates nothing
-and gets that first reply again, whatever its other arguments or session, also from another connection. A call that fails is not
-remembered, so a retry runs. A call that arrives while the first one with its key is still running waits for
+and gets that first reply again, whatever its other arguments or session, also from another connection.
+A call that fails is not remembered, so a retry runs. A call that arrives while the first one with its key is still running waits for
 it and gets its reply. The 1024 most recent successful creations with keys share their capacity
 across methods and sessions. Replaying a reply does not refresh its position. With sequential calls,
 adding the 1025th distinct key drops the first reply and retains the second (observed on Rex 1.0.1).
