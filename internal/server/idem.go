@@ -112,16 +112,20 @@ func (s *Server) idemDone(k idemKey, e *idemEntry, raw *json.RawMessage) {
 		return
 	}
 	e.res, e.at = *raw, time.Now()
-	if len(ic.m) > idemMax {
-		var oldest idemKey
-		var t time.Time
-		for kk, ee := range ic.m {
-			if ee.res != nil && (t.IsZero() || ee.at.Before(t)) {
+	// Only finished replies count towards the limit: a call still running
+	// holds no reply yet (TREE-M-IDEM-001).
+	done := 0
+	var oldest idemKey
+	var t time.Time
+	for kk, ee := range ic.m {
+		if ee.res != nil {
+			done++
+			if t.IsZero() || ee.at.Before(t) {
 				oldest, t = kk, ee.at
 			}
 		}
-		if !t.IsZero() {
-			delete(ic.m, oldest)
-		}
+	}
+	if done > idemMax {
+		delete(ic.m, oldest)
 	}
 }

@@ -4,7 +4,9 @@ Each release's section is also its notes on GitHub.
 
 ## Unreleased
 
-From a seventh outside compatibility report, which came with the patches applied here:
+From a seventh outside compatibility report. The report came with patches, which are applied here after
+review and verification against Rex 1.0.1. As the report describes them, they are based only on running
+Rex as a black box through its CLI and API.
 
 - Where focus goes after closing or detaching a pane, closing a layer or closing the active tab now
   follows one server-wide list of the 64 most recent pane visits, each with the session and tab where it

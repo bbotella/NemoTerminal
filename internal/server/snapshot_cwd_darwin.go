@@ -5,9 +5,11 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // snapshotCwds amortizes lsof startup over the foreground processes of
@@ -46,10 +48,11 @@ func readSnapshotCwds(pids []int, dirs map[int]string) {
 	for i, pid := range pids {
 		args[i] = strconv.Itoa(pid)
 	}
-	out, err := exec.Command("/usr/sbin/lsof", "-a", "-p", strings.Join(args, ","), "-d", "cwd", "-Fpn0").Output()
-	if err != nil {
-		return
-	}
+	// A hung lsof (a stale network mount) must not stall the save; what it
+	// printed is still used, and a pane it missed falls back to its own lookup.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "/usr/sbin/lsof", "-a", "-p", strings.Join(args, ","), "-d", "cwd", "-Fpn0").Output()
 	parseSnapshotCwds(out, dirs)
 }
 
