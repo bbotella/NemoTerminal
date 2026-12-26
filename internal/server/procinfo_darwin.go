@@ -6,9 +6,6 @@ package server
 import (
 	"bytes"
 	"encoding/binary"
-	"os/exec"
-	"strconv"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -39,16 +36,12 @@ func fillProc(p *ProcInfo) {
 // darwinCwd asks lsof for the working directory; macOS only exposes it
 // through libproc, which needs cgo.
 func darwinCwd(pid int) string {
-	out, err := exec.Command("/usr/sbin/lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
-	if err != nil {
+	if pid <= 0 {
 		return ""
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.HasPrefix(line, "n") {
-			return line[1:]
-		}
-	}
-	return ""
+	dirs := map[int]string{pid: ""}
+	readSnapshotCwds([]int{pid}, dirs)
+	return dirs[pid]
 }
 
 // procName is a process's name alone, without the cwd lookup fillProc

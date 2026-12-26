@@ -2,6 +2,15 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- Fixed a macOS bug that could reopen a pane in the wrong directory after a server restart.
+  When a directory name contains a backslash or a control character such as a tab or newline,
+  nemo now decodes the name printed by `lsof` when saving sessions and reporting the working
+  directory through `block call process`. The fix applies to newly saved sessions.
+- Clarified in the README what survives a server restart, how to copy files and why
+  single-pane `nemo attach -b` requires a nemo server.
+
 ## 0.10.0
 
 From a seventh outside compatibility report. The report came with patches, which are applied here after

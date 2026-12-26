@@ -26,7 +26,9 @@ client configuration, templates and plugins; it uses
 ## Features
 
 - **Sessions that outlive the terminal.** Sessions, windows (tabs) and panes run in a background
-  server, and come back with their layout, working directories and scrollback after a restart.
+  server. Detaching and reattaching preserves running processes and scrollback. After a server
+  restart, nemo restores the layout and working directories. Shells start fresh, with an empty
+  screen and no saved scrollback.
 - **Scriptable from the shell.** `new`, `run`, `split`, `send`, `send-key`, `capture`, `wait`, `events`,
   `move`, `swap`, `zoom`, `kill`, and the rest of Rex's commands, with `--json` output where Rex has it.
 - **Lua configuration.** `~/.config/nemo/init.lua` sets key bindings, modes, actions, settings and
@@ -239,9 +241,12 @@ write one.
   follows its window; focus, paste, mouse and wheel events reach the program as in a local terminal. Panes
   of the cvt engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
   nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
+- For file transfers, use `rex cp` or `nemo cp`. The terminal methods `list_dir`, `upload_begin`
+  and `download_begin` appear in the method list but return `not_supported` (DEV-026).
 - The other way round, `nemo attach -S unix:///path/to/rex/server.sock` shows a Rex server's sessions:
-  it reads Rex's terminal stream, so it needs a build with libghostty-vt. Templates, finder sources and
-  server plugins are nemo's own, and are absent there.
+  the full-session UI reads Rex's terminal stream and needs a build with libghostty-vt. Use
+  `-s SESSION` to choose a session. The single-pane mode (`-b BLOCK`) requires a nemo server.
+  Templates, finder sources and server plugins are specific to nemo.
 
 ### Performance
 
