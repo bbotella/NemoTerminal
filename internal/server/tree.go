@@ -88,7 +88,7 @@ func (s *Server) mNewWindow(c *conn, payload json.RawMessage) (any, *proto.Error
 	if n, max := req.Layout.count(), s.paneLimit(); n > max { // TREE-CAP-003
 		return nil, errPaneCap(proto.NewID("window"), n, max)
 	}
-	root, blocks, _, perr := s.buildLayout(sess, req.Layout)
+	root, blocks, _, perr := s.buildLayout(c, sess, req.Layout)
 	if perr != nil {
 		return nil, perr
 	}
@@ -183,7 +183,7 @@ func (s *Server) mNewSplit(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if n, max := len(w.blocks())+req.Layout.count(), s.paneLimit(); n > max { // TREE-CAP-003
 		return nil, errPaneCap(w.ID, n, max)
 	}
-	sub, blocks, splits, perr := s.buildLayout(sess, req.Layout)
+	sub, blocks, splits, perr := s.buildLayout(c, sess, req.Layout)
 	if perr != nil {
 		return nil, perr
 	}
@@ -277,7 +277,7 @@ func (s *Server) mListBlocks(c *conn, payload json.RawMessage) (any, *proto.Erro
 	s.noteActive(sess)
 	out := []BlockInfo{}
 	for _, b := range creationOrder(sess.allBlocks()) {
-		out = append(out, s.placedBlockJSON(b))
+		out = append(out, s.placedBlockJSON(b, c))
 	}
 	return o("blocks", out), nil
 }
@@ -317,7 +317,7 @@ func (s *Server) mDescribeBlock(c *conn, payload json.RawMessage) (any, *proto.E
 	// As reading the view does, describing a block records its session's
 	// focus in the caller's history (LAYOUT-HISTORY-001, observed).
 	s.noteFocus(c, sess)
-	return o("block", s.placedBlockJSON(b), "api", creatorAPI(b.Creator)), nil
+	return o("block", s.placedBlockJSON(b, c), "api", s.blockAPI(b, c != nil && c.revision > 31)), nil
 }
 
 func (s *Server) mFocusWindow(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -535,11 +535,21 @@ func (s *Server) mSetBlockLabel(c *conn, payload json.RawMessage) (any, *proto.E
 // parent split's place. It returns true when the window became empty.
 // Called with s.mu held.
 func removeBlock(w *Window, b *Block) bool {
+	return removeAndRefocus(w, b, true)
+}
+
+// A program exit has no client to supply focus history unless the
+// block was owned at the instant it closed (TREE-EXIT-001).
+func removeAndRefocus(w *Window, b *Block, history bool) bool {
 	n := w.find(b.ID)
 	if n == nil {
 		return false
 	}
 	beside := w.paneBeside(b.ID)
+	refocus := w.refocus
+	if !history {
+		refocus = w.refocusBeside
+	}
 	p := n.parent
 	if p == nil {
 		// The block was a whole layout: the tiled one empties, a floating
@@ -551,7 +561,7 @@ func removeBlock(w *Window, b *Block) bool {
 		}
 		w.unzoom(b.ID)
 		if w.Focused == b.ID && !w.empty() {
-			w.refocus(beside)
+			refocus(beside)
 		}
 		return w.empty()
 	}
@@ -566,28 +576,46 @@ func removeBlock(w *Window, b *Block) bool {
 		p.Before.parent, p.After.parent = p, p
 	}
 	if w.Focused == b.ID {
-		w.refocus(beside) // the newest focused block left (TREE-M-CLOSE-001)
+		refocus(beside)
 	}
 	w.unzoom(b.ID)
 	return false
 }
 
+// eventFields snapshots a block before its label, window or process can change.
+func (b *Block) eventFields(reason string) obj {
+	fields := o("block_id", b.ID, "creator_name", b.Creator, "flavor", b.Flavor, "label", b.Label)
+	if reason != "" {
+		fields = append(fields, kv{"reason", reason})
+	}
+	return fields
+}
+
 // closeBlock removes a block, ends its program and emits the events of
 // TREE-M-CLOSE-001. Called with s.mu held.
-func (s *Server) closeBlock(sess *Session, w *Window, b *Block) int64 {
+func (s *Server) closeBlock(sess *Session, w *Window, b *Block, reason string) int64 {
 	if w == nil {
 		// A detached block leaves no view to change (TREE-DETACHED-002).
 		sess.Detached = slices.DeleteFunc(sess.Detached, func(x *Block) bool { return x == b })
-		s.emit(sess, "block_closed", o("block_id", b.ID))
+		s.emit(sess, "block_closed", b.eventFields(reason))
 		b.end()
 		return sess.Revision
 	}
-	empty := removeBlock(w, b)
-	if empty {
-		s.removeWindow(sess, w)
+	history := reason != "exit" || b.owner != nil
+	if removeAndRefocus(w, b, history) {
+		want := ""
+		if !history && len(sess.Windows) > 1 {
+			idx := windowOrdinal(sess, w) - 1
+			if idx == len(sess.Windows)-1 {
+				want = sess.Windows[idx-1].ID
+			} else {
+				want = sess.Windows[idx+1].ID
+			}
+		}
+		s.dropEmptyWindow(sess, w, want)
 	}
 	rev := s.bump(sess)
-	s.emit(sess, "block_closed", o("block_id", b.ID))
+	s.emit(sess, "block_closed", b.eventFields(reason))
 	b.end()
 	return rev
 }
@@ -602,7 +630,7 @@ func (s *Server) removeWindow(sess *Session, w *Window) {
 func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var full struct {
 		blockReq
-		Undoable bool `json:"undoable"`
+		undoOptions
 	}
 	if err := decode(payload, &full); err != nil {
 		return nil, err
@@ -618,13 +646,13 @@ func (s *Server) mBlockClose(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, perr
 	}
 	before := focusOf(sess)
-	if full.Undoable && w != nil && holding(c, sess) {
-		rev := s.holdBlock(c, sess, w, b) // TREE-UNDO-001
+	if hold := full.duration(); hold > 0 && w != nil && holding(c, sess) {
+		rev := s.holdBlock(c, sess, w, b, hold) // TREE-UNDO-001
 		s.noteMoved(c, sess, before)
 		s.mu.Unlock()
 		return o("block_id", b.ID, "revision", rev), nil
 	}
-	rev := s.closeBlock(sess, w, b)
+	rev := s.closeBlock(sess, w, b, "request")
 	s.noteMoved(c, sess, before)
 	s.mu.Unlock()
 	waitReaped(termsOf([]*Block{b}))
@@ -635,7 +663,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	var req struct {
 		SessionID string `json:"session_id"`
 		WindowID  string `json:"window_id"`
-		Undoable  bool   `json:"undoable"`
+		undoOptions
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -658,8 +686,8 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 		s.mu.Unlock()
 		return nil, proto.Errorf("not_found", "window %s not found", req.WindowID)
 	}
-	if req.Undoable && holding(c, sess) {
-		s.holdWindow(c, sess, w) // TREE-UNDO-001
+	if hold := req.duration(); hold > 0 && holding(c, sess) {
+		s.holdWindow(c, sess, w, hold) // TREE-UNDO-001
 		rev := sess.Revision
 		s.noteFocus(c, sess) // also when the focus stays (observed)
 		s.mu.Unlock()
@@ -670,7 +698,7 @@ func (s *Server) mCloseWindow(c *conn, payload json.RawMessage) (any, *proto.Err
 	rev := s.bump(sess)
 	s.noteFocus(c, sess) // also when the focus stays (observed)
 	for _, b := range blocks {
-		s.emit(sess, "block_closed", o("block_id", b.ID))
+		s.emit(sess, "block_closed", b.eventFields("request"))
 		b.end()
 	}
 	s.mu.Unlock()
@@ -695,7 +723,7 @@ func (s *Server) destroy(sess *Session, by *conn) {
 	}
 	sess.Detached = nil
 	for i := len(blocks) - 1; i >= 0; i-- {
-		s.emit(sess, "block_closed", o("block_id", blocks[i].ID))
+		s.emit(sess, "block_closed", blocks[i].eventFields("session"))
 		blocks[i].end()
 	}
 	gone := o("type", "session_destroyed", "payload", o("session_id", sess.ID))
@@ -716,7 +744,7 @@ func (s *Server) destroy(sess *Session, by *conn) {
 func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
 		sessionReq
-		Undoable bool `json:"undoable"`
+		undoOptions
 	}
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -727,8 +755,8 @@ func (s *Server) mDestroy(c *conn, payload json.RawMessage) (any, *proto.Error) 
 		s.mu.Unlock()
 		return nil, perr
 	}
-	if req.Undoable && holding(c, sess) && len(sess.Windows) > 0 {
-		s.hideSession(c, sess) // TREE-UNDO-002
+	if hold := req.duration(); hold > 0 && holding(c, sess) && len(sess.Windows) > 0 {
+		s.hideSession(c, sess, hold) // TREE-UNDO-002
 		s.mu.Unlock()
 		return o(), nil
 	}
@@ -770,7 +798,7 @@ func (s *Server) onChildExit(b *Block, info *ExitInfo) {
 	s.emitBlock(sess, b, "child_exited", info)
 	if b.term.closeOnExit {
 		// The session stays when this was its last block (TREE-EMPTY-001).
-		s.closeBlock(sess, w, b)
+		s.closeBlock(sess, w, b, "exit")
 	}
 	s.mu.Unlock()
 }

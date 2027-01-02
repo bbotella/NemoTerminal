@@ -11,8 +11,8 @@
       "session_id": {
         "type": "string"
       },
-      "undoable": {
-        "type": "boolean"
+      "undoable_for_secs": {
+        "type": "integer"
       },
       "window_id": {
         "type": "string"

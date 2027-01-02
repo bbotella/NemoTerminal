@@ -57,6 +57,9 @@ func (g *globals) home() (homeInfo, error) {
 // parseAddress reads an address and fills in where ssh forwards go.
 func parseAddress(s string) (clientcore.Endpoint, error) {
 	ep, err := clientcore.ParseEndpoint(s)
+	if ep.Network == "plugin" {
+		ep.NetworkSocket = defaultEndpoint().Address
+	}
 	if ep.Network == "ssh" {
 		ep.SSHDir = filepath.Join(defaultRuntimeDir(), "ssh")
 		ep.SSHCache = filepath.Join(ep.SSHDir, "sockets.json")
@@ -66,7 +69,7 @@ func parseAddress(s string) (clientcore.Endpoint, error) {
 
 // isLabel tells a host label from an address (HOSTS-CLI-006).
 func isLabel(s string) bool {
-	return s != "" && !strings.Contains(s, "://") && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".")
+	return s != "" && !strings.Contains(s, ":") && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".")
 }
 
 func (g *globals) dialHome(ctx context.Context) (*clientcore.Conn, homeInfo, error) {

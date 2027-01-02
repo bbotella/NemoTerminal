@@ -21,3 +21,8 @@ func TestUIRexPanes(t *testing.T) {
 	h.send("over rex\r")
 	h.waitText("over rex")
 }
+
+// covers: TUI-PANEL-001
+func TestRexPanelAttach(t *testing.T) {
+	exercisePanelAttach(t, Options{paneProtocol: pane.ProtocolRex})
+}

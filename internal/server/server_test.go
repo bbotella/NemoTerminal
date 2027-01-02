@@ -19,7 +19,7 @@ import (
 
 var tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
-// covers: PROTO-HELLO-001, PROTO-HELLO-002, PROTO-HELLO-003, SRV-HS-001, TREE-ID-001
+// covers: PROTO-PREVIEW-001, PROTO-HELLO-001, PROTO-HELLO-002, PROTO-HELLO-003, SRV-HS-001, TREE-ID-001
 func TestHelloWelcomeAndRevision(t *testing.T) {
 	ts := startServer(t, nil)
 	cases := []struct {
@@ -29,7 +29,8 @@ func TestHelloWelcomeAndRevision(t *testing.T) {
 	}{
 		{"rev31", `{"type":"hello","client":{"kind":"cli","platform":"macos","name":"nemo","version":"1"},"api_revision":31}`, 31},
 		{"rev5", `{"type":"hello","client":{"kind":"cli","platform":"macos","name":"nemo","version":"1"},"api_revision":5}`, 5},
-		{"rev99", `{"type":"hello","client":{"kind":"cli","platform":"macos","name":"nemo","version":"1"},"api_revision":99}`, 31},
+		{"rev77", `{"type":"hello","client":{"kind":"cli"},"api_revision":77}`, 77},
+		{"rev99", `{"type":"hello","client":{"kind":"cli","platform":"macos","name":"nemo","version":"1"},"api_revision":99}`, 77},
 		{"rev0", `{"type":"hello","client":{"kind":"cli","platform":"macos","name":"nemo","version":"1"},"api_revision":0}`, 0},
 		{"none", `{"type":"hello","client":{"kind":"cli","platform":"x","name":"anything","version":"?"}}`, 0},
 	}
@@ -51,8 +52,8 @@ func TestHelloWelcomeAndRevision(t *testing.T) {
 			if wel.Limits.MaxMessageBytes != 1048576 {
 				t.Errorf("max_message_bytes = %d", wel.Limits.MaxMessageBytes)
 			}
-			if wel.APIServerRevision != 31 {
-				t.Errorf("api_server_revision = %d, want 31", wel.APIServerRevision)
+			if wel.APIServerRevision != 77 {
+				t.Errorf("api_server_revision = %d, want 77", wel.APIServerRevision)
 			}
 			raw, present := w["api_revision"]
 			switch {
@@ -451,7 +452,7 @@ func TestStatusVersionWhoami(t *testing.T) {
 		} `json:"listeners"`
 	}
 	c.call("server.status", nil, &st)
-	if st.PID != os.Getpid() || st.APIRevision != 31 || st.InstanceID == "" || st.HostID == "" {
+	if st.PID != os.Getpid() || st.APIRevision != 77 || st.InstanceID == "" || st.HostID == "" {
 		t.Errorf("status = %+v", st)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, st.StartedAt); err != nil {
@@ -471,7 +472,7 @@ func TestStatusVersionWhoami(t *testing.T) {
 		APIRevision int    `json:"api_revision"`
 	}
 	c.call("server.version", nil, &v)
-	if v.RexVersion != "test" || v.NemoVersion != "test" || v.APIRevision != 31 {
+	if v.RexVersion != "test" || v.NemoVersion != "test" || v.APIRevision != 77 {
 		t.Errorf("version = %+v", v)
 	}
 	var w struct {

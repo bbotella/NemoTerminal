@@ -1,0 +1,14 @@
+# covers: CLI-OPEN-001
+cli new open-test
+! cli open test.txt
+stderr 'no app client is connected'
+! cli open https://example.invalid/site
+stderr 'no app client is connected'
+! cli open missing
+stderr 'no such file, and not a URL'
+! cli open .
+stderr 'is a directory'
+! cli app test.txt
+stderr 'is not a folder'
+-- test.txt --
+ok

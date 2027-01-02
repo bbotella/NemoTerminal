@@ -17,10 +17,10 @@ ctl call b session.own_block '{"session_id":"'$SID'"}'
 
 ! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"bell","payload":{}}}'
 stdout 'event type \\"bell\\" is not supported by this server'
-! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"sideways"}}}'
-stdout 'unknown focus action \\"sideways\\"'
-! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"wiggle"}}}'
-stdout 'unknown mouse action \\"wiggle\\"'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"sideways"}}}'
+stdout '^\{\}$'
+ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"mouse","payload":{"action":"wiggle"}}}'
+stdout '^\{\}$'
 
 # A block starts focused: only changes are reported.
 ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"focus","payload":{"action":"in"}}}'

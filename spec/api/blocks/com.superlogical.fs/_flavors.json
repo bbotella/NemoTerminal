@@ -1,5 +1,26 @@
 [
   {
+    "drag": true,
+    "drop": [
+      "file",
+      "directory"
+    ],
+    "flavor": "com.superlogical.fs.browser",
+    "name": "browser",
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "working_dir": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ui": [
+      "terminal"
+    ]
+  },
+  {
     "flavor": "com.superlogical.fs.fs",
     "name": "fs",
     "options_schema": {

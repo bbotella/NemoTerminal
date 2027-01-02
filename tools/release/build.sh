@@ -64,6 +64,7 @@ stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
 mkdir -p "$stage/$name" "$OUT"
 "$@" go build -trimpath -tags ghostty -ldflags "$ldflags" -o "$stage/$name/nemo" ./cmd/nemo
+ln -s nemo "$stage/$name/nemo-open"
 go run ./tools/licenses -tags ghostty ${libc:+-libc "$libc"} -o "$stage/$name/THIRD_PARTY_LICENSES"
 cp README.md LICENSE NOTICE "$stage/$name/"
 tar -C "$stage" -czf "$OUT/$name.tar.gz" "$name"

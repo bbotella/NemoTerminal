@@ -22,6 +22,14 @@ import (
 // ownerEvent emits block_owner_changed for b, which went from prev to its
 // current owner (either may be nil). Called with s.mu held.
 func (s *Server) ownerEvent(sess *Session, b *Block, prev *conn, reason string) {
+	s.syncOwnerKeys(b)
+	if b.audio != nil {
+		b.audio.stop(false)
+		go s.announceAudio(b)
+	}
+	if b.remote != nil {
+		go b.remote.syncOwner()
+	}
 	ev := o("block_id", b.ID)
 	if b.owner != nil {
 		b.lastOwner = b.owner.id
@@ -182,6 +190,11 @@ func (s *Server) mOwnBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	reply := ownersReply(blocks)
 	s.mu.Unlock()
 	s.settleSizes(changed)
+	for _, b := range changed {
+		if b.term != nil && b.term.ui != nil {
+			b.term.ui.start()
+		}
+	}
 	return reply, nil
 }
 

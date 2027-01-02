@@ -101,6 +101,10 @@ Pi (found)
   skill  missing      ~/.agents/skills/nemo
   hook   unsupported
 
+Antigravity CLI (not found)
+  skill  missing      ~/.agents/skills/nemo
+  hook   missing      ~/.gemini/config/hooks.json
+
 "nemo skill setup" installs it or brings it up to date.
 `
 	if code != 0 || out != want {
@@ -213,7 +217,7 @@ Agents pick this up in their next session started in a nemo pane.
 func TestSkillSetupNoAgentFound(t *testing.T) {
 	home := skillHome(t)
 	code, out, _ := nemo(t, "skill", "setup")
-	want := "Codex, OpenCode, Pi\n  skill  created      ~/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n"
+	want := "Codex, OpenCode, Pi, Antigravity CLI\n  skill  created      ~/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n"
 	if code != 0 || out != want {
 		t.Fatalf("exit %d, output:\n%s", code, out)
 	}
@@ -452,7 +456,7 @@ func TestSkillProject(t *testing.T) {
 		t.Fatalf("status:\n%s", out)
 	}
 	_, out, _ = nemo(t, "skill", "setup", "--project")
-	if out != "Codex, OpenCode, Pi\n  skill  created      ~/repo/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n" {
+	if out != "Codex, OpenCode, Pi, Antigravity CLI\n  skill  created      ~/repo/.agents/skills/nemo\n\nAgents pick this up in their next session started in a nemo pane.\n" {
 		t.Fatalf("setup:\n%s", out)
 	}
 	code, out, _ := nemo(t, "skill", "setup", "--project", "--agent", "claude", "--agent", "codex")

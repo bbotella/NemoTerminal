@@ -14,7 +14,7 @@ stderr 'not found in any window'
 ! cli api call -s det session.new_block '{"flavor":"com.superlogical.nosuch"}'
 stderr 'block flavor not found: "com.superlogical.nosuch"'
 cli api call -s det session.list_blocks
-stdout '"label":"bg",[^}]*"placement":"detached"}'
+stdout '"label":"bg",[^}]*"placement":"detached","ui":\["terminal"\]'
 cli kill det
 cli ls
 ! stdout det

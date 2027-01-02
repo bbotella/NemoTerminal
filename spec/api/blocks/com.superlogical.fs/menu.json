@@ -1,0 +1,100 @@
+{
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "at": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.menu"
+  },
+  "name": "menu",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "items": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "args": {
+              "type": "object"
+            },
+            "checked": {
+              "type": "boolean"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "disabled_reason": {
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "separator": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  }
+}

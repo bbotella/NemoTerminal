@@ -1,0 +1,19 @@
+# covers: CLI-PREVIEW-001
+cli new creat --shell=none -- /bin/sleep 120
+cli block new -s creat --split left --ratio 22 --label side --focus=false --json com.superlogical.terminal.shell @side.json
+stdout '"anchor_id"'
+stdout '"split_ids"'
+stdin side.json
+cli block new -s creat -b side --split above com.superlogical.terminal.shell -
+stdout '^block:'
+cli block ls -s creat --local
+stdout 'side'
+! cli block ls -s creat --local -H missing
+! cli block new -s creat --ratio 125 com.superlogical.terminal.shell
+stderr 'between 1 and 99'
+! cli block new -s creat com.superlogical.terminal.shell '[]'
+stderr 'JSON from argument must be an object'
+! cli split -s creat -H unknownhost
+stderr 'unknownhost'
+-- side.json --
+{"command":["/bin/sleep","120"]}

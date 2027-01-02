@@ -97,8 +97,10 @@ type blockMethodSpec struct {
 	Args    json.RawMessage `json:"args_schema"`
 	Output  json.RawMessage `json:"output_schema"`
 	Actions []struct {
-		Name     string `json:"name"`
-		Category string `json:"category"`
+		Name      string `json:"name"`
+		Category  string
+		Repeats   bool
+		NoPalette bool `json:"no_palette"`
 	} `json:"actions"`
 }
 
@@ -106,7 +108,7 @@ type blockMethodSpec struct {
 func terminalMethods() []blockMethodSpec { return creatorMethods(TerminalCreator) }
 
 // creatorMethods reads a block type's methods from spec/api, by name.
-func creatorMethods(creator string) []blockMethodSpec {
+func readCreatorMethods(creator string) []blockMethodSpec {
 	dir := path.Join("blocks", creator)
 	entries, _ := fs.ReadDir(apispec.FS, dir)
 	var out []blockMethodSpec
@@ -133,7 +135,25 @@ func (m blockMethodSpec) actionsJSON() []any {
 	out := []any{}
 	for _, a := range m.Actions {
 		t := blockActionText[a.Name]
-		out = append(out, o("name", a.Name, "title", t.title, "description", t.description, "category", a.Category, "keywords", t.keywords))
+		v := o("name", a.Name, "title", actionTitle(a.Name))
+		desc := t.description
+		if desc == "" {
+			desc = actionTitle(a.Name) + "."
+		}
+		v = append(v, kv{"description", desc})
+		if a.Category != "" {
+			v = append(v, kv{"category", a.Category})
+		}
+		if t.keywords != "" {
+			v = append(v, kv{"keywords", t.keywords})
+		}
+		if a.Repeats {
+			v = append(v, kv{"repeats", true})
+		}
+		if a.NoPalette {
+			v = append(v, kv{"no_palette", true})
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -147,17 +167,21 @@ func terminalAPI() map[string]any { return creatorAPI(TerminalCreator) }
 // with nemo's descriptions and the schemas spec/api records
 // (SRV-CREATOR-001, TREE-M-DESCRIBE-001).
 func creatorAPI(creator string) map[string]any {
-	api := map[string]any{"events": map[string]any{}, "methods": map[string]any{}}
-	if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", creator, "_events.json")); err == nil {
-		var ev map[string]any
-		if json.Unmarshal(b, &ev) == nil {
-			api["events"] = ev
-		}
+	return apiFor(creator, true)
+}
+func apiFor(creator string, preview bool) map[string]any {
+	api := map[string]any{}
+	cat := catalog()[creator]
+	if len(cat.events) > 0 {
+		api["events"] = cat.events
+	}
+	if preview && len(cat.keys) > 0 {
+		api["keys"] = cat.keys
 	}
 	ms := map[string]any{}
 	for _, m := range creatorMethods(creator) {
 		entry := o("description", methodDescription(creator, m.Name), "input_schema", orEmptySchema(m.Args), "output_schema", orEmptySchema(m.Output))
-		if len(m.Actions) > 0 {
+		if len(m.Actions) > 0 && (preview || creator == TerminalCreator) {
 			entry = append(entry, kv{"actions", m.actionsJSON()})
 		}
 		ms[m.Name] = entry

@@ -61,6 +61,7 @@ resume rules: 2
     pi removed at init.lua:7
     w left out for a mistake, see the warning for init.lua:6
     claude, copilot, crush, gemini, opencode and vibe off because resume.defaults is false at init.lua:1
+plugins: 0
 warning init.lua:2: setting: resume.trust.claude.dir changes a built-in rule, but resume.defaults is false (init.lua:1), which turns that rule off. To keep it, give the rule in full
 warning init.lua:6: setting: resume.trust.w: unknown member "cmd" (did you mean "command"?), so this rule is ignored
 `

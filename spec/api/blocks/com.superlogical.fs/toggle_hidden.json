@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "toggle_hidden"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.toggle_hidden"
+  },
+  "name": "toggle_hidden",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

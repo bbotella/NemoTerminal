@@ -1,12 +1,16 @@
 # covers: TREE-M-BLOCKS-002 CLI-BLOCK-INSPECT-001 SRV-CREATOR-001
 # A terminal's methods carry their schemas, and clear and reset offer
-# actions, which block inspect prints under their methods.
+# actions, which block inspect prints as a separate table.
 
 cli new acts
 cli block inspect -s acts
-stdout '^methods: 20$'
-stdout '\nclear +[^\n]+\n  action clear +Clear Terminal\n'
-stdout '\nreset +[^\n]+\n  action reset +Reset Terminal\n'
+stdout '^methods: 22$'
+stdout '^ACTION +KEYS +NAME$'
+stdout '^Pane$'
+stdout '^  Clear Terminal +com\.superlogical\.terminal\.clear$'
+stdout '^  Reset Terminal +com\.superlogical\.terminal\.reset$'
+stdout '^input +\S'
+stdout '^drop +\S'
 ! stdout '^  action (write|format|size)'
 cli block inspect -s acts --json
 stdout '^      "clear": \{$'

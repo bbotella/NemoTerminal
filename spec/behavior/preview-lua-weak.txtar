@@ -1,0 +1,21 @@
+# covers: LUA-WEAK-001
+cli do weak.lua
+stdout 'live=1 kept=5'
+-- weak.lua --
+local holder = {5}
+local values = setmetatable({holder}, {__mode="v"})
+local keys = setmetatable({}, {__mode="k"})
+local function work()
+  values[2] = {}
+  keys[{}] = 4
+  keys[holder] = 5
+end
+work()
+collectgarbage()
+assert(values[2]==nil and #values==1)
+local count = 0
+for k, n in pairs(keys) do
+  assert(k == holder and n==5)
+  count = count+1
+end
+print("live="..count.." kept="..values[1][1])

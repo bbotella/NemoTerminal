@@ -1,0 +1,14 @@
+# covers: OPS-PREVIEW-001 TERM-SHELL-001
+# Explicit shell launch errors must not execute a different program.
+! cli new bad --shell=/missing/nemo-unknown-shell -- /bin/echo lost
+stderr '/missing/nemo-unknown-shell'
+! cli new mode --shell=$WORK/no-mode -- /bin/echo lost
+stderr 'no-mode'
+cli new shift --keep-open --shell=/bin/bash -- /bin/echo 'one two' 'true' '03' 'a''b' '$HOME'
+until 8s 'one two true 03 a''b \$HOME' cli capture -s shift --trim
+-- no-mode --
+test
+-- home/.bash_profile --
+set -- /bin/echo lost
+-- home/.profile --
+set -- /bin/echo lost

@@ -38,7 +38,7 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzEscTracker$$' -fuzztime $(FUZZTIME) ./internal/server
 
 conformance:
-	for m in rex nemo rex-cli; do $(CLEAN_ENV) NEMO_IMPL=$$m $(GO) test -count=1 ./conformance/ || exit 1; done
+	for m in rex nemo rex-cli nemo-cli; do $(CLEAN_ENV) NEMO_IMPL=$$m $(GO) test -count=1 ./conformance/ || exit 1; done
 
 # Optional, and not part of `make check`: the libghostty-vt engine
 # (spec/architecture/libghostty-vt.md). `make ghostty` fetches a pinned Zig

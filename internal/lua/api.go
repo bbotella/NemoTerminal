@@ -27,6 +27,7 @@ const maxInvokeDepth = 16
 
 // runtime is the state behind one Lua environment's rex table.
 type runtime struct {
+	extra   previewRuntime
 	L       *lua.LState
 	kind    int
 	loading bool // config: the file is loading; script: unused
@@ -138,6 +139,9 @@ func (r *runtime) callAPI(L *lua.LState, c Caller, method string, args lua.LValu
 // state, and a cancelled run stops waiting for it (the in-process caller
 // cannot be interrupted).
 func (r *runtime) callRaw(c Caller, method string, payload any) (json.RawMessage, error) {
+	if r.extra.inDraw {
+		return nil, fmt.Errorf("cannot call the server while drawing")
+	}
 	ctx := r.context()
 	if r.kind != kindConfig || !r.active {
 		return c.Call(ctx, method, payload)
@@ -230,20 +234,9 @@ func (r *runtime) install() {
 	}
 	rex.RawSetString("client", client)
 	ui := L.NewTable()
-	uiFn := func(L *lua.LState) int {
-		L.Push(lua.LNil)
-		if r.kind == kindScript {
-			L.Push(lua.LString("unsupported"))
-		} else if r.loading {
-			r.diag("warning", "rex.ui: prompts can only be shown from an action")
-			L.Push(lua.LString("failed"))
-		} else {
-			L.Push(lua.LString("no_client"))
-		}
-		return 2
+	for _, kind := range []string{"input", "pick"} {
+		ui.RawSetString(kind, L.NewFunction(func(L *lua.LState) int { return r.ask(L, kind) }))
 	}
-	ui.RawSetString("input", L.NewFunction(uiFn))
-	ui.RawSetString("pick", L.NewFunction(uiFn))
 	rex.RawSetString("ui", ui)
 	rex.RawSetString("exec", r.execTable())
 	rex.RawSetString("layout", layoutTable(L))
@@ -253,6 +246,7 @@ func (r *runtime) install() {
 	if r.kind == kindScript {
 		r.script.installScript(rex)
 	}
+	r.installPreview(rex)
 	L.SetGlobal("rex", rex)
 	L.SetGlobal("nemo", rex) // nemo-extension alias (CFG-LOAD-001)
 }
@@ -349,7 +343,7 @@ func (r *runtime) bind(L *lua.LState) int {
 		}
 		args = g
 	}
-	pk, err := ParseKey(string(key))
+	pk, notation, err := parseTargetKey(string(key), !isFn)
 	if err != nil {
 		r.diag("error", err.Error())
 		return 0
@@ -369,7 +363,7 @@ func (r *runtime) bind(L *lua.LState) int {
 			func(d *Diagnostic) { d.Mode = pk.Mode })
 		return 0
 	}
-	b := &Binding{Key: pk, Source: r.where(), Action: action, Args: args}
+	b := &Binding{blockNotation: notation, Key: pk, Source: r.where(), Action: action, Args: args}
 	if isFn {
 		b.Fn = fn
 	}
@@ -467,7 +461,7 @@ func (r *runtime) unbind(L *lua.LState) int {
 		L.Push(lua.LNumber(0))
 		return 1
 	}
-	pk, err := ParseKey(key)
+	pk, notation, err := parseTargetKey(key, true)
 	if err != nil {
 		r.diag("error", err.Error())
 		L.Push(lua.LNumber(0))
@@ -492,7 +486,7 @@ func (r *runtime) unbind(L *lua.LState) int {
 	n := 0
 	kept := c.Bindings[:0]
 	for _, b := range c.Bindings {
-		if b.Key.Mode == pk.Mode && equalKeys(b.Key.Keys, pk.Keys) &&
+		if b.Key.Mode == pk.Mode && equalKeys(b.Key.Keys, pk.Keys) && notation.sameTarget(b.blockNotation, action) &&
 			(action == "" && fn == nil || action != "" && b.Action == action || fn != nil && b.Fn == fn) {
 			n++
 			continue
@@ -501,7 +495,7 @@ func (r *runtime) unbind(L *lua.LState) int {
 	}
 	c.Bindings = kept
 	if fn == nil {
-		c.Removals = append(c.Removals, &Removal{Key: pk, Action: action, Source: r.where()})
+		c.Removals = append(c.Removals, &Removal{blockNotation: notation, Key: pk, Action: action, Source: r.where()})
 	}
 	if pk.Mode != "" && action == "" && fn == nil {
 		m := c.touchMode(pk.Mode, r.where())
@@ -930,6 +924,10 @@ func (r *runtime) set(L *lua.LState) int {
 		r.diag("error", fmt.Sprintf("rex.set: expected a string, got %s", typeName(L.Get(1))))
 		return 0
 	}
+	if key == "open.handlers" || strings.HasPrefix(string(key), "open.handlers.") {
+		r.setOpenHandler(string(key), L.Get(2))
+		return 0
+	}
 	if !knownSetting(string(key)) {
 		r.diag("warning", fmt.Sprintf("rex.set: this version of Rex does not know the setting %q, so this line has no effect", string(key)))
 		return 0
@@ -986,6 +984,9 @@ func (r *runtime) noClient(fn, method string) int {
 
 // apiCaller returns the caller for API calls, or nil when there is none.
 func (r *runtime) apiCaller() Caller {
+	if r.extra.inDraw {
+		return nil
+	}
 	if r.kind == kindScript {
 		return r.script.caller
 	}
@@ -1031,8 +1032,7 @@ func (r *runtime) sessionCall(L *lua.LState, name string) int {
 		sid = hs // a handle as block_id brings its session (LUA-BLOCK-003)
 	}
 	args := withField(L, L.Get(1), "session_id", sid)
-	v, err := r.callAPI(L, c, method, args)
-	return pushResult(L, v, err)
+	return r.proxyCall(L, c, "session", name, args)
 }
 
 func (r *runtime) clientCall(L *lua.LState, name string) int {
@@ -1049,8 +1049,12 @@ func (r *runtime) clientCall(L *lua.LState, name string) int {
 	if hs := handleSession(L.Get(1)); hs != "" {
 		args = withField(L, args, "session_id", hs) // LUA-BLOCK-003
 	}
-	v, err := r.callAPI(L, c, method, args)
-	return pushResult(L, v, err)
+	if args.RawGetString("client_id") == lua.LNil {
+		L.Push(lua.LNil)
+		L.Push(lua.LString("no client asked for this work: pass client_id"))
+		return 2
+	}
+	return r.proxyCall(L, c, "client", name, args)
 }
 
 // blockCall backs rex.block.call. It invokes creator.method on the current
@@ -1137,15 +1141,19 @@ func (r *runtime) invoke(L *lua.LState) int {
 }
 
 func (r *runtime) log(L *lua.LState) int {
-	if r.kind != kindScript {
-		return 0 // no effect in a config
-	}
 	level, msg := "info", ""
 	if L.GetTop() >= 2 {
 		level, msg = L.CheckString(1), L.ToStringMeta(L.Get(2)).String()
 	} else {
 		msg = L.ToStringMeta(L.Get(1)).String()
 	}
-	r.script.logf(level, msg)
+	source := relativize(r.dir, strings.TrimSuffix(L.Where(1), ":"))
+	for _, line := range strings.Split(msg, "\n") {
+		if r.kind == kindScript {
+			r.script.logf(level, line)
+		} else if log := r.cfg.opts.Log; log != nil {
+			log(level, source, line)
+		}
+	}
 	return 0
 }

@@ -245,11 +245,11 @@ func TestBlockActionShapes(t *testing.T) {
 		byName[h.Name] = string(a)
 		names = append(names, h.Name)
 	}
-	if !slices.IsSorted(names) || len(names) != len(implementedBlockMethods) {
-		t.Errorf("block actions %v, want the %d implemented methods sorted", names, len(implementedBlockMethods))
+	if !slices.IsSorted(names) || len(names) != 86 {
+		t.Errorf("block actions %v, want the %d implemented methods sorted", names, 86)
 	}
 	clear := byName[TerminalCreator+".clear"]
-	if !regexp.MustCompile(`^\{"name":"com\.superlogical\.terminal\.clear","kind":"block","title":"Clear Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+"\}$`).MatchString(clear) {
+	if !regexp.MustCompile(`^\{"name":"com\.superlogical\.terminal\.clear","kind":"block","title":"Clear Terminal","description":"[^"]+","category":"Pane","keywords":"[^"]+","args":\{"type":"object","additionalProperties":false\}\}$`).MatchString(clear) {
 		t.Errorf("clear action = %s", clear)
 	}
 	if want := `"args":{"type":"object","properties":{"cell_height_px":{"type":["null","integer"],"minimum":0,"maximum":4294967295},` +

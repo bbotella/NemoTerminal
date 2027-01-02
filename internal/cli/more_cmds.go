@@ -32,14 +32,6 @@ import (
 
 // addMoreCommands adds this file's commands to the tree newRoot built.
 func addMoreCommands(g *globals, root *cobra.Command) {
-	sub := func(parent *cobra.Command, name string) *cobra.Command {
-		for _, c := range parent.Commands() {
-			if c.Name() == name {
-				return c
-			}
-		}
-		return nil
-	}
 	if s := sub(root, "session"); s != nil {
 		n := newNewCmd(g)
 		n.Short = "Create a session (the same as nemo new)"
@@ -53,7 +45,7 @@ func addMoreCommands(g *globals, root *cobra.Command) {
 	if b := sub(root, "block"); b != nil {
 		send, key, capture := newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g)
 		b.AddCommand(send, key, capture, newBlockTypesCmd(g),
-			notImplementedCmd("new FLAVOR", "Create a block (not available yet)"),
+			newBlockNewCmd(g),
 			notImplementedCmd("stream BLOCK [DATA_REF]", "Stream a block's data (not available yet)"))
 	}
 	if a := sub(root, "api"); a != nil {
@@ -169,6 +161,18 @@ func printReply(w io.Writer, raw []byte) error {
 // readArgsObject reads ARGS: inline JSON, @PATH or - for stdin. It must be a
 // JSON object; errors are usage errors (CLI-API-002).
 func readArgsObject(cmd *cobra.Command, arg string) (map[string]any, error) {
+	return readJSONObject(cmd, arg, "ARGS")
+}
+func readBlockOptions(cmd *cobra.Command, arg string) (map[string]any, error) {
+	source := "argument"
+	if arg == "-" {
+		source = "stdin"
+	} else if name, ok := strings.CutPrefix(arg, "@"); ok {
+		source = "file " + name
+	}
+	return readJSONObject(cmd, arg, "JSON from "+source)
+}
+func readJSONObject(cmd *cobra.Command, arg, what string) (map[string]any, error) {
 	data := []byte(arg)
 	switch {
 	case arg == "-":
@@ -195,6 +199,9 @@ func readArgsObject(cmd *cobra.Command, arg string) (map[string]any, error) {
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
+		if what != "ARGS" {
+			return nil, exitErr(exitUsage, fmt.Errorf("%s must be an object", what))
+		}
 		return nil, exitErr(exitUsage, errors.New("ARGS has to be a JSON object"))
 	}
 	return m, nil

@@ -70,7 +70,7 @@ func TestUsageErrorsBeforeConnecting(t *testing.T) {
 	none := filepath.Join(tmpShort(t), "none.sock")
 	for _, args := range [][]string{
 		{"block", "types", "-s", "x"},
-		{"block", "new", "-s", "x", "f"},
+		{"block", "new", "-s", "x", "f", "[]"},
 		{"block", "stream", "-s", "x", "b"},
 		{"new", "--interactive"},
 		{"new", "--shell", "zsh", "x"},

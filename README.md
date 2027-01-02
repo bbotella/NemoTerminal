@@ -12,11 +12,11 @@ nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
 ## Status
 
-Phase 0, a Rex-compatible server and CLI, is complete; it was first released as 0.1.0 (see
-[`CHANGELOG.md`](CHANGELOG.md)): every feature in
-[`spec/roadmap.md`](spec/roadmap.md) is implemented and tested, and the conformance suite passes
-against both nemo and Rex 1.0.1. Every known difference from Rex is listed, with its reason, in
-[`spec/deviations.md`](spec/deviations.md).
+The current development version targets **Rex Server 1.1.0-preview.5** (API revision 77).
+Server and client negotiate a common revision. The test suite also exercises older clients
+at revision 31. See the [preview guide](docs/rex-preview.md) for examples and the
+[compatibility notes](spec/deviations.md) for remaining differences. See the
+[changelog](CHANGELOG.md) for the contents of each published version.
 
 Phase 1 is a shared Go client core and native apps for macOS, iOS, Linux and Windows. Its first client,
 the full-session terminal UI of `nemo attach` (Option A in the roadmap), is implemented, with its
@@ -34,6 +34,8 @@ client configuration, templates and plugins; it uses
 - **Lua configuration.** `~/.config/nemo/init.lua` sets key bindings, modes, actions, settings and
   event hooks (`rex.bind`, `rex.action`, `rex.on`, `rex.set`, ...); `nemo do` runs Lua against the
   server.
+- **More than shells.** Use `block new` to browse files, view documents or run a custom Lua
+  or process block. Use `-H` to place a pane on a registered host while keeping the session local.
 - **Program status and resume.** Programs can report their status (OSC 7501), which shows in `ls` and
   events, and how to resume themselves (OSC 7577), which nemo uses to relaunch them after a restart.
 - **Agent-friendly.** `nemo skill setup` teaches coding agents how to drive nemo; the server's API is
@@ -231,9 +233,9 @@ write one.
   (`REX_*` as well as `NEMO_*`), block types and on-screen protocols.
 - nemo keeps its own state: its socket is `~/Library/Application Support/nemo/server.sock` on macOS and
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
-- Where nemo behaves differently, the difference is deliberate and recorded in
-  [`spec/deviations.md`](spec/deviations.md). The main one today: nemo reaches other machines
-  over SSH only, with no Tailscale or pairing yet.
+- Remote hosts work over SSH. You can also use a local helper for outbound connections
+  through a custom address scheme. Tailscale, device pairing and the native Apple audio
+  driver are still outside this build. See [the full list](spec/deviations.md).
 - The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine, as the release
   binaries are (see [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
   Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,
@@ -241,8 +243,9 @@ write one.
   follows its window; focus, paste, mouse and wheel events reach the program as in a local terminal. Panes
   of the cvt engine, and plain `go build` binaries, refuse Rex's terminal stream (`rex.data.terminal.v1`) and offer
   nemo's own (`nemo.data.terminal.v1`), which `nemo attach` uses with either engine.
-- For file transfers, use `rex cp` or `nemo cp`. The terminal methods `list_dir`, `upload_begin`
-  and `download_begin` appear in the method list but return `not_supported` (DEV-026).
+- For file transfers, use `rex cp` or `nemo cp`. Clients can also use the terminal's
+  `list_dir`, `upload_begin`, `download_begin` and `drop` methods. The file browser can
+  supply a drag or receive a drop.
 - The other way round, `nemo attach -S unix:///path/to/rex/server.sock` shows a Rex server's sessions:
   the full-session UI reads Rex's terminal stream and needs a build with libghostty-vt. Use
   `-s SESSION` to choose a session. The single-pane mode (`-b BLOCK`) requires a nemo server.
@@ -325,8 +328,9 @@ checks every hour for a new release (pre-releases aside), writes its formula wit
 update workflow by hand (`gh workflow run update.yml -R bbotella/homebrew-tap`) to skip the wait.
 
 The conformance suite (`conformance/`) runs the same scripts against nemo and, when it is installed,
-the real Rex, each in an isolated server with its own home and socket; it never touches a server you are
-using.
+the real Rex. Each run has an isolated home and socket. `make conformance` also
+pairs each CLI with the other server. To run just the nemo CLI against Rex,
+use `NEMO_IMPL=nemo-cli go test -count=1 ./conformance`.
 
 | Path | What is there |
 |---|---|

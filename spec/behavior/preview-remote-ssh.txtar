@@ -1,0 +1,26 @@
+# covers: TREE-HOST-001 TREE-RECONNECT-001
+# Launch the near server after sshd has supplied its local PATH wrapper.
+[!sshd] skip 'no sshd can run here'
+sshd
+env REX_RUNTIME_DIR=$SHORT/own
+env NEMO_RUNTIME_DIR=$SHORT/own
+env NEMO_STATE_DIR=$WORK/ownstate
+env REX_STATE_DIR=$WORK/ownstate
+exec $NEMO_TEST_SERVER server start --restore=false
+exec $NEMO_TEST_CLI new local -- cat
+exec $NEMO_TEST_CLI hosts add lab ssh://$SSHUSER@far
+exec $NEMO_TEST_CLI --timeout 30s hosts check --json
+sleep 2s
+exec $NEMO_TEST_CLI --timeout 30s split -s local -H lab --shell=none -- /bin/sh -c 'stty raw -echo; echo FAR; exec cat'
+exec $NEMO_TEST_CLI block ls -s local -H lab -q
+stdoutvar ID
+sleep 500ms
+exec $NEMO_TEST_CLI capture -s local -b $ID --trim
+stdout 'FAR'
+exec $NEMO_TEST_CLI send -s local -b $ID CROSS
+sleep 200ms
+exec $NEMO_TEST_CLI capture -s local -b $ID --trim
+stdout 'CROSS'
+exec $NEMO_TEST_CLI block close -s local $ID
+exec $NEMO_TEST_CLI kill local
+exec $NEMO_TEST_SERVER server stop

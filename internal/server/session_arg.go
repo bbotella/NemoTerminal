@@ -43,7 +43,7 @@ var sessionArgRules = func() map[string]sessionArgRule {
 	// The methods scoped to one session that they cannot do without.
 	for _, m := range []string{
 		"session.view", "session.list_clients", "session.list_blocks", "session.describe_block",
-		"session.help", "session.new_window", "session.new_split", "session.new_block", "session.new_layer",
+		"session.help", "session.open_items", "session.new_window", "session.new_split", "session.new_block", "session.new_layer",
 		"session.focus_window", "session.focus_block", "session.focus_direction", "session.focus_next_pane",
 		"session.focus_previous_pane", "session.focus_next_window", "session.focus_previous_window",
 		"session.zoom_block", "session.set_label", "session.set_window_label", "session.set_block_label",
@@ -58,7 +58,7 @@ var sessionArgRules = func() map[string]sessionArgRule {
 	// report in their own way.
 	for _, m := range []string{
 		"session.attach", "session.destroy", "session.move", "block.close", "block.method", "block.event",
-		"data.connect", "client.list", "client.perform", "focus_history.reverse",
+		"data.connect", "client.list", "client.perform", "focus_history.reverse", "server.focus_history.reverse",
 	} {
 		r[m] = sessionArgRule{prefix: netapi(m)}
 	}
@@ -100,7 +100,7 @@ func parseSessionID(raw json.RawMessage) (id string, absent, typeErr bool, err e
 	}
 	u, perr := uuid.Parse(rest)
 	if perr != nil {
-		return "", false, false, fmt.Errorf("invalid session ID UUID: %v", perr)
+		return "", false, false, fmt.Errorf("invalid session ID UUID: invalid uuid")
 	}
 	if u == uuid.Nil {
 		return "", true, false, nil

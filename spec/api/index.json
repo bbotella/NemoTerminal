@@ -1,12 +1,48 @@
 {
   "block_types": [
     {
+      "creator": "com.superlogical.audio",
+      "flavors": [
+        "com.superlogical.audio.microphone",
+        "com.superlogical.audio.speaker"
+      ],
+      "methods": [
+        "status"
+      ]
+    },
+    {
       "creator": "com.superlogical.fs",
       "flavors": [
+        "com.superlogical.fs.browser",
         "com.superlogical.fs.fs"
       ],
       "methods": [
+        "cancel_read",
+        "clear_filter",
+        "close",
+        "copy_folder_path",
+        "copy_path",
         "download_begin",
+        "drag",
+        "drop",
+        "enter_folder",
+        "filter",
+        "go_home",
+        "go_parent",
+        "go_to",
+        "menu",
+        "open_entry",
+        "page_down",
+        "page_up",
+        "reload",
+        "rename",
+        "select_first",
+        "select_last",
+        "select_next",
+        "select_previous",
+        "selected",
+        "shortcuts",
+        "toggle_hidden",
         "upload_begin"
       ]
     },
@@ -30,7 +66,9 @@
         "clear",
         "clipboard_read",
         "download_begin",
+        "drop",
         "format",
+        "input",
         "input_mode",
         "list_dir",
         "modes",
@@ -55,7 +93,48 @@
         "com.superlogical.tunnel.listen"
       ],
       "methods": [
-        "info"
+        "info",
+        "shortcuts"
+      ]
+    },
+    {
+      "creator": "com.superlogical.viewer",
+      "flavors": [
+        "com.superlogical.viewer.file"
+      ],
+      "methods": [
+        "clear_filter",
+        "close",
+        "drop",
+        "filter",
+        "go_parent",
+        "half_page_down",
+        "half_page_up",
+        "next_view",
+        "open",
+        "open_entry",
+        "page_down",
+        "page_up",
+        "previous_view",
+        "reload",
+        "scroll_down",
+        "scroll_left",
+        "scroll_right",
+        "scroll_to_bottom",
+        "scroll_to_top",
+        "scroll_up",
+        "select_first",
+        "select_last",
+        "select_next",
+        "select_previous",
+        "shortcuts",
+        "show_view",
+        "toggle_header",
+        "toggle_hex",
+        "toggle_inspector",
+        "toggle_line_numbers",
+        "toggle_navigator",
+        "toggle_wrap"
       ]
     }
   ],
@@ -90,11 +169,15 @@
     "server.apple.grant_file_access",
     "server.apple.privacy_status",
     "server.config_reload",
+    "server.diagnostics",
+    "server.focus_history.reverse",
+    "server.pairing.admit",
     "server.pairing.close",
     "server.pairing.confirm",
     "server.pairing.open",
     "server.pairing.reject",
     "server.pairing.remove",
+    "server.plugin_restart",
     "server.status",
     "server.stop",
     "server.tailscale.disable",
@@ -107,6 +190,7 @@
     "session.attach",
     "session.attach_all",
     "session.bootstrap",
+    "session.cancel_prompt",
     "session.close_layer",
     "session.close_window",
     "session.create",
@@ -135,7 +219,9 @@
     "session.new_layer",
     "session.new_split",
     "session.new_window",
+    "session.open_items",
     "session.own_block",
+    "session.prompt",
     "session.raise_layer",
     "session.resize_layer",
     "session.resize_pane",

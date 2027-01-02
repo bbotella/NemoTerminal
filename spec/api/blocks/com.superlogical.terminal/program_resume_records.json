@@ -51,6 +51,9 @@
             "program": {
               "type": "string"
             },
+            "program_path": {
+              "type": "string"
+            },
             "reported_at": {
               "format": "date-time",
               "type": "string"

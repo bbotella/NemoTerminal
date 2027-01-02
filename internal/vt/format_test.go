@@ -178,7 +178,8 @@ func TestThemeColorsAnswerQueries(t *testing.T) {
 	defer term.Close()
 	query := "\x1b]10;?\x07\x1b]11;?\x07\x1b]12;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07\x1b[?996n"
 	term.Write([]byte(query))
-	want := "\x1b]4;1;rgb:cccc/6666/6666\x07\x1b]4;2;rgb:b5b5/bdbd/6868\x07\x1b[?997;1n"
+	want := "\x1b]10;rgb:ffff/ffff/ffff\x07\x1b]11;rgb:2828/2c2c/3434\x07\x1b]12;rgb:ffff/ffff/ffff\x07" +
+		"\x1b]4;1;rgb:cccc/6666/6666\x07\x1b]4;2;rgb:b5b5/bdbd/6868\x07\x1b[?997;1n"
 	waitReplies(t, &replies, want)
 
 	replies = replyBuf{}

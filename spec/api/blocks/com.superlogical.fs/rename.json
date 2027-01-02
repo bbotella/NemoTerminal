@@ -1,0 +1,30 @@
+{
+  "actions": [
+    {
+      "name": "rename"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.rename"
+  },
+  "name": "rename",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

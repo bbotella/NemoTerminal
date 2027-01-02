@@ -540,7 +540,7 @@ no closing hint line. Flags appear in definition order, `-h` last, a flag's valu
 capitals (`--session SESSION`), and a default is shown unquoted. The top-level help sorts its commands into
 the reference's groups (`Common commands:`, `Layout:`, `Resources:`, `Automation:`, `Server:`, `Other:`)
 and its options by name. The `window` and `block` groups take no `-s` of their own: each subcommand that
-acts in a session has its own `-s`, and `block new`, `block types` and `block stream` refuse it as an
+acts in a session has its own `-s`, and `block types` and `block stream` refuse it as an
 unknown flag (exit 2). Descriptions are nemo's own.
 
 ### CLI-COLOR-001: Color and verbosity
@@ -891,11 +891,10 @@ Source: rex-observed; nemo-choice for the last sentence. `client.action` with a 
 undotted action name (a configuration action, defined or not) checks that session as TREE-ATTACH-002 does
 before it looks the action up, so an unknown action named for a session the caller is not attached to is
 `conflict`. A block action (`CREATOR.METHOD`) is first resolved as LUA-ACTION-002 says, then refused the
-same way when the block method runs. The Lua of the configuration file never has a connection of its
-own: an action and a key-bound function call the API in-process as the connection that invoked
-them (LUA-ACTION-003, KEY-FN-001), so their calls are checked against that connection's attachments;
-an action run without a `session_id` may create a session but cannot change it until it is attached
-to it. A script (`nemo do`) calls through the CLI's own connection, which the CLI attaches to the
+same way when the block method runs. Server configuration actions and key functions can call
+session methods on a second session while retaining the identity of the invoking connection
+(LUA-SCOPE-001). Doing so does not subscribe the connection to the second session.
+A script (`nemo do`) calls through the CLI's own connection, which the CLI attaches to the
 script's session before the script starts (LUA-SCRIPT-001); a script that reaches another session
 attaches to it itself. Requests that the server makes for itself, without any connection, are not
 checked (nemo-choice; nemo makes none today).

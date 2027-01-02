@@ -6,33 +6,45 @@ package server
 import (
 	"bytes"
 	"encoding/binary"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
 
-// procArgv returns a process's command line, or nil if it cannot be read.
-func procArgv(pid int) []string {
+// procLaunch keeps only argv and PATH from the kernel's launch record.
+func procLaunch(pid int) ([]string, []string) {
 	raw, err := unix.SysctlRaw("kern.procargs2", pid)
 	if err != nil || len(raw) < 4 {
-		return nil
+		return nil, []string{}
 	}
 	argc := int(binary.LittleEndian.Uint32(raw[:4]))
+	defer clear(raw)
+	if argc < 1 || argc > len(raw)-4 {
+		return nil, []string{}
+	}
 	rest := raw[4:]
 	i := bytes.IndexByte(rest, 0)
 	if i < 0 {
-		return nil
+		return nil, []string{}
 	}
+	program := string(rest[:i])
 	rest = bytes.TrimLeft(rest[i:], "\x00")
 	argv := make([]string, 0, argc)
 	for len(argv) < argc {
 		j := bytes.IndexByte(rest, 0)
 		if j < 0 {
-			return nil
+			return nil, []string{}
 		}
 		argv = append(argv, string(rest[:j]))
 		rest = rest[j+1:]
 	}
-	return argv
+	path := launchPath(rest)
+	// macOS may report only argv for a platform binary. Keep its known
+	// file eligible, with the same identity check as a PATH result.
+	if len(path) == 0 && len(rest) == 0 && filepath.IsAbs(program) {
+		path = []string{filepath.Dir(program)}
+	}
+	return argv, path
 }
 
 // procParent returns a process's parent pid, or 0.

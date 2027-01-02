@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bbotella/NemoTerminal/internal/osc/status"
+	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -157,10 +158,11 @@ func readLimit(n int) int {
 }
 
 type formatArgs struct {
-	Format   string `json:"format"`
-	Trim     bool   `json:"trim"`
-	Unwrap   bool   `json:"unwrap"`
-	MaxBytes int    `json:"max_bytes"`
+	Area     *vt.Area `json:"area"`
+	Format   string   `json:"format"`
+	Trim     bool     `json:"trim"`
+	Unwrap   bool     `json:"unwrap"`
+	MaxBytes int      `json:"max_bytes"`
 }
 
 type readArgs struct {
@@ -223,7 +225,7 @@ func (t *termBlock) mFormat(raw json.RawMessage) (any, *proto.Error) {
 	default:
 		return nil, proto.Errorf("bad_request", "unknown format %q, want \"text\", \"html\", or \"vt\"", a.Format)
 	}
-	fo := vt.FormatOptions{Format: a.Format, Trim: a.Trim, Unwrap: a.Unwrap}
+	fo := vt.FormatOptions{Area: a.Area, Format: a.Format, Trim: a.Trim, Unwrap: a.Unwrap}
 	if a.Format == vt.FormatVT {
 		var flags map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &flags)
@@ -245,6 +247,9 @@ func (t *termBlock) mFormat(raw json.RawMessage) (any, *proto.Error) {
 		fo.Limit = proto.MaxMessageBytes
 	}
 	content, err := t.vt.Format(fo)
+	if err != nil && a.Area != nil && err != vt.ErrTooLarge {
+		return nil, proto.Errorf("bad_request", "area: %v", err)
+	}
 	if a.MaxBytes == 0 {
 		if err != nil || jsonSize(content) > proto.MaxMessageBytes {
 			return nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
@@ -419,22 +424,27 @@ func parseHexColor(s string) (color.Color, bool) {
 }
 
 func (t *termBlock) mSetTheme(raw json.RawMessage) (any, *proto.Error) {
-	var a struct {
-		Background string   `json:"background"`
-		Foreground string   `json:"foreground"`
-		Cursor     string   `json:"cursor"`
-		Palette    []string `json:"palette"`
-		Scheme     string   `json:"scheme"`
-	}
+	var a persist.Theme
 	if err := decode(raw, &a); err != nil {
 		return nil, err
 	}
-	th, perr := parseTheme(a.Background, a.Foreground, a.Cursor, a.Palette, a.Scheme)
-	if perr != nil {
-		return nil, perr
+	if err := t.applyTheme(&a); err != nil {
+		return nil, err
 	}
-	t.vt.SetTheme(th)
+	t.srv.requestSave()
 	return o(), nil
+}
+
+func (t *termBlock) applyTheme(a *persist.Theme) *proto.Error {
+	th, err := parseTheme(a.Background, a.Foreground, a.Cursor, a.Palette, a.Scheme)
+	if err != nil {
+		return err
+	}
+	t.themeMu.Lock()
+	defer t.themeMu.Unlock()
+	t.vt.SetTheme(th)
+	t.theme.Store(a)
+	return nil
 }
 
 func parseTheme(bg, fg, cur string, palette []string, scheme string) (vt.Theme, *proto.Error) {
@@ -496,8 +506,12 @@ func (t *termBlock) inject(build func() []byte) {
 }
 
 func (t *termBlock) clear() {
-	t.inject(t.vt.ClearSequence)
+	t.inject(func() []byte { return clearScreen(t.vt.ClearSequence()) })
 }
+
+// A scrollback erase leaves graphics placements and image data behind.
+// Delete both in the same terminal write, without asking for a reply.
+func clearScreen(seq []byte) []byte { return append(seq, "\x1b_Ga=d,d=A,q=2\x1b\\"...) }
 
 func (t *termBlock) reset() {
 	// RIS: the emulator's full reset, which drops the scrollback too.

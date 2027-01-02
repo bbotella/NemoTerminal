@@ -57,6 +57,7 @@ type ListenOptions struct {
 
 // tunnelBlock is the state of a dial or listen block.
 type tunnelBlock struct {
+	traffic bytesTransferred
 	s       *Server
 	blk     *Block
 	options json.RawMessage // as given, for the snapshot
@@ -80,9 +81,11 @@ type pendingConn struct {
 }
 
 type relay struct {
-	ws     *websocket.Conn
-	nc     net.Conn
-	cancel context.CancelFunc
+	traffic bytesTransferred
+	started time.Time
+	ws      *websocket.Conn
+	nc      net.Conn
+	cancel  context.CancelFunc
 }
 
 // tunnelErr is a creation error of flavor f.
@@ -409,7 +412,7 @@ func (s *Server) serveTunnel(ctx context.Context, ws *websocket.Conn, t *tunnelB
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	r := &relay{ws: ws, nc: nc, cancel: cancel}
+	r := &relay{started: time.Now(), ws: ws, nc: nc, cancel: cancel}
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
@@ -424,7 +427,7 @@ func (s *Server) serveTunnel(ctx context.Context, ws *websocket.Conn, t *tunnelB
 		delete(t.relays, r)
 		t.mu.Unlock()
 	}()
-	switch streamrelay.Relay(ctx, ws, nc) {
+	switch streamrelay.RelayMeasured(ctx, ws, nc, func(down, up int) { t.count(r, down, up) }) {
 	case streamrelay.Done:
 		ws.Close(websocket.StatusNormalClosure, "")
 	case streamrelay.SocketFailed:

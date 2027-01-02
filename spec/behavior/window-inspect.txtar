@@ -18,8 +18,9 @@ stdout '^com\.superlogical\.terminal\.shell +Shell '
 cli block types --json
 stdout '"flavor": "com.superlogical.terminal.shell"'
 
-! cli block new com.superlogical.terminal.shell
-stderr 'command "(rex|nemo) block new" is not implemented'
+cli block new -s insp --focus=false com.superlogical.terminal.shell
+stdout '^block:'
+
 ! cli block stream x
 stderr 'command "(rex|nemo) block stream" is not implemented'
 ! cli block bogus

@@ -18,6 +18,7 @@ import (
 
 func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	var req struct {
+		Host      *string         `json:"host"`
 		SessionID string          `json:"session_id"`
 		Flavor    string          `json:"flavor"`
 		Label     string          `json:"label"`
@@ -35,7 +36,11 @@ func (s *Server) mNewBlock(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if perr != nil {
 		return nil, perr
 	}
-	b, perr := s.newBlockOf(sess, req.Flavor, req.Label, req.Options, true)
+	if err := s.reserveBlocks(1); err != nil {
+		return nil, err
+	}
+	defer func() { s.reservedBlocks-- }()
+	b, perr := s.newPlacedBlock(c, sess, req.Host, req.Flavor, req.Label, req.Options, true)
 	if perr != nil {
 		return nil, perr
 	}
@@ -53,11 +58,29 @@ type ShellOptions TerminalOptions
 // newBlockOf makes a block of any flavor, for session.new_block (detached)
 // or for a layout: the two make the same blocks (TREE-FLAVOR-001). Called
 // with s.mu held.
-func (s *Server) newBlockOf(sess *Session, flavor, label string, raw json.RawMessage, detached bool) (*Block, *proto.Error) {
+func (s *Server) newBlockOf(c *conn, sess *Session, flavor, label string, raw json.RawMessage, detached bool) (*Block, *proto.Error) {
 	given := len(raw) > 0 && string(raw) != "null"
 	b := &Block{ID: proto.NewID("block"), Label: label, Flavor: flavor, created: time.Now()}
 	switch flavor {
+	case MicrophoneFlavor, SpeakerFlavor:
+		if given {
+			var opts map[string]any
+			if json.Unmarshal(raw, &opts) != nil || len(opts) > 0 {
+				return nil, proto.Errorf("bad_request", "no options for audio blocks")
+			}
+		}
+		newAudioBlock(b)
+	case BrowserFlavor, ViewerFlavor:
+		if s.cfg.NoFS {
+			return nil, proto.Errorf("refused", "file access is disabled")
+		}
+		if err := s.filePanel(b, raw); err != nil {
+			return nil, creationError(flavor, err)
+		}
 	case FSFlavor: // FS-BLOCK-001
+		if s.cfg.NoFS {
+			return nil, proto.Errorf("refused", "file access is disabled")
+		}
 		f, err := newFSBlock(raw)
 		if err != nil {
 			return nil, creationError(flavor, err)
@@ -74,6 +97,7 @@ func (s *Server) newBlockOf(sess *Session, flavor, label string, raw json.RawMes
 			b.Label = strings.TrimPrefix(flavor, TunnelCreator+".")
 		}
 		t.start(b)
+		s.newPanel(b, &tunnelPanel{tun: t})
 	case OnboardingFlavor: // ONBOARD-BLOCK-001
 		ob, err := newOnboarding(raw)
 		if err != nil {
@@ -96,7 +120,20 @@ func (s *Server) newBlockOf(sess *Session, flavor, label string, raw json.RawMes
 			return nil, creationError(flavor, err)
 		}
 	default:
-		return nil, flavorErr(flavor)
+		if ext := s.programIndex().flavors[flavor]; ext != nil {
+			if e := s.newExternal(c, sess, b, ext, raw); e != nil {
+				return nil, e
+			}
+			break
+		}
+		d := s.findType(flavor)
+		if d == nil {
+			return nil, flavorErr(flavor)
+		}
+		if err := d.Validate(raw); err != nil {
+			return nil, creationError(flavor, err)
+		}
+		s.newLuaPanel(b, sess.ID, d, raw, nil)
 	}
 	if b.Label == "" {
 		b.Label = strings.TrimPrefix(flavor, b.Creator+".")

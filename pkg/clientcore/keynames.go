@@ -176,6 +176,9 @@ func KeyNames(k KeyEvent) Names {
 		n.Logical = pre + base
 	}
 	add(n.Logical)
+	if bindingKeyNames[k.Key] {
+		add(pre + k.Key)
+	}
 	if c := codeName(k.Key); c != "" {
 		add(pre + c)
 		if c == "esc" {

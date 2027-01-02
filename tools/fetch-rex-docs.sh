@@ -13,7 +13,7 @@ mkdir -p "$dir"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/rex-docs.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 for f in llms.txt llms-full.txt; do
-  curl -fsSL "https://www.superlogical.com/rex/docs/$f" -o "$tmp/$f"
+  curl -fsSL "https://www.superlogical.com/rex/docs/preview/$f" -o "$tmp/$f"
 done
 if (cd "$tmp" && grep -v '^#' "$root/testdata/rex/DOCS.sha256" | shasum -a 256 -c -s); then
   for f in llms.txt llms-full.txt; do

@@ -71,6 +71,10 @@ var reDataName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // ticket is a one-time data connection grant (DATA-TICKET-001/002).
 type ticket struct {
+	value       string
+	nonce       uint64
+	report      bool
+	remote      *remoteTransfer
 	uid         int
 	sessionID   string
 	blockID     string
@@ -79,12 +83,6 @@ type ticket struct {
 	expires     time.Time
 	client      *conn   // the control connection that asked for it
 	xfer        *fsXfer // a transfer of an fs block (fs.go)
-}
-
-// ticketKey is the map key of a ticket the client was given.
-func ticketKey(tk string) string {
-	raw, _ := base64.RawURLEncoding.DecodeString(tk)
-	return string(raw)
 }
 
 func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -122,12 +120,41 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 		return nil, proto.Errorf("not_found", "block not found: block:00000000-0000-0000-0000-000000000000")
 	}
 	b, _ := findAnyBlock(sess, req.BlockID)
+	if x := s.items[req.DataRefID]; x != nil && b != nil && x.uid == c.principal.UID && x.sid == sess.ID && x.bid == b.ID && time.Now().Before(x.until) {
+		delete(s.items, req.DataRefID)
+		tk := s.newTicket(c, sess, b.ID, req.DataRefID, proto.DataBytes)
+		if x.remote != nil {
+			tk.remote = x.remote
+		} else {
+			tk.xfer = &fsXfer{item: x}
+		}
+		return tk.response(nil), nil
+	}
+	if b != nil && b.audio != nil {
+		if c != b.owner {
+			return nil, proto.Errorf("refused", "only the audio block owner can stream")
+		}
+		if req.DataRefID != proto.DataRefAudio || req.Subprotocol != "" && req.Subprotocol != b.audio.protocol() {
+			return nil, proto.Errorf("bad_request", "expected audio stream")
+		}
+		return s.newTicket(c, sess, b.ID, req.DataRefID, req.Subprotocol).response(nil), nil
+	}
+	if b != nil && b.remote != nil {
+		if req.DataRefID != proto.DataRefTerminal && b.owner != c {
+			return nil, proto.Errorf("refused", "own the remote block to open data streams")
+		}
+		// A terminal relay must preserve the far stream's in-band
+		// nonce, which isn't known until the data connection opens.
+		tk := s.newTicket(c, sess, b.ID, req.DataRefID, req.Subprotocol)
+		tk.report = false
+		return tk.response(nil), nil
+	}
 	if b != nil && b.tun != nil {
 		// What the ref and the caller may do is judged when the stream
 		// opens (FWD-DATA-001).
-		return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
+		return s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol).response(nil), nil
 	}
-	if b != nil && b.ob != nil {
+	if b != nil && (b.ob != nil || b.term != nil && !b.hasTerminalUI()) {
 		return nil, proto.Errorf("not_found", "block data provider not found: %s", req.BlockID) // ONBOARD-BLOCK-002
 	}
 	if b == nil || b.term == nil {
@@ -137,7 +164,7 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if !reDataName.MatchString(req.DataRefID) {
 		return nil, proto.Errorf("bad_request", "invalid data_ref_id %q", req.DataRefID)
 	}
-	return o("ticket", s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol), "expires_in_ms", ticketLifetime.Milliseconds()), nil
+	return s.newTicket(c, sess, req.BlockID, req.DataRefID, req.Subprotocol).response(nil), nil
 }
 
 // stillAttached reports whether the client that asked for tk is still
@@ -155,7 +182,7 @@ func (s *Server) stillAttached(tk *ticket) bool {
 
 // newTicket grants c one data connection to a block of sess and returns
 // the ticket (DATA-TICKET-001/002). Called with s.mu held.
-func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol string) string {
+func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol string) *ticket {
 	raw := make([]byte, proto.TicketBytes)
 	_, _ = rand.Read(raw)
 	if s.tickets == nil {
@@ -167,12 +194,16 @@ func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol
 			delete(s.tickets, k)
 		}
 	}
-	s.tickets[string(raw)] = &ticket{
+	var nonce [8]byte
+	_, _ = rand.Read(nonce[:])
+	tk := &ticket{
+		value: base64.RawURLEncoding.EncodeToString(raw), nonce: binary.LittleEndian.Uint64(nonce[:]) | 1, report: c.revision > 31,
 		uid: c.principal.UID, sessionID: sess.ID, blockID: blockID,
 		dataRef: dataRef, subprotocol: subprotocol, expires: now.Add(ticketLifetime),
 		client: c,
 	}
-	return base64.RawURLEncoding.EncodeToString(raw)
+	s.tickets[string(raw)] = tk
+	return tk
 }
 
 // handleData serves /api/data (DATA-HS-001..003).
@@ -184,7 +215,7 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		Subprotocols:       []string{proto.DataTerminalNemo, proto.DataTerminalRex, proto.DataBytes},
+		Subprotocols:       []string{proto.DataTerminalNemo, proto.DataTerminalRex, proto.DataBytes, proto.MicrophonePCM, proto.SpeakerPCM},
 		InsecureSkipVerify: true, // local socket (PROTO-WS-002)
 	})
 	if err != nil {
@@ -219,23 +250,36 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	sp := ws.Subprotocol()
-	switch {
-	case tk == nil || time.Now().After(tk.expires) || tk.uid != principal.UID:
+	if tk == nil || time.Now().After(tk.expires) || tk.uid != principal.UID {
 		reject(proto.RejectTicket, websocket.StatusPolicyViolation)
+		return
+	}
+	s.activeStreams.Add(1)
+	defer s.activeStreams.Add(-1)
+	switch {
+	case b != nil && b.audio != nil:
+		s.serveAudio(ctx, ws, b, tk, sp)
+		return
+	case b != nil && b.remote != nil:
+		if sp == "" || tk.subprotocol != "" && sp != tk.subprotocol {
+			reject(proto.RejectSubprotocol, websocket.StatusPolicyViolation)
+			return
+		}
+		b.remote.serve(ctx, ws, tk, sp)
 		return
 	case tk.xfer != nil:
 		if sp != proto.DataBytes {
 			reject(proto.RejectSubprotocol, websocket.StatusPolicyViolation)
 			return
 		}
-		if b == nil || b.fs == nil {
+		if b == nil || b.fs == nil && tk.xfer.item == nil {
 			ws.Close(websocket.StatusPolicyViolation, "no such data source")
 			return
 		}
-		s.serveBytes(ctx, ws, tk.xfer)
+		s.serveBytes(ctx, ws, tk)
 		return
-	case b != nil && b.tun != nil:
-		if s.writeAccept(ctx, ws) {
+	case b != nil && b.tun != nil && (b.term == nil || tk.dataRef != proto.DataRefTerminal):
+		if tk.writeAccept(ctx, ws) {
 			s.serveTunnel(ctx, ws, b.tun, tk, sp)
 		}
 		return
@@ -247,16 +291,14 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		reject(proto.RejectSubprotocol, websocket.StatusPolicyViolation)
 		return
 	}
-	if b == nil || b.term == nil || tk.dataRef != proto.DataRefTerminal {
+	if b == nil || !b.hasTerminalUI() || tk.dataRef != proto.DataRefTerminal {
 		ws.Close(websocket.StatusPolicyViolation, "no such data source")
 		return
 	}
-	var acc proto.Accept
-	_, _ = rand.Read(acc.ChannelID[:])
-	acc.Lifetime = uint32(ticketLifetime.Milliseconds())
-	var nonce [8]byte
-	_, _ = rand.Read(nonce[:])
-	acc.Nonce = binary.LittleEndian.Uint64(nonce[:]) | 1
+	if b.term.ui != nil {
+		b.term.ui.start()
+	}
+	acc := tk.accept()
 	var (
 		snap []byte
 		sub  *subscriber

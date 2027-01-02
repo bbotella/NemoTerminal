@@ -1,0 +1,36 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": "string"
+      },
+      "device_id": {
+        "type": "string"
+      },
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "device_id"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.pairing.admit"
+  },
+  "name": "server.pairing.admit",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "address": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "address"
+    ],
+    "type": "object"
+  }
+}

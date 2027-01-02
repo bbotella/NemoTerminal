@@ -107,7 +107,7 @@ func TestUsageLines(t *testing.T) {
 		code int
 	}{
 		{[]string{"session", "bogus"}, exitUsage},
-		{[]string{"-S", none, "block", "new"}, exitFailure},
+		{[]string{"-S", none, "block", "new"}, exitUsage},
 		{[]string{"-S", none, "block", "stream", "a", "b"}, exitFailure},
 		{[]string{"-S", none, "send-key", "--action", "bogus", "a"}, exitUsage},
 		{[]string{"-S", none, "api", "call", "x", "[1]"}, exitUsage},

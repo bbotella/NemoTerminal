@@ -40,6 +40,7 @@ func (s *Server) mComplete(c *conn, payload json.RawMessage) (any, *proto.Error)
 	prefix := strings.ToLower(strings.TrimSpace(req.Prefix))
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	req.preview = c != nil && c.revision > 31
 	out := []obj{}
 	for _, kind := range req.Kinds {
 		out = append(out, s.completeKind(req.resolveReq, kind, prefix)...)
@@ -109,12 +110,12 @@ func (s *Server) completeKind(req resolveReq, kind, prefix string) []obj {
 					continue
 				}
 				for _, b := range w.blocks() {
-					add(blockTarget(sess, w, wi+1, b, named), b.ID, b.Label, 0, madeRank(b.ID))
+					add(blockTarget(sess, w, wi+1, b, named, req.preview), b.ID, b.Label, 0, madeRank(b.ID))
 				}
 			}
 			if kind == "block" && inWindow == nil {
 				for _, b := range sess.Detached {
-					add(blockTarget(sess, nil, 0, b, named), b.ID, b.Label, 0, madeRank(b.ID))
+					add(blockTarget(sess, nil, 0, b, named, req.preview), b.ID, b.Label, 0, madeRank(b.ID))
 				}
 			}
 		}

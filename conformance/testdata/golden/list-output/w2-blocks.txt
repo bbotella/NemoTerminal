@@ -1,3 +1,3 @@
-SESSION  WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  OWNER
-one      2       ######  com.superlogical.terminal.shell  w2b    placed     -
-one      2       ######  com.superlogical.terminal.shell  s2     placed     -
+SESSION  WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  STATE    OWNER
+one      2       ######  com.superlogical.terminal.shell  w2b    placed     running  -
+one      2       ######  com.superlogical.terminal.shell  s2     placed     running  -

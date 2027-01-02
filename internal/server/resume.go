@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,7 @@ import (
 
 // ResumeInput is what a policy decides on.
 type ResumeInput struct {
+	SearchPath  []string // non-nil on live inspection, never saved
 	Reported    []string // argv the program reported; empty for detection
 	Launch      []string // the process's command line as read from the OS, nil if unreadable
 	ProgramPath string   // the process's executable path, "" if unknown
@@ -33,6 +35,7 @@ type ResumeInput struct {
 
 // ResumeDecision is a policy's verdict.
 type ResumeDecision struct {
+	RestartPath     string // absolute program or script, resolved when trusted
 	Trusted         bool
 	Rule            string
 	Command         []string
@@ -164,7 +167,8 @@ func (t *termBlock) handleResume(payload []byte) {
 // inspectOwner reads what the policy needs about the reporting process.
 func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resumeMeta {
 	p := procInfo(pid, "")
-	m := &resumeMeta{ownerName: p.Name, launch: procArgv(pid), programPath: p.Path}
+	argv, path := procLaunch(pid)
+	m := &resumeMeta{ownerName: p.Name, launch: argv, programPath: p.Path}
 	if cwd == "" {
 		cwd = p.Cwd
 		m.cwd = cwd
@@ -186,7 +190,7 @@ func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resume
 		}
 	}
 	home, _ := os.UserHomeDir()
-	m.decision = t.srv.policy().Evaluate(ResumeInput{Reported: reported, Launch: m.launch,
+	m.decision = t.srv.policy().Evaluate(ResumeInput{SearchPath: path, Reported: reported, Launch: m.launch,
 		ProgramPath: m.programPath, Cwd: cwd, Home: home, Wrapped: m.wrapped})
 	return m
 }
@@ -201,7 +205,7 @@ func isShell(name string) bool {
 // style (RESUME-SRV-004).
 var shellKinds = map[string]string{
 	"bash": "posix", "zsh": "posix", "sh": "posix", "dash": "posix", "ash": "posix", "ksh": "posix",
-	"mksh": "posix", "oksh": "posix", "pdksh": "posix", "yash": "posix", "fish": "fish",
+	"mksh": "posix", "oksh": "posix", "pdksh": "posix", "yash": "posix", "fish": "fish", "nu": "nu", "nushell": "nu",
 }
 
 // watchOwner drops pid's record shortly after the process ends, unless the
@@ -298,7 +302,9 @@ func recordJSON(pid int, m *resumeMeta, argv []string, cwd string, at int64, sou
 		program = filepath.Base(d.Command[0])
 	}
 	r := o("owner", o("pid", pid, "name", m.ownerName), "program", program)
-	if len(argv) > 0 && filepath.IsAbs(argv[0]) {
+	if d.RestartPath != "" {
+		r = append(r, kv{"program_path", d.RestartPath})
+	} else if len(argv) > 0 && filepath.IsAbs(argv[0]) {
 		r = append(r, kv{"program_path", argv[0]})
 	}
 	if cwd != "" {
@@ -341,10 +347,10 @@ func (t *termBlock) detected() (chosen bool, m *resumeMeta, ok bool) {
 		return false, nil, false
 	}
 	p := procInfo(fg, "")
-	argv := procArgv(fg)
+	argv, path := procLaunch(fg)
 	home, _ := os.UserHomeDir()
 	m = &resumeMeta{ownerName: p.Name, launch: argv, programPath: p.Path, pid: fg, cwd: p.Cwd}
-	d, named := t.srv.policy().Detect(ResumeInput{Launch: argv, ProgramPath: p.Path, Cwd: p.Cwd, Home: home})
+	d, named := t.srv.policy().Detect(ResumeInput{SearchPath: path, Launch: argv, ProgramPath: p.Path, Cwd: p.Cwd, Home: home})
 	if !named {
 		return false, nil, false
 	}
@@ -371,6 +377,7 @@ func (t *termBlock) persistResume() []persist.ResumeRecord {
 			pr.OwnerName, pr.Launch, pr.ProgramPath, pr.Wrapped, pr.Depth = m.ownerName, m.launch, m.programPath, m.wrapped, m.depth
 			if m.decision.Trusted {
 				pr.Command = m.decision.Command
+				pr.RestartPath = m.decision.RestartPath
 			}
 		}
 		out = append(out, pr)
@@ -381,7 +388,7 @@ func (t *termBlock) persistResume() []persist.ResumeRecord {
 	if len(out) == 0 {
 		if _, m, ok := t.detected(); ok && m.decision.Trusted {
 			out = append(out, persist.ResumeRecord{Pid: m.pid, Time: time.Now().Unix(), UID: os.Getuid(),
-				OwnerName: m.ownerName, Launch: m.launch, ProgramPath: m.programPath, Detected: true, Cwd: m.cwd})
+				OwnerName: m.ownerName, Launch: m.launch, ProgramPath: m.programPath, RestartPath: m.decision.RestartPath, Command: m.decision.Command, Detected: true, Cwd: m.cwd})
 		}
 	}
 	return out
@@ -455,7 +462,7 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 	if best == nil {
 		return nil
 	}
-	if _, ok := shellKinds[filepath.Base(shell)]; !ok {
+	if shellKind(shell) == "" {
 		s.log.Info("not resuming: shell cannot start programs", "shell", filepath.Base(shell))
 		return nil
 	}
@@ -467,14 +474,15 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 	}
 	path := cmd.Args[0]
 	if !filepath.IsAbs(path) {
-		if best.ProgramPath != "" && filepath.Base(best.ProgramPath) == path {
-			path = best.ProgramPath
-		} else if p, err := resume.LookPath(path, os.Getenv("PATH"), isExecutable); err == nil {
-			path = p
-		} else {
-			s.log.Info("not resuming: program not found", "program", path)
+		pinned := best.RestartPath
+		if pinned == "" {
+			pinned = best.ProgramPath
+		} // older snapshots recorded just the executable
+		if !filepath.IsAbs(pinned) || filepath.Base(pinned) != path {
+			s.log.Info("not resuming: no saved file for program", "program", path)
 			return nil
 		}
+		path = pinned
 	}
 	if !isExecutable(path) {
 		s.log.Info("not resuming: program file missing", "program", filepath.Base(path))
@@ -487,7 +495,7 @@ func (s *Server) chooseResume(t *termBlock, saved []persist.ResumeRecord, shell 
 	st.store.Load([]resume.Record{{Pid: best.Pid, Time: best.Time, Argv: bestCmd, Cwd: best.Cwd, UID: best.UID}})
 	st.store.Begin(best.Pid)
 	st.meta[best.Pid] = &resumeMeta{ownerName: best.OwnerName, launch: best.Launch, programPath: best.ProgramPath,
-		decision: ResumeDecision{Trusted: true, Command: bestCmd}}
+		decision: ResumeDecision{Trusted: true, Command: bestCmd, RestartPath: path}}
 	st.mu.Unlock()
 	return &pendingResume{t: t, pid: best.Pid, args: args}
 }
@@ -518,6 +526,9 @@ func (s *Server) startResumes(list []*pendingResume) {
 
 // shellLine quotes argv for the shell kind (RESUME-SRV-004).
 func shellLine(kind string, argv []string) string {
+	if kind == "nu" {
+		return "^" + nuWords(argv)
+	}
 	q := make([]string, len(argv))
 	for i, a := range argv {
 		if kind == "fish" {
@@ -537,4 +548,17 @@ func newer(at int64, pid int, bt int64, bpid int) bool {
 		return at > bt
 	}
 	return pid > bpid
+}
+
+// launchPath returns a non-nil search list even when the process had no
+// PATH. A nil list is reserved for an offline rule recheck.
+func launchPath(env []byte) []string {
+	for len(env) > 0 {
+		item, rest, _ := bytes.Cut(env, []byte{0})
+		if v, ok := bytes.CutPrefix(item, []byte("PATH=")); ok && len(v) > 0 {
+			return filepath.SplitList(string(v))
+		}
+		env = rest
+	}
+	return []string{}
 }

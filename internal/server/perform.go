@@ -259,6 +259,18 @@ func (s *Server) mClientReply(c *conn, payload json.RawMessage) (any, *proto.Err
 	_, hasResult := f["result"]
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if q := c.prompts[req.CallID]; q != nil {
+		if hasResult == (req.Error != nil) {
+			return nil, proto.Errorf("bad_request", "expected exactly one of result and error")
+		}
+		reply, e := q.parse(req)
+		if e != nil {
+			return nil, proto.Errorf("bad_request", "%s", e)
+		}
+		delete(c.prompts, req.CallID)
+		q.answers <- reply
+		return o(), nil
+	}
 	var call *performCall
 	if len(c.performQ) > 0 && c.performQ[0].id == req.CallID && c.performQ[0].timer != nil {
 		call = c.performQ[0]

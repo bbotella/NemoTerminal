@@ -44,6 +44,35 @@
           "error": {
             "type": "string"
           },
+          "guests": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "admitted_at": {
+                  "type": "string"
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "connected": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "client_id",
+                "admitted_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "open_until": {
             "type": "string"
           },

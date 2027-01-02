@@ -114,7 +114,7 @@ func TestMouseDrags(t *testing.T) {
 	})
 }
 
-// covers: TUI-MOUSE-002
+// covers: TUI-MOUSE-002 TREE-POINTER-001
 func TestMouseToProgram(t *testing.T) {
 	// The program asks for button reports in SGR form and shows what it
 	// reads.
@@ -129,6 +129,12 @@ func TestMouseToProgram(t *testing.T) {
 	h.send(fmt.Sprintf("\x1b[<4;%d;%dM\x1b[<4;%d;%dm", left.Rect.X+7, left.Rect.Y+3, left.Rect.X+7, left.Rect.Y+3))
 	h.send(fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", left.Rect.X+2, left.Rect.Y+2, left.Rect.X+2, left.Rect.Y+2))
 	h.waitText("^[[<0;2;2M")
+	// A Shift drag enters scroll mode to copy. The next click must
+	// discard even a pending selection and reach the live application.
+	x, y := left.Rect.X+2, left.Rect.Y+2
+	h.send(fmt.Sprintf("\x1b[<4;%d;%dM\x1b[<36;%d;%dM\x1b[<4;%d;%dm", x, y, x+3, y, x+3, y))
+	h.click(left.Rect.X+3, left.Rect.Y+1)
+	h.waitText("<0;4;2M^[[<0;4;2m")
 	if strings.Contains(h.text(), "^[[<4;") {
 		t.Error("a shift click reached the program")
 	}

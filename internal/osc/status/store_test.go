@@ -287,7 +287,7 @@ func TestLifetimeEvents(t *testing.T) {
 		// covers: OSC7501-LIFE-002, OSC7501-LIFE-004
 		{"exit keeps idle", false, (*Store).ProcessExit, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
 		// covers: OSC7501-LIFE-003, OSC7501-LIFE-004
-		{"prompt keeps idle", false, (*Store).PromptStart, []string{"", "b", "d/w"}, []string{"d", "e", "i"}},
+		{"prompt clears idle", false, (*Store).PromptStart, []string{"", "b", "d/w", "i"}, []string{"d", "e"}},
 		// covers: OSC7501-LIFE-005, OSC7501-RECORD-008
 		{"ris", false, (*Store).Reset, []string{"", "b", "d", "d/w", "e", "i"}, nil},
 	} {

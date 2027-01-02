@@ -25,17 +25,20 @@ session: session:s
 label: det
 creator: com.superlogical.terminal
 flavor: com.superlogical.terminal.shell
-host: h-1
+host: -
+host_id: h-1
 placement: detached
 owner: …370a12
 window: -
 methods: 2
 events: 2
 
-METHOD          DESCRIPTION
-clear           Wipe.
-  action clear  Clear It
-write           Type.
+ACTION    KEYS  NAME
+Clear It        com.superlogical.terminal.clear
+
+METHOD  DESCRIPTION
+clear   Wipe.
+write   Type.
 
 EVENT
 bell

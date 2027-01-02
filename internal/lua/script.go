@@ -116,6 +116,7 @@ func (s *Script) Close() {
 	for len(s.frames) > 0 {
 		s.endFrame()
 	}
+	s.rt.releaseResources()
 	s.L.Close()
 }
 

@@ -322,3 +322,11 @@ func itoa(n int) string {
 	}
 	return string(b)
 }
+
+// SetHint changes a row indicator without changing the filter or the
+// selection. The index is in the original item list.
+func (f *Finder) SetHint(i int, hint string) {
+	if i >= 0 && i < len(f.items) {
+		f.items[i].Hint = hint
+	}
+}

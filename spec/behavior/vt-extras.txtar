@@ -14,8 +14,8 @@ golden all
 # The reference's library writes a NUL between the directory and the ST
 # (a libghostty-vt bug); nemo leaves it out.
 cli block call -s work -b all format '{"format":"vt","extra_pwd":true}'
-[impl:rex] stdout '\\u001b\]7;file://h/x\\u0000\\u001b\\\\"}$'
-[!impl:rex] stdout '\\u001b\]7;file://h/x\\u001b\\\\"}$'
+[refserver] stdout '\\u001b\]7;file://h/x\\u0000\\u001b\\\\"}$'
+[!refserver] stdout '\\u001b\]7;file://h/x\\u001b\\\\"}$'
 
 # Only G1 designated, then invoked with SO.
 cli run -s work --label g1 --keep-open -- sh -c 'printf "\033)0x"; exec sleep 600'

@@ -357,16 +357,12 @@ func (s *Server) mBlockCreatorList(c *conn, payload json.RawMessage) (any, *prot
 	if err := decode(payload, &struct{}{}); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	preview := c != nil && c.revision > 31
+	s.mu.Unlock()
 	out := []any{}
 	for _, creator := range creatorNames() {
-		var fls []struct {
-			Name    string          `json:"name"`
-			Flavor  string          `json:"flavor"`
-			Options json.RawMessage `json:"options_schema"`
-		}
-		if b, err := fs.ReadFile(apispec.FS, path.Join("blocks", creator, "_flavors.json")); err == nil {
-			_ = json.Unmarshal(b, &fls)
-		}
+		fls := catalog()[creator].flavors
 		flavors := []any{}
 		for _, f := range fls {
 			opts := f.Options
@@ -374,13 +370,28 @@ func (s *Server) mBlockCreatorList(c *conn, payload json.RawMessage) (any, *prot
 				opts = json.RawMessage(terminalOptionsSchema) // with nemo's descriptions
 			}
 			t := creatorText[f.Flavor]
-			flavors = append(flavors, o("name", f.Name, "flavor", f.Flavor, "title", t.title, "description", t.description, "options_schema", opts))
+			item := o("name", f.Name, "flavor", f.Flavor, "title", t.title, "description", t.description, "options_schema", opts)
+			if preview {
+				item = append(item, f.fields()...)
+				if len(f.Open) != 0 {
+					item = append(item, kv{"open", f.Open})
+				}
+			}
+			flavors = append(flavors, item)
 		}
 		t := creatorText[creator]
 		out = append(out, o("name", creator, "title", t.title, "description", t.description, "host_id", s.hostID,
-			"flavors", flavors, "api", creatorAPI(creator)))
+			"flavors", flavors, "api", apiFor(creator, preview)))
 	}
-	return o("creators", out), nil
+	idx := s.programIndex()
+	if len(idx.entries) > 0 {
+		out = fitCreators(out, idx.entries)
+	}
+	result := o("creators", out)
+	if preview && idx.generation > 0 {
+		result = append(result, kv{"generation", idx.generation})
+	}
+	return result, nil
 }
 
 // creatorNames are the block types spec/api records, sorted by name: nemo
@@ -433,4 +444,60 @@ func creatorHelp(creator string) any {
 		}
 	}
 	return o("creator", creator, "flavors", flavors, "methods", ms)
+}
+
+func creatorName(v any) string {
+	switch x := v.(type) {
+	case obj:
+		for _, kv := range x {
+			if kv.k == "name" {
+				name, _ := kv.v.(string)
+				return name
+			}
+		}
+	case map[string]any:
+		name, _ := x["name"].(string)
+		return name
+	}
+	return ""
+}
+
+func sortCreators(list []any) {
+	slices.SortFunc(list, func(a, b any) int { return strings.Compare(creatorName(a), creatorName(b)) })
+}
+
+// fitCreators reserves space for the response envelope and the request
+// identifier. A bad extension must not hide the rest of the catalog.
+// Never sort or edit the shared list in place.
+func fitCreators(builtin, plugins []any) []any {
+	data, _ := json.Marshal(builtin)
+	left := proto.MaxMessageBytes - 4096 - len(data)
+	type row struct {
+		value any
+		size  int
+	}
+	rows := make([]row, 0, len(plugins))
+	for _, entry := range plugins {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			continue
+		}
+		rows = append(rows, row{entry, len(raw) + 1})
+	}
+	slices.SortFunc(rows, func(a, b row) int {
+		if a.size != b.size {
+			return a.size - b.size
+		}
+		return strings.Compare(creatorName(b.value), creatorName(a.value))
+	})
+	out := slices.Clone(builtin)
+	for _, r := range rows {
+		if r.size > left {
+			break
+		}
+		out = append(out, r.value)
+		left -= r.size
+	}
+	sortCreators(out)
+	return out
 }

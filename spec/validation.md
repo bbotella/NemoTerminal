@@ -4,16 +4,16 @@ Goal: every requirement in `spec/` is shown to hold by an automated check, and c
 proven by running the **same scenarios against both programs**, not assumed from documentation.
 
 ## 1. The reference Rex
-- **Pinned version:** `rex 1.0.1` (commit `fd6318a2`, built 2026-12-03), recorded in
-  `testdata/rex/VERSION`. If the installed Rex differs, the differential suite stops and asks for a
-  re-baseline instead of silently comparing against a new version.
-- **The live product outranks the docs.** Rex 1.0.1 exposes 82 top-level API methods plus 25 block
-  methods (over 4 block creators), 107 in all, as recorded in `spec/api/index.json`; the documentation
-  snapshot lists 83. The L5 coverage report counts top-level methods and block methods separately.
-  Schemas are taken from `rex api list` and `rex api describe` (see §4).
-- **The docs are also ahead of the product in places:** they document `rex send --submit`, but Rex 1.0.1
-  rejects that flag. Every documented feature is checked against the pinned binary before it gets a
-  `rex-docs` requirement; features missing from the binary are marked `rex-docs-unreleased`.
+- **Pinned server:** Rex 1.1.0-preview.5 (842ee84a, revision 77). The companion Mac
+  app has its own version. Keep 1.0.1 (fd6318a2, revision 31) as a second reference
+  for users of the stable client. The identities live in testdata/rex. Never
+  run a new binary under an old identity or use the preview to record old results.
+- **Observed API:** the preview advertises 89 control methods and 86 block methods
+  across six built-in creators. The stable binary had 82 and 25 across four.
+  These numbers describe the reference, not the number of enabled backends in nemo.
+  Read the live schemas before assuming a field from the documentation is available.
+- Use the preview channel of the documentation for this increment. A moved channel
+  produces a hash mismatch in the fetch script rather than silently updating the pin.
 - **Isolation (hard rule):** tests never touch the user's own Rex server. Each test starts a private one:
   ```
   rex server run --listen unix://$T/rex.sock --state-dir $T/state \
@@ -50,8 +50,15 @@ Because nemo speaks the same wire protocol (`protocols/control-rpc.md`), the pro
 - **The `rex` CLI against a nemo server:** every L3 scenario also runs with the reference CLI pointed at
   nemo's socket. This proves that the server is compatible for real clients.
 - **The `nemo` CLI against the reference Rex server:** this proves that nemo's client side is compatible.
-Both run in record mode on a machine with the pinned Rex, and their results are compared with the same
-goldens.
+Use `NEMO_IMPL=rex-cli` or `NEMO_IMPL=nemo-cli` respectively. Both compare with
+the same goldens. Only `NEMO_IMPL=rex` can record reference output. `make conformance`
+runs both directions alongside the two matching pairs. The `[refserver]` condition
+identifies the reference server regardless of client.
+
+Run the suite against an extracted build with the engine tag used to compile
+the package. For example, `NEMO_IMPL=rex-cli go test -tags ghostty -count=1
+./conformance -args -nemo-bin /absolute/path/to/nemo`. Without that flag the
+suite builds nemo from the working tree. Each run uses test sockets and state.
 
 ## 3. Normalisation for differential comparison
 The normaliser is itself specified and unit-tested. It:

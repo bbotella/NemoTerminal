@@ -123,9 +123,12 @@ func main() {
 		for _, c := range cs {
 			var fl []any
 			for _, f := range c.Flavors {
-				fl = append(fl, map[string]any{"name": f.Name, "flavor": f.Flavor, "options_schema": strip(f.Options)})
+				fl = append(fl, strip(f))
 			}
 			write(filepath.Join(*specDir, "blocks", c.Name, "_flavors.json"), fl)
+			if len(c.API.Keys) > 0 {
+				write(filepath.Join(*specDir, "blocks", c.Name, "_keys.json"), strip(c.API.Keys))
+			}
 			if c.Name != "com.superlogical.terminal" && len(c.API.Events) > 0 {
 				write(filepath.Join(*specDir, "blocks", c.Name, "_events.json"), strip(c.API.Events))
 			}
@@ -184,16 +187,12 @@ func sessionHelp(server string) (map[string]any, error) {
 	return map[string]any{"http": help.HTTP, "methods": methods}, nil
 }
 
-// terminalEvents creates a scratch session on the isolated server, reads its
-// terminal block's event schemas from block inspect, and destroys it.
+// creatorEntry holds the public capabilities published by block_creator.list.
 type creatorEntry struct {
-	Name    string `json:"name"`
-	Flavors []struct {
-		Name    string `json:"name"`
-		Flavor  string `json:"flavor"`
-		Options any    `json:"options_schema"`
-	} `json:"flavors"`
-	API struct {
+	Name    string           `json:"name"`
+	Flavors []map[string]any `json:"flavors"`
+	API     struct {
+		Keys   []any          `json:"keys"`
 		Events map[string]any `json:"events"`
 	} `json:"api"`
 }
@@ -217,6 +216,8 @@ func creators(server, rawDir string) ([]creatorEntry, error) {
 	return out.Creators, nil
 }
 
+// terminalEvents reads the terminal event schemas from a temporary block
+// and destroys its session on the isolated server.
 func terminalEvents(server string) (map[string]any, error) {
 	rex := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("rex", append([]string{"-S", server, "--autostart=false"}, args...)...)
@@ -324,7 +325,7 @@ func actions(acts []any) []any {
 	for _, a := range acts {
 		am, _ := a.(map[string]any)
 		keep := map[string]any{}
-		for _, k := range []string{"name", "category"} {
+		for _, k := range []string{"name", "category", "no_palette", "repeats"} {
 			if v, ok := am[k]; ok {
 				keep[k] = v
 			}

@@ -1,0 +1,23 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.plugin_restart"
+  },
+  "local": true,
+  "name": "server.plugin_restart",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

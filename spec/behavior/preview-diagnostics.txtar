@@ -1,0 +1,10 @@
+# covers: SRV-DIAG-001
+cli new sample
+cli server status --diagnostics --json
+stdout '"diagnostics"'
+stdout '"runtime_metrics"'
+stdout '"allocated_bytes"'
+cli server status --diagnostics
+stdout 'diagnostics:'
+cli server status --json
+! stdout '"diagnostics"'

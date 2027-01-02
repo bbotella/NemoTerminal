@@ -83,6 +83,9 @@
                 "label": {
                   "type": "string"
                 },
+                "layer_id": {
+                  "type": "string"
+                },
                 "ordinal": {
                   "type": "integer"
                 },

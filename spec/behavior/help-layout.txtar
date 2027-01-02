@@ -19,7 +19,7 @@ cli block --help
 ! cli block types -s x
 stderr 'unknown shorthand flag: ''s'' in -s'
 ! cli block new -s x f
-stderr 'unknown shorthand flag'
+stderr 'session "x" not found'
 ! cli block stream -s x b
 stderr 'unknown shorthand flag'
 

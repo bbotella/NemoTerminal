@@ -3,6 +3,22 @@
 nemo is a terminal multiplexer: a background server keeps terminals alive, and the `nemo` command
 creates, arranges, drives and reads them. This guide explains how to use it from an agent.
 
+## Choose a section
+
+Read `nemo skill show AREA` for one task, or `nemo skill show --full` for every section.
+Any command accepts `--skill` to display guidance before running the command.
+
+| Area | Task |
+| --- | --- |
+| run | Launch commands and wait for completion |
+| blocks | Inspect windows, send input and read output |
+| clients | Select a client and run an action |
+| hosts | Find servers and place a block |
+| forward | Connect two ports |
+| files | Browse, open and copy files |
+| api | Look up and call a method |
+| events | Monitor changes |
+
 ## The words nemo uses
 
 | You may hear | nemo calls it | Typical command |
@@ -67,9 +83,18 @@ nemo split -b "$NEMO_BLOCK" --split right --ratio 30 -- top
 - `--keep-open` leaves the pane on screen after the program exits, so its output can still be read.
 - `--json` prints the reply, which holds the new `block_ids` (and `window_id` for a new tab).
 
+## Other block types
+
+Use `nemo block types --json` to find the registered flavors and their option schemas.
+`nemo block new -s SESSION --label files com.superlogical.fs.browser '{"working_dir":"~"}'`
+opens a directory in a split. Use `nemo block inspect -s SESSION files` to find available
+methods and keys. Read `nemo skill show files` for the viewer and file copies, or
+`nemo skill show hosts` for running a block on another host.
+
 ## Typing and reading
 
 ```sh
+nemo send -b BLOCK --submit 'git status'  # sends a line including Enter
 nemo send -b BLOCK 'git status'     # types text; it does not press Enter
 nemo send-key -b BLOCK enter        # presses a key
 nemo send-key -b BLOCK ctrl+c       # keys with modifiers: ctrl+, alt+, shift+, cmd+
@@ -77,8 +102,8 @@ nemo capture -b BLOCK --trim        # the pane's screen and scrollback as text
 nemo capture -b BLOCK --unwrap      # rejoin soft-wrapped rows
 ```
 
-To run a command in an existing shell pane: `send` the text, `send-key enter`, then `capture` until the
-output you expect appears.
+Check the active program before sending input. For an existing shell, use `send --submit`
+once and then `capture` until the expected output appears.
 
 ## Waiting and following
 

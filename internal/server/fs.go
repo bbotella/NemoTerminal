@@ -6,8 +6,6 @@ package server
 import (
 	"archive/tar"
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +41,7 @@ type fsBlock struct {
 
 // fsXfer is what a bytes ticket carries out.
 type fsXfer struct {
+	item   *itemTransfer
 	upload bool
 	// Upload: where the roots go; into says dest is a directory that
 	// receives them, otherwise the single root takes dest's name.
@@ -134,6 +133,9 @@ func notFound(err error) *proto.Error {
 // fsMethod runs a method of an fs block (FS-UP-001, FS-DOWN-001).
 func (s *Server) fsMethod(c *conn, sessID string, b *Block, method string, raw json.RawMessage) (any, *proto.Error) {
 	f := b.fs
+	if b.Flavor == BrowserFlavor && b.term != nil && b.term.ui != nil {
+		f = &fsBlock{dir: b.term.ui.directory()}
+	}
 	switch method {
 	case "upload_begin":
 		var a struct {
@@ -180,7 +182,7 @@ func (s *Server) fsMethod(c *conn, sessID string, b *Block, method string, raw j
 			return nil, notFound(err)
 		}
 		tk := s.bytesTicket(c, sessID, b.ID, a.Ref, x)
-		return o("ticket", tk, "expires_in_ms", ticketLifetime.Milliseconds(), "path", x.dest), nil
+		return tk.response(o("path", x.dest)), nil
 	case "download_begin":
 		var a struct {
 			Ref       string   `json:"ref"`
@@ -234,25 +236,35 @@ func (s *Server) fsMethod(c *conn, sessID string, b *Block, method string, raw j
 			x.size += size
 		}
 		tk := s.bytesTicket(c, sessID, b.ID, a.Ref, x)
-		return o("ticket", tk, "expires_in_ms", ticketLifetime.Milliseconds(), "roots", x.roots, "entries", x.entries, "size", x.size), nil
+		return tk.response(o("roots", x.roots, "entries", x.entries, "size", x.size)), nil
 	}
 	return nil, proto.Errorf("method_not_found", "method not found: %q", method)
 }
 
-func (s *Server) bytesTicket(c *conn, sessID, blockID, ref string, x *fsXfer) string {
+func (s *Server) bytesTicket(c *conn, sessID, blockID, ref string, x *fsXfer) *ticket {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tk := s.newTicket(c, &Session{ID: sessID}, blockID, ref, proto.DataBytes)
-	s.tickets[ticketKey(tk)].xfer = x
+	tk.xfer = x
 	return tk
 }
 
 // serveBytes runs rex.data.bytes.v1 for a transfer (FS-DATA-001).
-func (s *Server) serveBytes(ctx context.Context, ws *websocket.Conn, x *fsXfer) {
-	if !s.writeAccept(ctx, ws) {
+func (s *Server) serveBytes(ctx context.Context, ws *websocket.Conn, tk *ticket) {
+	x := tk.xfer
+	if !tk.writeAccept(ctx, ws) {
 		return
 	}
 	ws.SetReadLimit(proto.MaxMessageBytes * 16)
+	if x.item != nil {
+		if err := s.streamItem(ctx, ws, x.item); err != nil {
+			s.log.Warn("file transfer failed", "err", err)
+			ws.Close(closeBrokeRule, reasonBrokeRule)
+		} else {
+			ws.Close(websocket.StatusNormalClosure, "")
+		}
+		return
+	}
 	if x.upload {
 		// This side sends nothing: its stream ends at once.
 		if err := ws.Write(ctx, websocket.MessageBinary, nil); err != nil {
@@ -299,13 +311,8 @@ func (s *Server) serveBytes(ctx context.Context, ws *websocket.Conn, x *fsXfer) 
 
 // writeAccept answers a data connection's HELLO with ACCEPT
 // (DATA-HS-001/002), reporting whether it went out.
-func (s *Server) writeAccept(ctx context.Context, ws *websocket.Conn) bool {
-	var acc proto.Accept
-	_, _ = rand.Read(acc.ChannelID[:])
-	acc.Lifetime = uint32(ticketLifetime.Milliseconds())
-	var nonce [8]byte
-	_, _ = rand.Read(nonce[:])
-	acc.Nonce = binary.LittleEndian.Uint64(nonce[:]) | 1
+func (tk *ticket) writeAccept(ctx context.Context, ws *websocket.Conn) bool {
+	acc := tk.accept()
 	if err := ws.Write(ctx, websocket.MessageBinary, acc.Marshal()); err != nil {
 		ws.CloseNow()
 		return false

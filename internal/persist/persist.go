@@ -82,14 +82,36 @@ type Node struct {
 	After     *Node   `json:"after,omitempty"`
 }
 
+// Remote identifies an existing remote block. Never persist its launch
+// arguments, socket credentials or a command to play back.
+type Remote struct {
+	Host      string `json:"host"`
+	HostID    string `json:"host_id"`
+	SessionID string `json:"session_id"`
+	BlockID   string `json:"block_id"`
+}
+
+// Theme contains only the user's validated default colors. Program
+// overrides such as OSC 4 are transient.
+type Theme struct {
+	Background string   `json:"background,omitempty"`
+	Foreground string   `json:"foreground,omitempty"`
+	Cursor     string   `json:"cursor,omitempty"`
+	Palette    []string `json:"palette,omitempty"`
+	Scheme     string   `json:"scheme,omitempty"`
+}
+
 type Block struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Creator string `json:"creator"`
-	Flavor  string `json:"flavor"`
-	Cwd     string `json:"cwd,omitempty"` // the process's directory when saved
-	Cols    int    `json:"cols,omitempty"`
-	Rows    int    `json:"rows,omitempty"`
+	Theme   *Theme  `json:"theme,omitempty"`
+	Shell   string  `json:"shell,omitempty"`
+	Remote  *Remote `json:"remote,omitempty"`
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Creator string  `json:"creator"`
+	Flavor  string  `json:"flavor"`
+	Cwd     string  `json:"cwd,omitempty"` // the process's directory when saved
+	Cols    int     `json:"cols,omitempty"`
+	Rows    int     `json:"rows,omitempty"`
 	// Created keeps list order across restarts (TREE-M-BLOCKS-001); zero in
 	// files written before it was saved.
 	Created time.Time `json:"created,omitzero"`
@@ -115,9 +137,12 @@ type ResumeRecord struct {
 	OwnerName   string   `json:"owner_name,omitempty"`
 	Launch      []string `json:"launch,omitempty"`
 	ProgramPath string   `json:"program_path,omitempty"`
-	Wrapped     bool     `json:"wrapped,omitempty"`
-	Depth       int      `json:"depth,omitempty"`
-	Detected    bool     `json:"detected,omitempty"`
+	// RestartPath is the PATH entry found at launch, which can differ
+	// from ProgramPath for a script or a symlink.
+	RestartPath string `json:"restart_path,omitempty"`
+	Wrapped     bool   `json:"wrapped,omitempty"`
+	Depth       int    `json:"depth,omitempty"`
+	Detected    bool   `json:"detected,omitempty"`
 	// Command is the command trusted when saved; empty when untrusted.
 	Command []string `json:"command,omitempty"`
 }

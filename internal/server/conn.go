@@ -26,6 +26,7 @@ const maxQueuedBytes = 64 << 20
 // as lost for a while (SRV-CLIENT-004), and a later connection that shows
 // its reconnect token takes it back with a new transport (SRV-CLIENT-005).
 type conn struct {
+	revision  int // negotiated at hello, replaced under srv.mu on takeover
 	srv       *Server
 	id        string // client ID
 	principal Principal
@@ -37,9 +38,11 @@ type conn struct {
 	// sent one, nil when none did, and declaredArgs each action's argument
 	// schema (CFG-PERFORM-001). performQ holds the client.perform calls
 	// for it, the one it was asked first (under srv.mu).
+	blockKeys    *ownerKeys // guarded by s.mu
 	declared     []nlua.KeymapAction
 	declaredArgs map[string]any
 	performQ     []*performCall
+	prompts      map[string]*clientQuestion
 	callSeq      int       // the last call ID given to this client: each client counts its own
 	lostAt       time.Time // when its connection dropped without closing; zero while connected (under srv.mu)
 	lostGen      int       // counts losses, so that a stale expiry timer does nothing (under srv.mu)
@@ -115,13 +118,14 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 			Type: "welcome", Protocol: proto.Subprotocol,
 			Limits:            proto.Limits{MaxMessageBytes: proto.MaxMessageBytes},
 			Client:            proto.WelcomeClient{ID: id, ReconnectToken: token, Resumed: resumed},
+			Features:          []string{"device_policy"},
 			APIRevision:       rev,
 			APIServerRevision: proto.APIRevision,
 		})
 		return b
 	}
 
-	if c, handled := s.takeOver(hello.Token(), principal, ws, info, token); handled {
+	if c, handled := s.takeOver(hello.Token(), principal, ws, info, token, rev); handled {
 		if c == nil {
 			ws.Close(websocket.StatusGoingAway, "server stopping")
 			return
@@ -134,7 +138,7 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 		return
 	}
 
-	c := &conn{srv: s, id: proto.NewID("client"), principal: principal, connected: time.Now(), info: info, token: token, ws: ws}
+	c := &conn{revision: rev, srv: s, id: proto.NewID("client"), principal: principal, connected: time.Now(), info: info, token: token, ws: ws}
 	c.cond = sync.NewCond(&c.mu)
 	// The client joins before its welcome goes out, so an event sent once
 	// it holds the welcome reaches it: events queue until serve runs.
@@ -165,7 +169,7 @@ func (s *Server) handshake(ctx context.Context, ws *websocket.Conn, principal Pr
 // client when the server stopped meanwhile. A connected
 // client's old transport is cut first, without a close frame; a lost one
 // comes back, telling its sessions and getting back the blocks it lost.
-func (s *Server) takeOver(token string, principal Principal, ws *websocket.Conn, info proto.ClientInfo, newToken string) (*conn, bool) {
+func (s *Server) takeOver(token string, principal Principal, ws *websocket.Conn, info proto.ClientInfo, newToken string, rev int) (*conn, bool) {
 	if token == "" {
 		return nil, false
 	}
@@ -213,6 +217,7 @@ func (s *Server) takeOver(token string, principal Principal, ws *websocket.Conn,
 			c.info = info
 			s.watchers(o("type", "client_changed", "payload", o("client", s.clientObj(c))), true, map[*conn]bool{c: true})
 		}
+		c.revision = rev
 		c.install(ws)
 		s.mu.Unlock()
 		return c, true
@@ -331,7 +336,7 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 				c.mu.Lock()
 				watermark := c.seq
 				c.mu.Unlock()
-				c.respond(m.ID, watermark, payload, perr)
+				c.respond(m.ID, watermark, payload, perr, m.ForwardedFor != "")
 			}
 			continue
 		}
@@ -339,16 +344,16 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 		if f, ok := payload.(deferred); ok && perr == nil {
 			// The request answers later, without holding up the next
 			// ones (CFG-PERFORM-002).
-			go func(id string) {
+			go func(id string, forwarded bool) {
 				out, perr := f()
 				c.mu.Lock()
 				watermark := c.seq
 				c.mu.Unlock()
-				c.respond(id, watermark, out, perr)
-			}(m.ID)
+				c.respond(id, watermark, out, perr, forwarded)
+			}(m.ID, m.ForwardedFor != "")
 			continue
 		}
-		c.respondNow(ws, m.ID, watermark, payload, perr)
+		c.respondNow(ws, m.ID, watermark, payload, perr, m.ForwardedFor != "")
 	}
 }
 
@@ -360,8 +365,8 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 // reads blocks this loop until the write times out and the connection is
 // cut, instead of being dropped as too slow (SRV-DISPATCH-003). Either way
 // it is disconnected, and its requests stop being served meanwhile.
-func (c *conn) respondNow(ws *websocket.Conn, id string, watermark int64, payload any, perr *proto.Error) {
-	b := encodeResponse(id, watermark, payload, perr)
+func (c *conn) respondNow(ws *websocket.Conn, id string, watermark int64, payload any, perr *proto.Error, forwarded bool) {
+	b := encodeResponse(id, watermark, payload, perr, forwarded)
 	c.mu.Lock()
 	if c.closed || c.writing || len(c.queue) > 0 || c.ws != ws {
 		c.enqueueLocked(b)
@@ -390,12 +395,12 @@ func (c *conn) respondNow(ws *websocket.Conn, id string, watermark int64, payloa
 type deferred func() (any, *proto.Error)
 
 // respond queues a request's response.
-func (c *conn) respond(id string, watermark int64, payload any, perr *proto.Error) {
-	c.enqueue(encodeResponse(id, watermark, payload, perr))
+func (c *conn) respond(id string, watermark int64, payload any, perr *proto.Error, forwarded bool) {
+	c.enqueue(encodeResponse(id, watermark, payload, perr, forwarded))
 }
 
 // encodeResponse makes a response message.
-func encodeResponse(id string, watermark int64, payload any, perr *proto.Error) []byte {
+func encodeResponse(id string, watermark int64, payload any, perr *proto.Error, forwarded bool) []byte {
 	resp := proto.Message{Type: "response", ID: id, Seq: proto.Int64(watermark)}
 	if perr != nil {
 		resp.Error = perr
@@ -405,12 +410,18 @@ func encodeResponse(id string, watermark int64, payload any, perr *proto.Error) 
 			resp.Error = proto.Errorf("internal", "encoding response: %v", err)
 		} else {
 			resp.Payload = b
+			// forwarded_for only requests metadata for grants from our own
+			// handlers. Never use its value to identify or authorize the caller.
+			if out, ok := payload.(ticketResponse); ok && forwarded {
+				resp.IssuedTickets = out.grants
+			}
 		}
 	}
 	b, _ := json.Marshal(resp)
 	if len(b) > proto.MaxMessageBytes {
 		// A reply that does not fit in a message fails instead
 		// (TERM-FORMAT-002, observed).
+		resp.IssuedTickets = nil
 		resp.Payload, resp.Error = nil, proto.Errorf("too_large", "control response exceeds %d bytes", proto.MaxMessageBytes)
 		b, _ = json.Marshal(resp)
 	}

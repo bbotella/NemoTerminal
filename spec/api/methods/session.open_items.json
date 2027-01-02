@@ -1,0 +1,108 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "direction": {
+        "enum": [
+          "horizontal",
+          "vertical"
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "index": {
+        "type": "integer"
+      },
+      "items": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "host_id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "size": {
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "opener": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "with": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "session_id",
+      "items"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.open_items"
+  },
+  "name": "session.open_items",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "block_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "flavor": {
+        "type": "string"
+      },
+      "mime": {
+        "type": "string"
+      },
+      "revision": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "block_id",
+      "flavor",
+      "mime",
+      "revision"
+    ],
+    "type": "object"
+  }
+}

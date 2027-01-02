@@ -8,11 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/tui/config"
 	"io"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/tui/config"
 
 	"github.com/charmbracelet/colorprofile"
 
@@ -140,6 +141,7 @@ type UI struct {
 	kitty     bool
 	notice    string
 	noticeAt  time.Time
+	question  *serverQuestion
 	prompt    *prompt
 	drag      drag
 	lastClick struct {
@@ -320,6 +322,7 @@ func Run(ctx context.Context, o Options) error {
 		u.noteState()
 	}
 	u.exiting = true
+	u.endQuestion(u.question)
 	u.noteState()
 	u.leaveScroll()
 	for _, p := range u.panes {
@@ -397,6 +400,9 @@ func (u *UI) handle(m any) {
 	case followMsg:
 		old := u.st
 		u.st = clientcore.SessionState(m)
+		if q := u.question; q != nil && (q.conn != u.st.Conn || u.st.Status != clientcore.Following || u.st.SessionID != "" && u.st.SessionID != u.o.SessionID) {
+			u.endQuestion(q)
+		}
 		if u.st.SessionID != "" && u.st.SessionID != u.o.SessionID {
 			u.sessionChanged()
 		}
@@ -429,6 +435,7 @@ func (u *UI) handle(m any) {
 		if old := u.router.Matcher(); old != nil {
 			m.m.KeepModes(old) // a reload keeps scroll mode on
 		}
+		m.m.SetBlockType(u.focusedCreator())
 		u.router.SetMatcher(m.m)
 		if u.resumeScroll != nil {
 			u.resumeScrollMode()
@@ -449,6 +456,9 @@ func (u *UI) handle(m any) {
 	case localMsg:
 		u.local(m.name, m.args)
 	case promptMsg:
+		if u.question != nil {
+			u.cancelQuestion(u.question)
+		}
 		u.prompt = u.newPrompt(m.title, m.initial)
 		u.prompt.done = m.done
 		u.router.SetMatching(false)
@@ -526,6 +536,12 @@ func (u *UI) event(ev clientcore.Event) {
 	}
 	u.pluginEventOf(ev.Payload)
 	switch e.Type {
+	case "client_prompt_requested":
+		u.requestQuestion(ev.Payload)
+	case "client_prompt_ended":
+		if q := u.question; q != nil && q.ID == e.Payload.CallID && q.conn == u.st.Conn {
+			u.endQuestion(q)
+		}
 	case "client_perform_requested":
 		u.performRequested(e.Payload.CallID, e.Payload.Action, e.Payload.Args)
 	case "keymap_changed":
@@ -585,7 +601,9 @@ func (u *UI) input(evs []input.Event) {
 			u.promptInput(e)
 			continue
 		case u.finder != nil:
-			u.finderInput(e)
+			if !u.questionKey(e) {
+				u.finderInput(e)
+			}
 			continue
 		case u.sideFocus && e.Kind != input.Mouse:
 			u.sidebarInput(e)
@@ -815,6 +833,9 @@ func (u *UI) layoutOptions() layout.Options {
 func (u *UI) reconcile() {
 	v := u.st.View
 	u.lay = layout.Compute(v, u.layoutOptions())
+	if u.router != nil && u.router.Matcher() != nil {
+		u.router.Matcher().SetBlockType(u.focusedCreator())
+	}
 	if v == nil {
 		return
 	}
@@ -831,7 +852,11 @@ func (u *UI) reconcile() {
 		for _, l := range w.Layers {
 			for _, id := range l.Layout.Leaves(nil) {
 				seen[id] = true
-				if b := viewBlock(l, id); b != nil && b.Flavor != "" && b.Flavor != clientcore.ShellFlavor {
+				if b := viewBlock(l, id); b != nil && !b.TerminalUI() {
+					if p := u.panes[id]; p != nil {
+						p.Close()
+						delete(u.panes, id)
+					}
 					label := b.Label
 					if label == "" {
 						label = shortID(id)
@@ -839,6 +864,7 @@ func (u *UI) reconcile() {
 					u.others[id] = &otherPane{text: u.text("message.not_terminal", "label", label, "flavor", b.Flavor)}
 					continue
 				}
+				delete(u.others, id)
 				r, shown := lay.Pane(id)
 				p := u.panes[id]
 				if p == nil && u.st.Conn != nil {

@@ -1,0 +1,110 @@
+[
+  {
+    "action": "open_entry",
+    "key": "enter"
+  },
+  {
+    "action": "enter_folder",
+    "key": "l"
+  },
+  {
+    "action": "enter_folder",
+    "key": "right"
+  },
+  {
+    "action": "cancel_read",
+    "key": "esc"
+  },
+  {
+    "action": "clear_filter",
+    "key": "esc"
+  },
+  {
+    "action": "go_parent",
+    "key": "h"
+  },
+  {
+    "action": "go_parent",
+    "key": "left"
+  },
+  {
+    "action": "go_parent",
+    "key": "backspace"
+  },
+  {
+    "action": "go_home",
+    "key": "~"
+  },
+  {
+    "action": "select_next",
+    "key": "j"
+  },
+  {
+    "action": "select_next",
+    "key": "down"
+  },
+  {
+    "action": "select_previous",
+    "key": "k"
+  },
+  {
+    "action": "select_previous",
+    "key": "up"
+  },
+  {
+    "action": "page_down",
+    "key": "pgdown"
+  },
+  {
+    "action": "page_up",
+    "key": "pgup"
+  },
+  {
+    "action": "select_first",
+    "key": "g"
+  },
+  {
+    "action": "select_first",
+    "key": "home"
+  },
+  {
+    "action": "select_last",
+    "key": "G"
+  },
+  {
+    "action": "select_last",
+    "key": "end"
+  },
+  {
+    "action": "filter",
+    "key": "/"
+  },
+  {
+    "action": "copy_path",
+    "key": "y"
+  },
+  {
+    "action": "copy_folder_path",
+    "key": "Y"
+  },
+  {
+    "action": "toggle_hidden",
+    "key": "."
+  },
+  {
+    "action": "reload",
+    "key": "R"
+  },
+  {
+    "action": "rename",
+    "key": "r"
+  },
+  {
+    "action": "close",
+    "key": "q"
+  },
+  {
+    "action": "shortcuts",
+    "key": "?"
+  }
+]

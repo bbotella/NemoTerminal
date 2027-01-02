@@ -66,7 +66,7 @@ local again = rex.block(t, "com.superlogical.terminal")
 return { cur = { cur.id, cur.session_id }, t = { t.id, t.session_id }, n = n == nil, ne = ne, de = de,
   full = { full.id, full.session_id }, again = again.id, eq = again == t, ne2 = cur ~= t, str = tostring(t) }`,
 		ScriptOptions{Caller: f, SessionID: "session:1", BlockID: "block:me"})
-	want := `{"again":"block:tests","cur":["block:me","session:1"],"de":"block target \"dup\" is ambiguous: 2 blocks match","eq":true,"full":["` + fullID + `","session:1"],"n":true,"ne":"block target \"nope\" not found: no block matches","ne2":true,"str":"block:tests","t":["block:tests","session:other"]}`
+	want := `{"again":"block:tests","cur":["block:me","session:1"],"de":"block target \"dup\" is ambiguous: 2 blocks match","eq":true,"full":["` + fullID + `","session:1"],"n":true,"ne":"no block matches \"nope\"","ne2":true,"str":"block:tests","t":["block:tests","session:other"]}`
 	if got := resultJSON(r.res); got != want {
 		t.Errorf("handles:\n got  %s\n want %s (%v)", got, want, r.res.Err)
 	}

@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "copy_folder_path"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.copy_folder_path"
+  },
+  "name": "copy_folder_path",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

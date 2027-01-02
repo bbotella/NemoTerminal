@@ -22,7 +22,7 @@ ctl call x session.attach '{"session_id":"'$SID'"}'
 ! ctl call w client.undo_close '{}'
 stdout '"message": "nothing to undo"'
 ! ctl call w client.undo_close '{"client_id":"nope"}'
-stdout '"message": "client undo close request: decoding client.undo_close input: \\"client_id\\" is not accepted: the request always acts as the calling client"'
+stdout '"message": "client undo close request: decoding client.undo_close input: \\"client_id\\" is not accepted: the request always acts as the calling client, client:[a-f0-9-]+"'
 
 # A held pane leaves every list, quietly; only its closer can undo it.
 ctl call w block.close '{"session_id":"'$SID'","block_id":"'$B2'","undoable":true}'

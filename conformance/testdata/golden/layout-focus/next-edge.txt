@@ -6,4 +6,4 @@ clients:
   uid $UID over unix  0s ago  <client:4>
 
 WINDOW                                       LABEL  ACTIVE  FOCUSED BLOCK                               BLOCKS
-<window:1>  Grid   true    <block:4>  4
+<window:1>  Grid   true    <block:2>  4

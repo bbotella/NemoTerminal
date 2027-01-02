@@ -24,6 +24,9 @@ var methods map[string]handler
 
 func init() {
 	methods = map[string]handler{
+		"session.prompt": blockPromptOnly("session.prompt"), "session.cancel_prompt": blockPromptOnly("session.cancel_prompt"),
+		"server.plugin_restart":    (*Server).mPluginRestart,
+		"server.diagnostics":       (*Server).mDiagnostics,
 		"server.status":            (*Server).mStatus,
 		"server.version":           (*Server).mVersion,
 		"server.whoami":            (*Server).mWhoami,
@@ -40,6 +43,7 @@ func init() {
 		"session.detach":           (*Server).mSessionDetach,
 		"session.view":             (*Server).mSessionView,
 		"session.list_clients":     (*Server).mSessionListClients,
+		"session.open_items":       (*Server).mOpenItems,
 		"session.new_window":       (*Server).mNewWindow,
 		"session.new_split":        (*Server).mNewSplit,
 		"session.new_block":        (*Server).mNewBlock, // detached.go
@@ -68,10 +72,17 @@ func init() {
 }
 
 func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any, *proto.Error) {
+	return s.dispatchFrom(c, method, payload, false)
+}
+
+// Only callbacks from the local configuration can address another
+// session without subscribing the invoking connection (LUA-SCOPE-001).
+// Keep the real caller for ownership checks, routing and attribution.
+func (s *Server) dispatchFrom(c *conn, method string, payload json.RawMessage, configCall bool) (any, *proto.Error) {
 	// TREE-ID-002: the router reads session_id before it looks the method
 	// up; the method reads it strictly once it is known.
 	payload, f := canonicalSession(method, payload, readFields(payload))
-	if !ownSessionArg[method] {
+	if !configCall && !ownSessionArg[method] {
 		if perr := s.routeSession(c, f); perr != nil {
 			return nil, perr
 		}
@@ -141,6 +152,7 @@ func decode(payload json.RawMessage, v any) *proto.Error {
 // emit sends a session event to every connection attached to the session.
 // Called with s.mu held.
 func (s *Server) emit(sess *Session, typ string, payload any) {
+	s.processEvent(sess, typ, payload)
 	switch typ {
 	case "block_event", "client_connected", "client_disconnected", "client_connection_changed", "block_owner_changed":
 		// Not part of the saved tree; resume records request their own
@@ -148,11 +160,37 @@ func (s *Server) emit(sess *Session, typ string, payload any) {
 	default:
 		s.requestSave()
 	}
-	ev := o("type", "session_event", "payload", o("session_id", sess.ID, "event", o("type", typ, "payload", payload)))
-	for c := range sess.clients {
-		c.sendEvent(ev)
+	wrap := func(data any) obj {
+		return o("type", "session_event", "payload", o("session_id", sess.ID, "event", o("type", typ, "payload", data)))
 	}
-	s.watchers(ev, typ == "block_event", sess.clients)
+	ev := wrap(payload)
+	if typ == "block_created" || typ == "block_closed" {
+		// Clients negotiating the older event schema receive only the ID.
+		legacy := ev
+		if fields, ok := payload.(obj); ok && len(fields) > 0 && fields[0].k == "block_id" {
+			legacy = wrap(fields[:1])
+		}
+		send := func(c *conn) {
+			if c.revision <= 31 {
+				c.sendEvent(legacy)
+			} else {
+				c.sendEvent(ev)
+			}
+		}
+		for c := range sess.clients {
+			send(c)
+		}
+		for c := range s.conns {
+			if c.watch != "" && !sess.clients[c] {
+				send(c)
+			}
+		}
+	} else {
+		for c := range sess.clients {
+			c.sendEvent(ev)
+		}
+		s.watchers(ev, typ == "block_event", sess.clients)
+	}
 	s.pluginEvent(ev)
 }
 
@@ -197,6 +235,7 @@ func (s *Server) detach(c *conn) {
 // detachLocked is detach with s.mu held.
 func (s *Server) detachLocked(c *conn) {
 	delete(s.conns, c)
+	c.cancelQuestions("")
 	s.freeAllUndo(c, nil)            // TREE-UNDO-003
 	s.failCalls(c)                   // CFG-PERFORM-003
 	defer s.announceClient(c, false) // after its sessions report it gone, as observed
@@ -340,8 +379,22 @@ func (s *Server) expireClient(c *conn, gen int) {
 func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	s.mu.Lock()
 	n := len(s.sessions)
+	policy := s.devicePolicy
+	preview := c != nil && c.revision > 31
 	s.mu.Unlock()
-	return o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)}), nil
+	out := o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)})
+	if preview {
+		if policy.Managed {
+			out = append(out, kv{"device_policy", policy})
+		}
+		if active := s.networkStatus(); len(active) > 0 {
+			out = append(out, kv{"network_plugins", active})
+		}
+		if plugins := s.programIndex().status; len(plugins) > 0 {
+			out = append(out, kv{"plugins", plugins})
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) mVersion(c *conn, _ json.RawMessage) (any, *proto.Error) {
@@ -383,6 +436,7 @@ func (s *Server) mSessionHelp(c *conn, payload json.RawMessage) (any, *proto.Err
 // layoutReq is a layout request node: a block or a split.
 type layoutReq struct {
 	Block *struct {
+		Host    *string         `json:"host"`
 		Flavor  string          `json:"flavor"`
 		Options json.RawMessage `json:"options"`
 		Label   string          `json:"label"`
@@ -479,7 +533,18 @@ func flavorErr(flavor string) *proto.Error {
 
 // buildLayout creates the blocks of a layout request and starts their
 // programs. Called with s.mu held. On error nothing is left running.
-func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []string, *proto.Error) {
+func (s *Server) buildLayout(c *conn, sess *Session, req *layoutReq) (*Node, []*Block, []string, *proto.Error) {
+	n := req.count()
+	if err := s.reserveBlocks(n); err != nil {
+		return nil, nil, nil, err
+	}
+	defer func() { s.reservedBlocks -= n }()
+	return s.buildReservedLayout(c, sess, req)
+}
+
+// A new session reserves its initial windows together. Other callers
+// reserve a single tree via buildLayout.
+func (s *Server) buildReservedLayout(c *conn, sess *Session, req *layoutReq) (*Node, []*Block, []string, *proto.Error) {
 	var blocks []*Block
 	var splits []string
 	var build func(r *layoutReq) (*Node, *proto.Error)
@@ -488,7 +553,7 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 		case r == nil:
 			return nil, proto.Errorf("bad_request", "layout node is empty")
 		case r.Block != nil:
-			b, perr := s.newLayoutBlock(sess, r.Block.Flavor, r.Block.Options, r.Block.Label)
+			b, perr := s.newPlacedBlock(c, sess, r.Block.Host, r.Block.Flavor, r.Block.Label, r.Block.Options, false)
 			if perr != nil {
 				return nil, perr
 			}
@@ -526,19 +591,24 @@ func (s *Server) buildLayout(sess *Session, req *layoutReq) (*Node, []*Block, []
 }
 
 // newLayoutBlock starts a block that a layout places in a window.
-func (s *Server) newLayoutBlock(sess *Session, flavor string, opts json.RawMessage, label string) (*Block, *proto.Error) {
-	return s.newBlockOf(sess, flavor, label, opts, false)
+func (s *Server) newLayoutBlock(c *conn, sess *Session, flavor string, opts json.RawMessage, label string) (*Block, *proto.Error) {
+	return s.newBlockOf(c, sess, flavor, label, opts, false)
 }
 
 // announceBlocks emits the creation events of new blocks (TREE-M-NEWWIN-001).
 func (s *Server) announceBlocks(sess *Session, c *conn, blocks []*Block) {
 	for _, b := range blocks {
-		s.emit(sess, "block_created", o("block_id", b.ID))
+		s.emit(sess, "block_created", b.eventFields(""))
 		if c != nil && sess.clients[c] {
 			b.owner, b.lostFrom, b.lastOwner = c, nil, c.id
+			s.syncOwnerKeys(b)
 			s.emit(sess, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
-		if b.term != nil {
+		if b.remote != nil {
+			go b.remote.syncOwner()
+		}
+		b.startLua()
+		if b.hasTerminalUI() {
 			s.emitBlock(sess, b, "process_changed", o("generation", 1, "foreground", nil))
 		}
 	}
@@ -585,7 +655,9 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	if len(s.sessions) >= maxS {
 		return nil, errSessionCap(maxS)
 	}
+	requiredBlocks := 0
 	for i, iw := range req.InitialWindows {
+		requiredBlocks += iw.Layout.count()
 		if i >= maxW {
 			return nil, prefixed(fmt.Sprintf("initial_windows[%d]", i), errWindowCap(maxW, "opening another"))
 		}
@@ -593,6 +665,10 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 			return nil, prefixed(fmt.Sprintf("initial_windows[%d]", i), errPaneCap(proto.NewID("window"), n, maxP))
 		}
 	}
+	if err := s.reserveBlocks(requiredBlocks); err != nil {
+		return nil, err
+	}
+	defer func() { s.reservedBlocks -= requiredBlocks }()
 	if req.Label == "" {
 		req.Label = s.generateLabel()
 	}
@@ -604,7 +680,7 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 	}
 	var outs []winOut
 	for _, iw := range req.InitialWindows {
-		root, blocks, _, err := s.buildLayout(sess, iw.Layout)
+		root, blocks, _, err := s.buildReservedLayout(c, sess, iw.Layout)
 		if err != nil { // a window that cannot be built is named (TREE-M-LAYOUT-001)
 			err = prefixed(fmt.Sprintf("initial_windows[%d]", len(outs)), err)
 		}
@@ -630,6 +706,9 @@ func (s *Server) mSessionCreate(c *conn, payload json.RawMessage) (any, *proto.E
 		outs = append(outs, winOut{WindowID: w.ID, BlockIDs: blockIDs(blocks), Revision: sess.Revision})
 	}
 	s.sessions = append(s.sessions, sess)
+	for _, b := range sess.allBlocks() {
+		b.startLua()
+	}
 	s.watchers(o("type", "session_created", "payload", o("session", o("session_id", sess.ID, "label", sess.Label))), false, nil)
 	if len(outs) == 0 {
 		// A session without windows is allowed; the reply then has no
@@ -682,7 +761,7 @@ func (s *Server) mSessionAttach(c *conn, payload json.RawMessage) (any, *proto.E
 		return nil, perr
 	}
 	s.attachLocked(sess, c)
-	return o("client_id", c.id, "view", s.viewJSON(sess)), nil
+	return o("client_id", c.id, "view", s.viewJSON(sess, c)), nil
 }
 
 func (s *Server) mSessionView(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -699,7 +778,7 @@ func (s *Server) mSessionView(c *conn, payload json.RawMessage) (any, *proto.Err
 	// Reading a session's view records its focus in the caller's history
 	// (LAYOUT-HISTORY-001, observed).
 	s.noteFocus(c, sess)
-	return s.viewJSON(sess), nil
+	return s.viewJSON(sess, c), nil
 }
 
 func (s *Server) mSessionListClients(c *conn, payload json.RawMessage) (any, *proto.Error) {

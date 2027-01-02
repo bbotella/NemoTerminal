@@ -6,10 +6,11 @@ instance: <uuid:1>
 host: <uuid:2>
 started: <time>
 version: <version>
-api: revision 31 (supports 0 to 31)
+api: revision 77 (supports 0 to 77)
 exit-empty: false
 sessions: 0
 tailscale: disabled
+policy: none
 session: -
 window: -
 block: -

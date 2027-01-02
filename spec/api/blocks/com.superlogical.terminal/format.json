@@ -2,6 +2,80 @@
   "args_schema": {
     "additionalProperties": false,
     "properties": {
+      "area": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "tag": {
+                    "type": "string"
+                  },
+                  "x": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "y": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "type": [
+              "null",
+              "string",
+              "object"
+            ]
+          },
+          "rectangle": {
+            "type": "boolean"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "tag": {
+                    "type": "string"
+                  },
+                  "x": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "y": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "type": [
+              "null",
+              "string",
+              "object"
+            ]
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      },
       "extra_charsets": {
         "type": "boolean"
       },

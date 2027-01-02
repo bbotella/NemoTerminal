@@ -43,3 +43,4 @@ resume rules: 7
     flags: 9 kept, 7 dropped
   not in force:
     gemini removed at builtins.lua:8
+plugins: 0

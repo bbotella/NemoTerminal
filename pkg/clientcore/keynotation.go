@@ -24,42 +24,57 @@ var modAliases = map[string]string{
 // modOrder is the order modifiers are written in canonical keys.
 var modOrder = []string{"ctrl", "alt", "shift", "cmd"}
 
-// bindingKeyNames are the key names accepted besides single characters.
+// Key codes available by name or physical position, excluding
+// printable keys and standalone modifiers (client.key).
+const nonprintingCodes = `backspace caps_lock context_menu enter space tab convert kana_mode non_convert
+delete end help home insert page_down page_up arrow_down arrow_left arrow_right
+arrow_up num_lock numpad_0 numpad_1 numpad_2 numpad_3 numpad_4 numpad_5 numpad_6
+numpad_7 numpad_8 numpad_9 numpad_add numpad_backspace numpad_clear
+numpad_clear_entry numpad_comma numpad_decimal numpad_divide numpad_enter
+numpad_equal numpad_memory_add numpad_memory_clear numpad_memory_recall
+numpad_memory_store numpad_memory_subtract numpad_multiply numpad_paren_left
+numpad_paren_right numpad_subtract numpad_separator numpad_up numpad_down
+numpad_right numpad_left numpad_begin numpad_home numpad_end numpad_insert
+numpad_delete numpad_page_up numpad_page_down escape fn fn_lock print_screen
+scroll_lock pause browser_back browser_favorites browser_forward browser_home
+browser_refresh browser_search browser_stop eject launch_app_1 launch_app_2
+launch_mail media_play_pause media_select media_stop media_track_next
+media_track_previous power sleep audio_volume_down audio_volume_mute audio_volume_up
+wake_up copy cut paste`
+
 var bindingKeyNames = func() map[string]bool {
-	m := map[string]bool{}
-	for _, k := range []string{"enter", "escape", "esc", "tab", "space", "backspace", "delete", "insert",
-		"left", "right", "up", "down", "home", "end", "pageup", "pagedown"} {
-		m[k] = true
+	m := map[string]bool{"esc": true, "left": true, "right": true, "up": true, "down": true, "pageup": true, "pagedown": true}
+	for _, code := range strings.Fields(nonprintingCodes) {
+		m[code] = true
 	}
-	for i := 1; i <= 35; i++ {
+	for i := 1; i <= 25; i++ {
 		m[fmt.Sprintf("f%d", i)] = true
 	}
 	return m
 }()
 
-// physicalKeys are the W3C KeyboardEvent.code names accepted inside [...].
-var physicalKeys = func() map[string]bool {
-	m := map[string]bool{}
-	for c := 'A'; c <= 'Z'; c++ {
-		m["Key"+string(c)] = true
+// physicalKeys maps the W3C KeyboardEvent.code names used inside
+// brackets to the wire codes used by client.key.
+var physicalKeys = func() map[string]string {
+	m := map[string]string{}
+	add := func(code string) { m[PhysicalCode(code)] = code }
+	for c := 'a'; c <= 'z'; c++ {
+		add("key_" + string(c))
 	}
 	for c := '0'; c <= '9'; c++ {
-		m["Digit"+string(c)] = true
-		m["Numpad"+string(c)] = true
+		add("digit_" + string(c))
 	}
 	for i := 1; i <= 25; i++ {
-		m[fmt.Sprintf("F%d", i)] = true
+		add(fmt.Sprintf("f%d", i))
 	}
-	for _, k := range []string{"Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal",
-		"IntlBackslash", "IntlRo", "IntlYen", "Minus", "Period", "Quote", "Semicolon", "Slash",
-		"AltLeft", "AltRight", "Backspace", "CapsLock", "ContextMenu", "ControlLeft", "ControlRight",
-		"Enter", "MetaLeft", "MetaRight", "ShiftLeft", "ShiftRight", "Space", "Tab", "Convert",
-		"KanaMode", "NonConvert", "Delete", "End", "Help", "Home", "Insert", "PageDown", "PageUp",
-		"ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "NumLock", "NumpadAdd", "NumpadBackspace",
-		"NumpadClear", "NumpadClearEntry", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter",
-		"NumpadEqual", "NumpadMultiply", "NumpadParenLeft", "NumpadParenRight", "NumpadSubtract",
-		"Escape", "Fn", "FnLock", "PrintScreen", "ScrollLock", "Pause"} {
-		m[k] = true
+	for k := range punctChars {
+		add(k)
+	}
+	for _, k := range []string{"intl_backslash", "intl_ro", "intl_yen"} {
+		add(k)
+	}
+	for _, code := range strings.Fields(nonprintingCodes) {
+		add(code)
 	}
 	return m
 }()
@@ -206,7 +221,7 @@ func normalizeKey(s string) (string, error) {
 
 func canonicalKeyName(k string) (string, error) {
 	if strings.HasPrefix(k, "[") && strings.HasSuffix(k, "]") && len(k) > 2 {
-		if !physicalKeys[k[1:len(k)-1]] {
+		if physicalKeys[k[1:len(k)-1]] == "" {
 			return "", fmt.Errorf("unknown physical key %q", k)
 		}
 		return k, nil
@@ -215,11 +230,11 @@ func canonicalKeyName(k string) (string, error) {
 	if len(l) == 1 && l[0] > ' ' && l[0] < 0x7f && !strings.ContainsRune(shiftedSymbols, rune(l[0])) {
 		return l, nil
 	}
-	if bindingKeyNames[l] {
-		return l, nil
-	}
 	if a, ok := keyAliases[l]; ok {
 		return a, nil
+	}
+	if bindingKeyNames[l] {
+		return l, nil
 	}
 	return "", fmt.Errorf("unknown key %q", k)
 }
@@ -232,5 +247,6 @@ const shiftedSymbols = "!@#$%^&*()_{}|:\"<?~"
 
 // keyAliases are other spellings the reference accepts for a key.
 var keyAliases = map[string]string{
+	"arrow_up": "up", "arrow_down": "down", "arrow_left": "left", "arrow_right": "right", "escape": "esc",
 	"plus": "+", "bracketleft": "[", "bracketright": "]", "page_up": "pageup", "page_down": "pagedown",
 }

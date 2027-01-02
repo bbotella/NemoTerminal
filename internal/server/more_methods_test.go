@@ -185,18 +185,18 @@ func TestBlockCreatorList(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(names, " ") != FSCreator+" "+OnboardingCreator+" "+TerminalCreator+" "+TunnelCreator {
-		t.Fatalf("creators %v, want the four, sorted", names)
+	if strings.Join(names, " ") != AudioCreator+" "+FSCreator+" "+OnboardingCreator+" "+TerminalCreator+" "+TunnelCreator+" "+ViewerCreator {
+		t.Fatalf("creators %v, want the six, sorted", names)
 	}
-	if out.Creators[2].API.Methods["format"] == nil || out.Creators[1].API.Events["step_changed"] == nil {
-		t.Errorf("terminal methods %v, onboarding events %v", out.Creators[2].API.Methods, out.Creators[1].API.Events)
+	if out.Creators[3].API.Methods["format"] == nil || out.Creators[2].API.Events["step_changed"] == nil {
+		t.Errorf("terminal methods %v, onboarding events %v", out.Creators[3].API.Methods, out.Creators[2].API.Events)
 	}
 	// The shell lists the options nemo acts on, not the reference's.
 	var shell, mine any
-	_ = json.Unmarshal(out.Creators[2].Flavors[0].Options, &shell)
+	_ = json.Unmarshal(out.Creators[3].Flavors[0].Options, &shell)
 	_ = json.Unmarshal([]byte(terminalOptionsSchema), &mine)
 	if !reflect.DeepEqual(shell, mine) {
-		t.Errorf("the shell's options schema is %s", out.Creators[2].Flavors[0].Options)
+		t.Errorf("the shell's options schema is %s", out.Creators[3].Flavors[0].Options)
 	}
 }
 
@@ -217,11 +217,11 @@ func TestHelpBlockTypes(t *testing.T) {
 		} `json:"block_types"`
 	}
 	a.call("help.all", nil, &out)
-	if len(out.BlockTypes) != 4 || out.BlockTypes[2].Creator != TerminalCreator || out.BlockTypes[3].Flavors[1] != TunnelListen {
+	if len(out.BlockTypes) != 6 || out.BlockTypes[3].Creator != TerminalCreator || out.BlockTypes[4].Flavors[1] != TunnelListen {
 		t.Fatalf("block_types %+v", out.BlockTypes)
 	}
 	found := false
-	for _, m := range out.BlockTypes[2].Methods {
+	for _, m := range out.BlockTypes[3].Methods {
 		if m.Name == "pwd" && m.Invoke.Method == TerminalCreator+".pwd" {
 			found = true
 		}

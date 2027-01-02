@@ -5,6 +5,12 @@
       "flavor": {
         "type": "string"
       },
+      "host": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "idempotency_key": {
         "type": "string"
       },

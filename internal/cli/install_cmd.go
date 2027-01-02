@@ -352,6 +352,25 @@ func goArch(m string) string {
 
 const remoteBin = `"$HOME/.local/bin/nemo"`
 
+// remoteStage runs entirely on the destination. A binary may be for
+// the right CPU but rely on a dynamic loader unavailable on that host.
+// Keep it off PATH until it passes the same-build check.
+func remoteStage(version string) string {
+	const script = `set -eu; umask 077; dir="$HOME/.local/bin"; mkdir -p "$dir"; ` +
+		`tmp=$(mktemp "$HOME/.local/bin/.nemo.new.XXXXXXXX"); trap 'rm -f -- "$tmp"' EXIT; ` +
+		`cat > "$tmp"; chmod 700 "$tmp"; ` +
+		`if ! got=$("$tmp" version); then echo "Cannot run this build. On NixOS use the static Linux archive for this CPU with --binary. Existing installation unchanged." >&2; exit 1; fi; ` +
+		`got=$(printf '%s\n' "$got" | sed '/^built: /d'); want=$(printf '%s\n' "$@"); ` +
+		`if [ "$got" != "$want" ]; then echo "Different nemo version, commit or API revision. Supply the matching build with --binary. Existing installation unchanged." >&2; exit 1; fi; ` +
+		`test ! -d "$dir/nemo"; chmod 755 "$tmp"; mv -f "$tmp" "$dir/nemo"; ` +
+		`if [ ! -e "$dir/nemo-open" ] && [ ! -L "$dir/nemo-open" ]; then ln -s nemo "$dir/nemo-open" || true; fi`
+	cmd := "sh -c " + clientShellQuote(script) + " nemo-install"
+	for _, line := range strings.Split(version, "\n") {
+		cmd += " " + clientShellQuote(line)
+	}
+	return cmd
+}
+
 type remoteInstall struct {
 	Destination string          `json:"destination"`
 	Binary      string          `json:"binary"`
@@ -385,16 +404,8 @@ func (g *globals) installRemote(cmd *cobra.Command, t *sshTarget, binary, label 
 	if _, err := os.Stat(binary); err != nil {
 		return exitErr(exitUsage, err)
 	}
-	copyCmd := `sh -c 'mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/.nemo.new" && chmod 755 "$HOME/.local/bin/.nemo.new" && mv -f "$HOME/.local/bin/.nemo.new" "$HOME/.local/bin/nemo"'`
-	if err := t.run(copyCmd, binary, true, io.Discard); err != nil {
-		return err
-	}
-	var far bytes.Buffer
-	if err := t.run(remoteBin+" version", "", false, &far); err != nil {
-		return fmt.Errorf("the nemo copied to %s does not run there (%v); is %s built for %s?", t.display, err, binary, want)
-	}
-	if theirs, mine := sameBuild(far.String()), versionText(); theirs != mine {
-		return fmt.Errorf("the nemo copied to %s reports\n%s\nbut this one is\n%s\nInstall a build of this same version with --binary", t.display, theirs, mine)
+	if err := t.run(remoteStage(versionText()), binary, true, io.Discard); err != nil {
+		return fmt.Errorf("installing %s on %s for %s: %w", binary, t.display, want, err)
 	}
 	remote := remoteBin + " server install"
 	if user {

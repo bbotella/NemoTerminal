@@ -4,8 +4,10 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -65,6 +67,9 @@ func (s *Server) restoreSessions() {
 		for _, ps := range snap.Sessions {
 			if sess := s.restoreSession(ps); sess != nil {
 				s.sessions = append(s.sessions, sess)
+				for _, b := range sess.allBlocks() {
+					b.startLua()
+				}
 			}
 		}
 	}
@@ -167,12 +172,36 @@ func (s *Server) restoreBlock(pb *persist.Block, w *Window, sess *Session) *Bloc
 	if b.created.IsZero() {
 		b.created = time.Now()
 	}
+	if dest := pb.Remote; dest != nil {
+		if dest.Host == "" || dest.HostID == "" || dest.SessionID == "" || dest.BlockID == "" {
+			return nil
+		}
+		g := s.remoteFor(sess, dest.Host)
+		if g.id != "" && (g.id != dest.SessionID || g.hostID != dest.HostID) || g.blocks[dest.BlockID] != nil {
+			return nil
+		}
+		g.id, g.hostID = dest.SessionID, dest.HostID
+		b.remote = &remoteBlock{group: g, id: dest.BlockID, ui: flavorUI(b.Creator, b.Flavor), retired: make(chan struct{})}
+		g.blocks[dest.BlockID] = b
+		return b
+	}
 	switch b.Creator {
+	case AudioCreator:
+		newAudioBlock(b)
+		return b
 	case OnboardingCreator: // ONBOARD-BLOCK-003
 		b.ob = &onboardingBlock{step: pb.Step, gen: pb.Generation}
 		return b
-	case FSCreator: // never saved (FS-BLOCK-002)
-		return nil
+	case FSCreator, ViewerCreator:
+		if s.cfg.NoFS || b.Flavor == FSFlavor {
+			return nil
+		}
+		if err := s.filePanel(b, pb.Options); err != nil {
+			if b.Flavor != BrowserFlavor || s.filePanel(b, nil) != nil {
+				return nil
+			}
+		}
+		return b
 	}
 	if b.Creator == TunnelCreator {
 		// Listening again, on a new port if it had asked for port 0
@@ -184,9 +213,33 @@ func (s *Server) restoreBlock(pb *persist.Block, w *Window, sess *Session) *Bloc
 		}
 		b.tun = t
 		t.start(b)
+		s.newPanel(b, &tunnelPanel{tun: t})
 		return b
 	}
-	opts := TerminalOptions{}
+	if b.Creator != "" && b.Creator != TerminalCreator {
+		if d := s.programIndex().flavors[b.Flavor]; d != nil && d.name == b.Creator {
+			s.external(b, sess.ID, d, pb.Options)
+			return b
+		}
+		d := s.findType(b.Flavor)
+		if d == nil {
+			s.log.Warn("saved plugin is unavailable", "flavor", b.Flavor)
+			return nil
+		}
+		var saved savedPlugin
+		if len(pb.Options) != 0 && json.Unmarshal(pb.Options, &saved) != nil {
+			return nil
+		}
+		s.newLuaPanel(b, sess.ID, d, saved.Options, saved.State)
+		return b
+	}
+	opts := TerminalOptions{theme: pb.Theme}
+	if filepath.IsAbs(pb.Shell) && isExecutable(pb.Shell) {
+		opts.Shell = pb.Shell
+	}
+	if opts.Shell == "" && os.Getenv("SHELL") != "" && !isExecutable(os.Getenv("SHELL")) {
+		opts.Shell = "/bin/sh"
+	}
 	if fi, err := os.Stat(pb.Cwd); err == nil && fi.IsDir() {
 		opts.Cwd = pb.Cwd
 	}
@@ -275,15 +328,32 @@ func (s *Server) saveSnapshot() {
 	}
 	snap := &persist.Snapshot{Generation: s.generation, SavedAt: time.Now()}
 	var cwds []snapshotPane
+	var programs []*externalBlock
 	block := func(b *Block) *persist.Block {
 		pb := &persist.Block{ID: b.ID, Label: b.Label, Creator: b.Creator, Flavor: b.Flavor, Created: b.created}
+		if x := b.external; x != nil {
+			pb.Options = x.options
+			programs = append(programs, x)
+			return pb
+		}
+		if r := b.remote; r != nil {
+			g := r.group
+			pb.Remote = &persist.Remote{Host: g.key.host, HostID: g.hostID, SessionID: g.id, BlockID: r.id}
+			return pb
+		}
 		if b.tun != nil {
 			pb.Options = b.tun.options
 		}
 		if b.ob != nil {
 			pb.Step, pb.Generation = b.ob.step, b.ob.gen
 		}
-		if b.term != nil {
+		if b.term != nil && b.term.ui != nil {
+			if saved := b.term.ui.saved.Load(); saved != nil {
+				pb.Options = *saved
+			}
+		} else if b.term != nil {
+			pb.Shell = b.term.shellPath
+			pb.Theme = b.term.theme.Load()
 			pb.Cols, pb.Rows = b.term.vt.Size()
 			cwds = append(cwds, snapshotPane{pb, b.term})
 		}
@@ -295,7 +365,7 @@ func (s *Server) saveSnapshot() {
 			return nil
 		}
 		if b := n.Block; b != nil {
-			if b.fs != nil {
+			if b.Flavor == FSFlavor {
 				return nil // its split gives way to the other side (FS-BLOCK-002)
 			}
 			return &persist.Node{Block: block(b)}
@@ -331,6 +401,7 @@ func (s *Server) saveSnapshot() {
 	}
 	dir := s.snapDir
 	s.mu.Unlock()
+	snapshotPrograms(programs)
 	// Directories are read without the lock: it can take a process lookup.
 	dirs := snapshotCwds(cwds)
 	for _, p := range cwds {

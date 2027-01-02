@@ -174,7 +174,7 @@ func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Err
 		case n.BlockID != "":
 			return &Node{Block: have[n.BlockID]}, nil
 		case n.Block != nil:
-			b, perr := s.newLayoutBlock(sess, n.Block.Flavor, n.Block.Options, n.Block.Label)
+			b, perr := s.newLayoutBlock(c, sess, n.Block.Flavor, n.Block.Options, n.Block.Label)
 			if perr != nil {
 				return nil, perr
 			}
@@ -193,7 +193,13 @@ func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Err
 		before.parent, after.parent = sn, sn
 		return sn, nil
 	}
+	delta := max(0, newCount-len(others))
+	if err := s.reserveBlocks(delta); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
 	root, perr := build(req.Layout)
+	s.reservedBlocks -= delta
 	if perr != nil {
 		for _, b := range created {
 			b.end()
@@ -221,7 +227,7 @@ func (s *Server) mApplyLayout(c *conn, payload json.RawMessage) (any, *proto.Err
 	s.announceBlocks(sess, c, created)
 	rev := s.bump(sess)
 	for _, b := range others {
-		s.emit(sess, "block_closed", o("block_id", b.ID))
+		s.emit(sess, "block_closed", b.eventFields("request"))
 		b.end()
 	}
 	s.mu.Unlock()

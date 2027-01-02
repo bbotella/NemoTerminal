@@ -21,7 +21,10 @@
         }
       },
       "type": "object"
-    }
+    },
+    "ui": [
+      "terminal"
+    ]
   },
   {
     "flavor": "com.superlogical.tunnel.listen",
@@ -48,6 +51,9 @@
         }
       },
       "type": "object"
-    }
+    },
+    "ui": [
+      "terminal"
+    ]
   }
 ]

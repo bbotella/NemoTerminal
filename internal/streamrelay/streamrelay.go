@@ -93,6 +93,13 @@ const (
 // side; the socket's end of file is sent as an empty message. It closes
 // the socket, not the stream.
 func Relay(ctx context.Context, ws *websocket.Conn, nc net.Conn) Outcome {
+	return RelayMeasured(ctx, ws, nc, nil)
+}
+
+// RelayMeasured optionally counts successful writes to the stream
+// (download) and to the socket (upload). Both directions can report
+// simultaneously. No data buffer is shared with the observer.
+func RelayMeasured(ctx context.Context, ws *websocket.Conn, nc net.Conn, report func(down, up int)) Outcome {
 	defer nc.Close()
 	sockbuf.Grow(nc)
 	type end struct {
@@ -122,7 +129,12 @@ func Relay(ctx context.Context, ws *websocket.Conn, nc net.Conn) Outcome {
 				n, rerr := mr.Read(buf)
 				if n > 0 {
 					got += n
-					if _, werr = nc.Write(buf[:n]); werr != nil {
+					var written int
+					written, werr = nc.Write(buf[:n])
+					if report != nil && written > 0 {
+						report(0, written)
+					}
+					if werr != nil {
 						break
 					}
 				}
@@ -160,6 +172,9 @@ func Relay(ctx context.Context, ws *websocket.Conn, nc net.Conn) Outcome {
 				if werr := ws.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
 					ends <- end{false, werr}
 					return
+				}
+				if report != nil {
+					report(n, 0)
 				}
 			}
 			if err == io.EOF {

@@ -36,10 +36,10 @@ name is `not_found` `the configuration file defines no action "NAME"`. `server` 
 ### LUA-ACTION-003: What an action can do
 Verification: unit
 Inside `run`: `rex.call` and `rex.session.*`/`rex.client.*`/`rex.block.call` call the API in-process for
-the invoking connection, `rex.session.*` filling `session_id` from `ctx` and `rex.client.*` filling
+the invoking connection. As of LUA-SCOPE-001, server configuration callbacks may address other sessions as well, without attaching the invoking client, with `rex.session.*` filling `session_id` from `ctx` and `rex.client.*` filling
 `client_id`; failed calls return `nil, MESSAGE`. `rex.client.queue(name, args?)` adds to
 `client_actions`. `rex.invoke(name, args?)` runs another config action with the same context (at most
-16 deep) and returns `result` or `nil, err`. `rex.ui.*` return `nil, "no_client"`. An action cannot call
+16 deep) and returns `result` or `nil, err`. `rex.ui.*` prompt an available app and return `nil, "no_client"` when none is present. An action cannot call
 `client.action`, `server.config_reload` or `client.set_script` through `rex.call`; such a call returns
 `nil, "METHOD cannot be called from an action; use rex.invoke"` (nemo-choice: they would re-enter the
 config).

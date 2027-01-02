@@ -1,9 +1,5 @@
 # covers: LUA-BLOCK-001 LUA-BLOCK-002 LUA-BLOCK-003 LUA-BLOCK-004 LUA-CALL-003
-# rex.block gives back a handle bound to a single block, found the way -b finds one. The
-# requirements come from the reference's documentation: Rex 1.0.1 has no
-# rex.block, so nothing can be recorded from it and the scenario runs only
-# against nemo's server (nemo, and rex-cli for the action part).
-[impl:rex] skip 'Rex 1.0.1 has no rex.block handles'
+# A handle stays bound to its block even after the label changes.
 
 cli new work
 cli do -s work handles
@@ -11,7 +7,7 @@ stdout '"same":true'
 stdout '"session_ok":true'
 stdout '"columns":80'
 stdout '"rows":24'
-stdout '"miss":"block target \\"nope\\" not found'
+stdout '"miss":"no block matches \\"nope\\"'
 stdout '"wrong":"[^"]+"'
 
 # Renaming the block leaves the handle working (the handle keeps its ID).

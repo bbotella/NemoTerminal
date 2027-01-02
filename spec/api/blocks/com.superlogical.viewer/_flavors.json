@@ -1,0 +1,32 @@
+[
+  {
+    "drop": [
+      "file",
+      "directory",
+      "text/plain"
+    ],
+    "flavor": "com.superlogical.viewer.file",
+    "name": "file",
+    "open": [
+      {
+        "many": true,
+        "rank": "fallback",
+        "types": [
+          "*/*"
+        ]
+      }
+    ],
+    "options_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ui": [
+      "terminal"
+    ]
+  }
+]

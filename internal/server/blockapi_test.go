@@ -43,8 +43,8 @@ func TestTerminalAPIMethods(t *testing.T) {
 	if err := json.Unmarshal(raw, &api); err != nil {
 		t.Fatal(err)
 	}
-	if len(api.Methods) != 20 {
-		t.Errorf("%d methods, want the reference's 20", len(api.Methods))
+	if len(api.Methods) != 22 {
+		t.Errorf("%d methods, want 22", len(api.Methods))
 	}
 	for name, m := range api.Methods {
 		want := "description,input_schema,output_schema"
@@ -99,7 +99,7 @@ func TestBlockTypesHelpSchemas(t *testing.T) {
 		Flavors []string                     `json:"flavors"`
 		Methods []map[string]json.RawMessage `json:"methods"`
 	}
-	if err := json.Unmarshal(raw, &bts); err != nil || len(bts) != 4 {
+	if err := json.Unmarshal(raw, &bts); err != nil || len(bts) != 6 {
 		t.Fatalf("block types: %v %s", err, raw)
 	}
 	var all []map[string]json.RawMessage
@@ -114,7 +114,7 @@ func TestBlockTypesHelpSchemas(t *testing.T) {
 			t.Errorf("method %s lacks a schema or invoke", m["name"])
 		}
 		name := strings.Trim(string(m["name"]), `"`)
-		if (m["actions"] != nil) != (name == "clear" || name == "reset") {
+		if (name == "clear" || name == "reset" || name == "select_next" || name == "toggle_hex") && m["actions"] == nil || name == "write" && m["actions"] != nil {
 			t.Errorf("method %s: actions %s", name, m["actions"])
 		}
 	}

@@ -29,6 +29,7 @@ var layoutMethods = map[string]handler{
 	"session.move_window":           (*Server).mMoveWindow,
 	"session.transfer_window":       (*Server).mTransferWindow,
 	"session.move":                  (*Server).mSessionMove,
+	"server.focus_history.reverse":  (*Server).mFocusHistoryReverse,
 	"focus_history.reverse":         (*Server).mFocusHistoryReverse,
 }
 
@@ -199,7 +200,19 @@ func (s *Server) mFocusDirection(c *conn, payload json.RawMessage) (any, *proto.
 			f = p.r
 		}
 	}
-	id := pickDirection(panes, w.Focused, f, req.Direction, req.Wrap)
+	var id string
+	if c != nil && c.revision > 31 {
+		history := s.layout.history[c.principal.UID]
+		visits := make([]paneVisit, 0, len(history))
+		for i := len(history) - 1; i >= 0; i-- {
+			if history[i].session == sess.ID {
+				visits = append(visits, paneVisit{block: history[i].block})
+			}
+		}
+		id = adjacent(panes, w.Focused, f, req.Direction, req.Wrap, visits)
+	} else {
+		id = pickDirection(panes, w.Focused, f, req.Direction, req.Wrap)
+	}
 	if id == "" {
 		return s.unchanged(sess)
 	}
@@ -861,7 +874,7 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	srcRev := s.bumpTree(src)
 	for _, b := range blocks {
 		b.owner, b.lostFrom, b.queue, b.lostWait = nil, nil, nil, nil
-		s.emit(src, "block_closed", o("block_id", b.ID))
+		s.emit(src, "block_closed", b.eventFields("request"))
 	}
 	// Join the destination.
 	w.sess = dst
@@ -873,13 +886,19 @@ func (s *Server) mTransferWindow(c *conn, payload json.RawMessage) (any, *proto.
 	}
 	for _, b := range blocks {
 		if b.term != nil {
+			if b.term.ui != nil {
+				if m, ok := b.term.ui.model.(*luaPanel); ok {
+					m.move(dst.ID)
+				}
+			}
 			s.agent.terminalMoved(b.ID, dst.ID) // FWD-AGENT-003
 		}
-		s.emit(dst, "block_created", o("block_id", b.ID))
+		s.emit(dst, "block_created", b.eventFields(""))
 		if c != nil && dst.clients[c] {
 			b.owner, b.lostFrom, b.lastOwner = c, nil, c.id
 			s.emit(dst, "block_owner_changed", o("block_id", b.ID, "owner", c.id, "reason", "create"))
 		}
+		s.syncOwnerKeys(b)
 	}
 	s.emit(dst, "window_created", o("window_id", w.ID, "label", w.Label))
 	if (req.Focus != nil && *req.Focus) || dst.Active == "" {
@@ -1037,3 +1056,67 @@ func (s *Server) mFocusHistoryReverse(c *conn, payload json.RawMessage) (any, *p
 }
 
 // ---- window scope ----------------------------------------------------------------
+
+// Prefer panes sharing an edge. In a floating layout there need not be
+// one. In that case the nearest pane in the given direction is eligible.
+// Focus history belongs to the calling principal, not the whole server.
+func adjacent(panes []paneRect, self string, f rect, dir string, wrap bool, visits []paneVisit) string {
+	const eps = 1e-8
+	axis := 0
+	if dir == "up" || dir == "down" {
+		axis = 1
+	}
+	across := 1 - axis
+	negative := dir == "left" || dir == "up"
+	rank := make(map[string]int, len(visits))
+	for i, v := range visits {
+		rank[v.block] = len(visits) - i
+	}
+	for {
+		best := ""
+		bestTouches := false
+		bestD := math.Inf(1)
+		bestLayer := -1
+		for _, p := range panes {
+			if p.id == self {
+				continue
+			}
+			gap := p.r[axis] - f[axis] - f[axis+2]
+			if negative {
+				gap = f[axis] - p.r[axis] - p.r[axis+2]
+			}
+			if gap < -eps {
+				continue
+			}
+			overlap := min(f[across]+f[across+2], p.r[across]+p.r[across+2]) - max(f[across], p.r[across])
+			touches := gap <= eps && overlap > eps
+			dx, dy := p.r[0]-f[0], p.r[1]-f[1]
+			dist := dx*dx + dy*dy
+			better := false
+			switch {
+			case touches != bestTouches:
+				better = touches
+			case touches && rank[p.id] != rank[best]:
+				better = rank[p.id] > rank[best]
+			case math.Abs(dist-bestD) > eps:
+				better = dist < bestD
+			case rank[p.id] != rank[best]:
+				better = rank[p.id] > rank[best]
+			default:
+				better = p.layer >= bestLayer
+			}
+			if better {
+				best, bestTouches, bestD, bestLayer = p.id, touches, dist, p.layer
+			}
+		}
+		if best != "" || !wrap {
+			return best
+		}
+		if negative {
+			f[axis]++
+		} else {
+			f[axis]--
+		}
+		wrap = false
+	}
+}

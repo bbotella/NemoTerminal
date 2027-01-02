@@ -77,21 +77,45 @@
               "label": "c",
               "creator_name": "com.superlogical.terminal",
               "flavor": "com.superlogical.terminal.shell",
-              "host_id": "<uuid:1>"
+              "host_id": "<uuid:1>",
+              "ui": [
+                "terminal"
+              ],
+              "drop": [
+                "file",
+                "directory",
+                "text/plain"
+              ]
             },
             {
               "block_id": "<block:2>",
               "label": "a",
               "creator_name": "com.superlogical.terminal",
               "flavor": "com.superlogical.terminal.shell",
-              "host_id": "<uuid:1>"
+              "host_id": "<uuid:1>",
+              "ui": [
+                "terminal"
+              ],
+              "drop": [
+                "file",
+                "directory",
+                "text/plain"
+              ]
             },
             {
               "block_id": "<block:3>",
               "label": "b",
               "creator_name": "com.superlogical.terminal",
               "flavor": "com.superlogical.terminal.shell",
-              "host_id": "<uuid:1>"
+              "host_id": "<uuid:1>",
+              "ui": [
+                "terminal"
+              ],
+              "drop": [
+                "file",
+                "directory",
+                "text/plain"
+              ]
             }
           ]
         }

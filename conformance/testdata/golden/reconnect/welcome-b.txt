@@ -9,6 +9,9 @@
     "reconnect_token": "<token>",
     "resumed": true
   },
+  "features": [
+    "device_policy"
+  ],
   "api_revision": 31,
-  "api_server_revision": 31
+  "api_server_revision": 77
 }

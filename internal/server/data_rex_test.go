@@ -444,3 +444,41 @@ func TestRexStreamEndsOnDetach(t *testing.T) {
 		t.Errorf("a ticket of a detached client: %d %q (%v)", code, reason, err)
 	}
 }
+
+// covers: TERM-PANELMODE-001
+func TestPanelInputEncoding(t *testing.T) {
+	c := dial(t, startServer(t, nil))
+	sid := c.createSession("input", cmdBlock("/bin/cat")).SessionID
+	var made struct {
+		ID string `json:"block_id"`
+	}
+	c.call("session.new_block", o("session_id", sid, "flavor", BrowserFlavor,
+		"options", o("working_dir", t.TempDir())), &made)
+	method := func(name string, args obj, out any) {
+		t.Helper()
+		c.call("block.method", o("session_id", sid, "block_id", made.ID, "method", name, "args", args), out)
+	}
+	// Activate the screen and read the first frame's negotiated modes.
+	method("write", o("data", "R"), nil)
+	var frame struct{ Content string }
+	method("format", o("format", "vt", "extra_kitty_keyboard", true, "extra_modes", true), &frame)
+	for _, seq := range []string{"\x1b[=31;1u", "\x1b[?7l", "\x1b[?2031h", "\x1b[?2004h"} {
+		if !strings.Contains(frame.Content, seq) {
+			t.Errorf("mode %q missing", seq)
+		}
+	}
+	for _, tc := range []struct {
+		key  string
+		want int
+	}{
+		{"n", 21}, {"shift+j", 24}, {"space", 18}, {"ctrl+a", 16}, {"up", 16}, {"tab", 12}, {"backspace", 16}, {"esc", 14},
+	} {
+		var out struct {
+			Written int `json:"bytes_written"`
+		}
+		method("input", o("parts", []any{o("key", tc.key)}), &out)
+		if out.Written != tc.want {
+			t.Errorf("%s wrote %d bytes, want %d", tc.key, out.Written, tc.want)
+		}
+	}
+}

@@ -5,6 +5,9 @@
       "block_id": {
         "type": "string"
       },
+      "channel_nonce": {
+        "type": "string"
+      },
       "data_ref_id": {
         "type": "string"
       },

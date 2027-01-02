@@ -1,0 +1,61 @@
+# covers: TREE-EXIT-001 TREE-M-CLOSE-001
+# Drive a real PTY exit. A client subscribing to the session can own a
+# specific block. An ordinary CLI invocation does not hold that ownership.
+
+cli new panefree --json --shell=none -- /bin/sh -c 'read x'
+stdoutvar FIRST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar SID '"(session:[0-9a-f-]+)"'
+cli split -s panefree -b $FIRST --json --shell=none -- /bin/sleep 60
+stdoutvar SECOND '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s panefree -b $SECOND --json --shell=none -- /bin/sleep 60
+stdoutvar LAST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli focus -s panefree $FIRST
+cli send-key -s panefree -b $FIRST enter
+until 10s '"focused_block_id": *"'$SECOND'"' cli api call -s panefree session.view
+cli api call -s panefree session.view
+! stdout $FIRST
+
+cli new tabfree --json --shell=none -- /bin/sh -c 'read x'
+stdoutvar FIRST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar SID '"(session:[0-9a-f-]+)"'
+cli window new -s tabfree two --json --shell=none -- /bin/sleep 60
+stdoutvar SECOND '"window_id": *"(window:[0-9a-f-]+)"'
+cli window new -s tabfree three --json --shell=none -- /bin/sleep 60
+stdoutvar LAST '"window_id": *"(window:[0-9a-f-]+)"'
+cli focus -s tabfree $FIRST
+cli send-key -s tabfree -b $FIRST enter
+until 10s '"active_window_id": *"'$SECOND'"' cli api call -s tabfree session.view
+cli api call -s tabfree session.view
+! stdout $FIRST
+
+cli new paneowned --json --shell=none -- /bin/sh -c 'read x'
+stdoutvar FIRST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar SID '"(session:[0-9a-f-]+)"'
+cli split -s paneowned -b $FIRST --json --shell=none -- /bin/sleep 60
+stdoutvar SECOND '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+cli split -s paneowned -b $SECOND --json --shell=none -- /bin/sleep 60
+stdoutvar LAST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+ctl open paneowned
+ctl call paneowned session.attach '{"session_id":"'$SID'"}'
+ctl call paneowned session.own_block '{"session_id":"'$SID'","block_ids":["'$FIRST'"],"mode":"take"}'
+cli focus -s paneowned $FIRST
+cli send-key -s paneowned -b $FIRST enter
+until 10s '"focused_block_id": *"'$LAST'"' cli api call -s paneowned session.view
+cli api call -s paneowned session.view
+! stdout $FIRST
+
+cli new tabowned --json --shell=none -- /bin/sh -c 'read x'
+stdoutvar FIRST '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
+stdoutvar SID '"(session:[0-9a-f-]+)"'
+cli window new -s tabowned two --json --shell=none -- /bin/sleep 60
+stdoutvar SECOND '"window_id": *"(window:[0-9a-f-]+)"'
+cli window new -s tabowned three --json --shell=none -- /bin/sleep 60
+stdoutvar LAST '"window_id": *"(window:[0-9a-f-]+)"'
+ctl open tabowned
+ctl call tabowned session.attach '{"session_id":"'$SID'"}'
+ctl call tabowned session.own_block '{"session_id":"'$SID'","block_ids":["'$FIRST'"],"mode":"take"}'
+cli focus -s tabowned $FIRST
+cli send-key -s tabowned -b $FIRST enter
+until 10s '"active_window_id": *"'$LAST'"' cli api call -s tabowned session.view
+cli api call -s tabowned session.view
+! stdout $FIRST

@@ -1,5 +1,5 @@
 # covers: LAYOUT-FOCUS-002 TREE-LAYER-005
-# Wrap toward two floating panes at the same bounds.
+# Wrap toward two floating panes at the same bounds. Prefer the one last visited.
 cli new work --shell=none --json -- /bin/sleep 60
 stdoutvar A '"block_ids": *\[\s*"(block:[0-9a-f-]+)"'
 cli split -s work --shell=none --json -- /bin/sleep 60
@@ -13,4 +13,4 @@ stdoutvar LB '"(layer:[0-9a-f-]+)"'
 cli focus -s work $A
 cli focus -s work right --wrap
 cli api call -s work session.view
-stdout '"focused_block_id": *"'$B'"'
+stdout '"focused_block_id": *"'$C'"'

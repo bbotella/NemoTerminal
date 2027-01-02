@@ -1,0 +1,99 @@
+{
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "at": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "items": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "size": {
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.drop"
+  },
+  "name": "drop",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "send": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "integer"
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "ref"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "type": "object"
+  }
+}

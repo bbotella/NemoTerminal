@@ -51,6 +51,11 @@ func (u *UI) mouse(m keyenc.Mouse) {
 		u.drag = drag{}
 		return
 	}
+	// A fresh press ends a stale drag if a release was lost while the
+	// terminal switched its reporting mode.
+	if !m.Release && !m.Motion && !m.Wheel() {
+		u.drag = drag{}
+	}
 	switch u.drag.kind {
 	case dragProgram:
 		u.toProgram(u.drag.pane, m, true)
@@ -128,6 +133,10 @@ func (u *UI) paneClick(p layout.Pane, m keyenc.Mouse) {
 	}
 	mo := pn.Modes()
 	if mo.Mouse != 0 && !m.Shift {
+		if !m.Wheel() {
+			u.pendingSel = drag{}
+			u.leaveScroll()
+		}
 		u.focus(p.BlockID)
 		u.toProgram(p.BlockID, m, false)
 		if !m.Wheel() && mo.Mouse != 9 {

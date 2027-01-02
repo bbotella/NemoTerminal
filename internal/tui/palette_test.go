@@ -6,6 +6,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
 // windowsOf counts the active window's panes on the server.
@@ -107,4 +109,32 @@ func TestFinders(t *testing.T) {
 	h.waitText("Panes")
 	h.send("logs\r")
 	h.waitFor("the pane in logs", func(string) bool { v := h.view(); return v.ActiveWindowID == v.Windows[1].WindowID })
+}
+
+// covers: TUI-PREVIEW-001
+func TestActionCreator(t *testing.T) {
+	u := &UI{}
+	w := clientcore.ViewWindow{WindowID: "w", Focused: "file", Layers: []clientcore.ViewLayer{{Blocks: []clientcore.ViewBlock{
+		{BlockID: "shell", CreatorName: "com.superlogical.terminal"},
+		{BlockID: "file", CreatorName: "com.superlogical.viewer"},
+		{BlockID: "custom", Flavor: "org.example.test.counter"},
+	}}}}
+	u.st.View = &clientcore.View{ActiveWindowID: "w", Windows: []clientcore.ViewWindow{w}}
+	reset := ActionInfo{Name: "com.superlogical.terminal.reset", Kind: "block"}
+	move := ActionInfo{Name: "com.superlogical.viewer.down", Kind: "block"}
+	custom := ActionInfo{Name: "org.example.test.next", Kind: "block"}
+	for _, tc := range []struct {
+		id     string
+		action ActionInfo
+		want   bool
+	}{
+		{"shell", reset, true}, {"file", reset, false}, {"custom", reset, false}, {"file", move, true}, {"shell", move, false},
+		{"custom", custom, true}, {"file", ActionInfo{Name: "demo", Kind: "lua"}, true},
+		{"file", ActionInfo{Name: "com.superlogical.viewer.shortcuts", Kind: "block", NoPalette: true}, false},
+	} {
+		u.st.View.Windows[0].Focused = tc.id
+		if got := tc.action.inPalette(u.focusedCreator()); got != tc.want {
+			t.Errorf("%s on %s: %v", tc.action.Name, tc.id, got)
+		}
+	}
 }

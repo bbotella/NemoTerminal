@@ -1,0 +1,11 @@
+# covers: OPS-PREVIEW-001 CLI-PREVIEW-001 CLI-POLICY-001
+# A read never starts an instance. An explicit check uses the test socket.
+exec $NEMO_TEST_CLI server device-policy --json
+stdout '"remote_access"'
+stdout '"websocket_origins"'
+stdout '"stores"'
+cli server device-policy --check --json
+stdout '"applies_policy": true'
+cli server status --json
+stdout '"device_policy"'
+stdout '"you"'

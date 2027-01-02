@@ -21,9 +21,14 @@ var methodDescriptions = map[string]string{
 	"client.set_label":              "Rename this connection's client.",
 	"client.set_script":             "Install or remove this connection's Lua script on a client.",
 	"data.connect":                  "Open a byte stream on the data socket for a ticket.",
+	"server.focus_history.reverse":  "Return to a previously focused pane.",
 	"focus_history.reverse":         "Walk the focus history backwards to an earlier pane.",
 	"help.all":                      "Describe every method, block type and schema this server offers.",
 	"server.config_reload":          "Read the config file again and apply it.",
+	"server.plugin_restart":         "Reload one registered block plugin.",
+	"session.prompt":                "Ask the client that invoked this block for text or choices.",
+	"session.cancel_prompt":         "Withdraw a question from the block that asked it.",
+	"server.diagnostics":            "Sample session, terminal and runtime resource use.",
 	"server.status":                 "Report the server's version, uptime and counts.",
 	"server.stop":                   "Shut the server down, ending every program.",
 	"server.version":                "Report the server's version.",
@@ -56,6 +61,7 @@ var methodDescriptions = map[string]string{
 	"session.move_window":           "Change a window's place among its siblings.",
 	"session.new_block":             "Start a block that no window shows yet.",
 	"session.new_split":             "Split a pane or window and start a block in the new part.",
+	"session.open_items":            "Open files and folders using a compatible viewer.",
 	"session.new_window":            "Open a window with a layout of new blocks.",
 	"session.new_layer":             "Open a floating layer of new blocks over a window.",
 	"session.close_layer":           "Close a floating layer and end its blocks.",
@@ -82,6 +88,14 @@ var methodDescriptions = map[string]string{
 // blockMethodDescriptions are nemo's summaries of the terminal block's
 // methods, keyed by short name (SRV-API-003).
 var blockMethodDescriptions = map[string]string{
+	"input":                  "Send ordered text, pasted text and keys in one terminal write.",
+	"drop":                   "Deliver files or text to the block.",
+	"selected":               "Return the paths selected in this directory.",
+	"menu":                   "List actions available at a particular position.",
+	"drag":                   "Prepare selected entries for transfer.",
+	"shortcuts":              "Inspect or dismiss this block's keyboard shortcuts.",
+	"open":                   "Load the item at the requested index.",
+	"status":                 "Report the state of this audio device.",
 	"blob_read":              "Return a piece of a stored blob.",
 	"capture":                "Return the screen and scrollback as text.",
 	"clear":                  "Empty the screen and the scrollback.",
@@ -134,12 +148,21 @@ func methodDescription(creator, method string) string {
 	if d, ok := otherMethodDescriptions[creator][method]; ok {
 		return d
 	}
-	return blockMethodDescriptions[method]
+	if desc := blockMethodDescriptions[method]; desc != "" {
+		return desc
+	}
+	return actionTitle(method) + "."
 }
 
 // creatorText are nemo's titles and descriptions of the block types and
 // their flavors, for block_creator.list (SRV-CREATOR-001).
 var creatorText = map[string]struct{ title, description string }{
+	BrowserFlavor:       {"File Browser", "Browse files and open them in another block."},
+	ViewerCreator:       {"Viewer", "Inspect files in several formats."},
+	ViewerFlavor:        {"File Viewer", "Read a file with text, table, hex and structured views."},
+	AudioCreator:        {"Audio", "Connect client audio devices to a session."},
+	MicrophoneFlavor:    {"Microphone", "Route an input device to the session."},
+	SpeakerFlavor:       {"Speaker", "Receive output from the session."},
 	FSCreator:           {"Files", "Handles on the server's files, for copying them to and from clients."},
 	FSFlavor:            {"Filesystem", "Reads and writes files on the server's machine for a client."},
 	OnboardingCreator:   {"Onboarding", "A walkthrough's place, which a graphical client draws."},

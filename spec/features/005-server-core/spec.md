@@ -80,7 +80,7 @@ on this machine, stored in the state directory), `started_at` (RFC 3339 UTC), `e
 ### SRV-VERSION-001: server.version
 Verification: diff
 `server.version` returns `{"rex_version":V,"platform":"GOOS_GOARCH","commit":C,"built_at":T,"dirty":B,
-"api_revision":31}`. nemo reports its own version in `rex_version`, a field name kept for compatibility, and
+"api_revision":77}`. nemo reports its own version in `rex_version`, a field name kept for compatibility, and
 adds `"nemo_version":V` (nemo-extension).
 
 ### SRV-WHOAMI-001: server.whoami
@@ -284,7 +284,6 @@ names the path, its length and the limit:
 
 ### CLI-STUB-001: Commands the reference has not implemented
 Verification: conformance
-`block new FLAVOR` and `block stream BLOCK [DATA_REF]` are listed but not implemented in the reference:
-whatever their arguments, they fail with `command "nemo block new" is not implemented` (or `stream`) and
-exit 1. nemo does the same. `session.new_block`, which a working `block new` would call, makes blocks that
-live outside any window; nemo has it (TREE-DETACHED-001).
+The CLI MUST keep the placeholder for `block stream BLOCK [DATA_REF]` (exit 1).
+Revision 77 replaces the former `block new` placeholder with CLI-PREVIEW-001.
+The standalone API method `session.new_block` still creates a detached block.

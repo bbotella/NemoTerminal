@@ -1,0 +1,27 @@
+# covers: LUA-SCOPE-001 TREE-ATTACH-004
+cli new other -- cat
+cli ls -q
+stdoutvar SID
+cli new first -- cat
+cli send-key -s first ctrl+g
+
+ctl open app
+! ctl call app session.view '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+ctl call app client.action '{"action":"see"}'
+stdout '"result": "other"'
+! ctl call app session.view '{"session_id":"'$SID'"}'
+stdout '"code": "conflict"'
+
+-- init.lua --
+local function see()
+ for _,s in ipairs(rex.call("session.list").sessions)do
+  if s.label=="other" then
+   local r,e=rex.session.view{session_id=s.session_id}
+   return r and r.label or e
+  end
+ end
+ return "not found"
+end
+rex.action{name="see",title="See",run=see}
+rex.bind("ctrl+g", function() assert(see()=="other","cross session error"); return true end)

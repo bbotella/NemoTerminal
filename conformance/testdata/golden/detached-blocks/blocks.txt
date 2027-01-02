@@ -1,3 +1,3 @@
-WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  OWNER
-1       ######  com.superlogical.terminal.shell  shell  placed     -
--       ######  com.superlogical.terminal.shell  bg     detached   -
+WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  STATE    OWNER
+1       ######  com.superlogical.terminal.shell  shell  placed     running  -
+-       ######  com.superlogical.terminal.shell  bg     detached   running  -

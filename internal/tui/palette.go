@@ -121,7 +121,11 @@ type paletteEntry struct {
 // (init.lua's, the panes').
 func (u *UI) palette() {
 	keys := map[string][]string{}
+	creator := u.focusedCreator()
 	for _, b := range u.keymap.Bindings {
+		if b.BlockType != "" && b.BlockType != creator {
+			continue
+		}
 		if b.Mode == "" && len(b.Args) == 0 {
 			keys[b.Action] = append(keys[b.Action], strings.Join(b.Keys, " "))
 		}
@@ -147,6 +151,17 @@ func (u *UI) palette() {
 		add(a.Name, a.Title, a.Description, a.Category, "", paletteEntry{name: a.Name, ui: a, schema: schema})
 	}
 	for _, a := range u.keymap.Entries {
+		if !a.inPalette(creator) {
+			continue
+		}
+		if len(a.Keys) > 0 {
+			keys[a.Name] = nil
+			for _, k := range a.Keys {
+				if len(k.Args) == 0 {
+					keys[a.Name] = append(keys[a.Name], k.Key)
+				}
+			}
+		}
 		add(a.Name, a.Title, a.Description, a.Category, a.Keywords, paletteEntry{name: a.Name, schema: a.Args})
 	}
 	rank := map[string]int{}
@@ -433,4 +448,30 @@ func (u *UI) sessionChanged() {
 	u.drag = drag{}
 	u.sideSel = -1
 	u.leaveScroll()
+}
+
+func (a ActionInfo) inPalette(creator string) bool {
+	if a.NoPalette {
+		return false
+	}
+	if a.Kind != "block" {
+		return true
+	}
+	i := strings.LastIndexByte(a.Name, '.')
+	return i > 0 && a.Name[:i] == creator
+}
+
+func (u *UI) focusedCreator() string {
+	v := u.st.View
+	if v == nil {
+		return ""
+	}
+	w, _ := v.Window(v.ActiveWindowID)
+	id := u.focused()
+	for _, l := range w.Layers {
+		if b := viewBlock(l, id); b != nil {
+			return b.Creator()
+		}
+	}
+	return ""
 }

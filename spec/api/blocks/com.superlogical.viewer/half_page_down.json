@@ -1,0 +1,21 @@
+{
+  "actions": [
+    {
+      "name": "half_page_down",
+      "no_palette": true,
+      "repeats": true
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.half_page_down"
+  },
+  "name": "half_page_down",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

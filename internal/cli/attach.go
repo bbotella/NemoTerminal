@@ -109,7 +109,16 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 	// bindings in the config, they are matched first (ATTACH-KEYS-001).
 	router := &keyRouter{c: c, d: d, sessionID: t.SessionID, blockID: t.BlockID}
 	kctx, kcancel := context.WithTimeout(ctx, g.timeout)
+	var desc struct {
+		Block clientcore.ViewBlock `json:"block"`
+	}
+	if c.Call(kctx, "session.describe_block", map[string]string{"session_id": t.SessionID, "block_id": t.BlockID}, &desc) == nil {
+		router.creator = desc.Block.Creator()
+	}
 	router.m = fetchKeymap(kctx, c)
+	if router.m != nil {
+		router.m.SetBlockType(router.creator)
+	}
 	kcancel()
 	keymaps := make(chan *keymatch.Matcher)
 	go watchKeymap(ctx, c, keymaps)

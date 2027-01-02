@@ -1,0 +1,15 @@
+# covers: PROTO-PREVIEW-001 TREE-UI-001
+cli new previews --shell=none -- /bin/sleep 120
+cli block ls -s previews --json
+stdout '"layer_id"'
+stdout '"terminal"'
+stdout '"text/plain"'
+cli block types --json
+stdout '"com.superlogical.fs.browser"'
+stdout '"com.superlogical.viewer.file"'
+stdout '"action": *"open_entry"'
+stdout '"repeats": *true'
+cli actions --json
+stdout 'com.superlogical.fs.rename'
+stdout 'com.superlogical.viewer.toggle_inspector'
+stdout 'com.superlogical.terminal.input'

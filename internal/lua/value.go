@@ -38,6 +38,9 @@ func toGo(v lua.LValue, seen map[*lua.LTable]bool) (any, error) {
 	case lua.LString:
 		return string(x), nil
 	case *lua.LUserData:
+		if _, ok := x.Value.(jsonNull); ok {
+			return nil, nil
+		}
 		if h := handleOf(x); h != nil {
 			return h.id, nil // a block handle stands for its ID (LUA-BLOCK-003)
 		}
@@ -47,6 +50,9 @@ func toGo(v lua.LValue, seen map[*lua.LTable]bool) (any, error) {
 		}
 		seen[x] = true
 		defer delete(seen, x)
+		if w := weakOf(x); w != nil {
+			x = w.snapshot()
+		}
 		n := 0
 		isArray := true
 		count := 0
@@ -60,6 +66,11 @@ func toGo(v lua.LValue, seen map[*lua.LTable]bool) (any, error) {
 			}
 			isArray = false
 		})
+		if count == 0 {
+			if mt, ok := x.Metatable.(*lua.LTable); ok && mt.RawGetString("__nemo_array") == lua.LTrue {
+				return []any{}, nil
+			}
+		}
 		if isArray && count > 0 && n == count {
 			out := make([]any, 0, n)
 			for i := 1; i <= n; i++ {

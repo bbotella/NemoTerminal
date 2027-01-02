@@ -101,7 +101,7 @@ local r, e = rex.call("session.list")
 assert(r == nil and e:match("no client in scope"))
 local v, e2 = rex.session.view{}
 assert(v == nil)
-assert(rex.sleep == nil and rex.wait == nil and rex.args == nil and rex.session_id == nil)
+assert(type(rex.sleep) == "function" and rex.wait == nil and rex.args == nil and rex.session_id == nil)
 assert(rex.exec ~= nil and rex.layout ~= nil)
 `)
 	if c.Failed {

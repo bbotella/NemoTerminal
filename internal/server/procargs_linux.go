@@ -9,13 +9,15 @@ import (
 	"strings"
 )
 
-// procArgv returns a process's command line, or nil if it cannot be read.
-func procArgv(pid int) []string {
+// procLaunch reads argv and the initial PATH. No other variable escapes.
+func procLaunch(pid int) ([]string, []string) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	if err != nil || len(b) == 0 {
-		return nil
+		return nil, []string{}
 	}
-	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+	env, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	defer clear(env)
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), launchPath(env)
 }
 
 // procParent returns a process's parent pid, or 0.

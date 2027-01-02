@@ -17,10 +17,12 @@ import (
 // prompt asks for one line of text over the screen: Enter takes it,
 // Escape cancels.
 type prompt struct {
-	style uv.Style // the box; text not yet typed over shows the other way
-	title string
-	text  []rune
-	done  func(string) // run off the loop with the answer (it may call the server)
+	cancel               func()
+	placeholder, confirm string
+	style                uv.Style // the box; text not yet typed over shows the other way
+	title                string
+	text                 []rune
+	done                 func(string) // run off the loop with the answer (it may call the server)
 	// onLoop, instead of done, runs on the loop as Enter is read, so that
 	// the keys typed after it act on what it did.
 	onLoop func(string)
@@ -36,6 +38,9 @@ func (u *UI) promptInput(e input.Event) {
 		u.syncMatching()
 		switch {
 		case !ok:
+			if p.cancel != nil {
+				p.cancel()
+			}
 		case p.onLoop != nil:
 			p.onLoop(string(p.text))
 		case p.done != nil:
@@ -118,6 +123,12 @@ func (p *prompt) Draw(buf *uv.Buffer, screen layout.Rect) {
 	put(x+1, y+1, "> ")
 	if p.fresh {
 		st.Attrs ^= uv.AttrReverse
+	}
+	if text == "" && p.placeholder != "" {
+		put(x+4, y+1, p.placeholder)
+	}
+	if p.confirm != "" {
+		put(x+1, y+2, p.confirm)
 	}
 	put(x+3, y+1, text)
 	st = p.style

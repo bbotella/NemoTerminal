@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "next_view"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.next_view"
+  },
+  "name": "next_view",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

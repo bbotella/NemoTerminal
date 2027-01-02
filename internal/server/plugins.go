@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -30,14 +29,10 @@ func init() {
 	nemoMethods[FinderItemsMethod] = (*Server).mFinderItems
 }
 
-// pluginConns are the connections plugins' event handlers call the API
-// as, by server and plugin: never connected, so nothing is sent to them,
-// and watching every session, so that no attach is needed.
-var pluginConns sync.Map // *Server → *sync.Map (name → *conn)
-
+// Plugin callbacks run on a server-owned connection. It watches all
+// sessions without subscribing an external client to any of them.
 func (s *Server) pluginConn(name string) *conn {
-	v, _ := pluginConns.LoadOrStore(s, &sync.Map{})
-	m := v.(*sync.Map)
+	m := &s.pluginConns
 	if c, ok := m.Load(name); ok {
 		return c.(*conn)
 	}
@@ -58,15 +53,13 @@ type pluginCaller struct {
 	name string
 }
 
-// pluginBusy counts the API calls each plugin's handlers have running,
-// by server (guarded by Server.mu).
-var pluginBusy sync.Map // *Server → map[string]int
-
 func (pc pluginCaller) Call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
 	s := pc.s
 	s.mu.Lock()
-	v, _ := pluginBusy.LoadOrStore(s, map[string]int{})
-	busy := v.(map[string]int)
+	if s.pluginBusy == nil {
+		s.pluginBusy = map[string]int{}
+	}
+	busy := s.pluginBusy
 	busy[pc.name]++
 	s.mu.Unlock()
 	defer func() {
@@ -76,17 +69,13 @@ func (pc pluginCaller) Call(ctx context.Context, method string, payload any) (js
 		}
 		s.mu.Unlock()
 	}()
-	return inprocCaller{s, s.pluginConn(pc.name)}.Call(ctx, method, payload)
+	return inprocCaller{s: s, c: s.pluginConn(pc.name)}.Call(ctx, method, payload)
 }
 
 // pluginEvent hands an event frame to the plugins that handle events.
 // Called with s.mu held: the handlers run later, on their own goroutines.
 func (s *Server) pluginEvent(ev any) {
-	cs, ok := configStates.Load(s)
-	if !ok {
-		return
-	}
-	good := cs.(*configState).current.Load()
+	good := s.configuration.current.Load()
 	if good == nil || !good.HasEventHandlers() {
 		return
 	}
@@ -94,11 +83,7 @@ func (s *Server) pluginEvent(ev any) {
 	if err != nil {
 		return
 	}
-	var busy map[string]int
-	if v, ok := pluginBusy.Load(s); ok {
-		busy = v.(map[string]int)
-	}
-	good.DispatchEvent(raw, s.pluginCaller, func(name string) bool { return busy[name] > 0 })
+	good.DispatchEvent(raw, s.pluginCaller, func(name string) bool { return s.pluginBusy[name] > 0 })
 }
 
 func (s *Server) mPluginList(c *conn, payload json.RawMessage) (any, *proto.Error) {
@@ -136,7 +121,7 @@ func (s *Server) mFinderItems(c *conn, payload json.RawMessage) (any, *proto.Err
 	}
 	good, _, _ := s.configState().snapshot()
 	actx := nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID, ClientID: c.id, Origin: "api"}
-	items, err := good.FinderItems(context.Background(), req.Name, req.Query, actx, inprocCaller{s, c})
+	items, err := good.FinderItems(context.Background(), req.Name, req.Query, actx, inprocCaller{s: s, c: c})
 	if err != nil {
 		if errors.Is(err, nlua.ErrNoAction) {
 			return nil, proto.Errorf("not_found", "no finder source is named %q", req.Name)

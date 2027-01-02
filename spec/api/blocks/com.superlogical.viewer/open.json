@@ -1,0 +1,57 @@
+{
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "index": {
+        "type": "integer"
+      },
+      "items": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "size": {
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.open"
+  },
+  "name": "open",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "declined": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  }
+}

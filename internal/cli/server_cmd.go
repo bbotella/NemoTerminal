@@ -20,17 +20,20 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Platform policy for the server process and its future children.
+var prepareServerProcess func() error
+
 func newServerCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "server", Short: "Run and manage the nemo server"}
 	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g),
-		newServerInstallCmd(g), newServerUninstallCmd(g))
+		newServerInstallCmd(g), newServerUninstallCmd(g), newDevicePolicyCmd(g))
 	return cmd
 }
 
 // newServerStartCmd starts a detached server unless one already answers
 // (CLI-START-001).
 func newServerStartCmd(g *globals) *cobra.Command {
-	var asJSON, exitEmpty, restore bool
+	var asJSON, exitEmpty, restore, noFS bool
 	var stateDir, config, logLevel string
 	c := &cobra.Command{
 		Use:   "start",
@@ -41,8 +44,15 @@ func newServerStartCmd(g *globals) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := g.ctx(cmd.Context())
 			defer cancel()
+			// Start always launches the local instance. A parent terminal's
+			// inherited server address must not win the status check.
+			if g.server == "" {
+				local := defaultEndpoint()
+				g.resolved = &local
+				defer func() { g.resolved = nil }()
+			}
 			conn, err := g.dial(ctx, false)
-			started := false
+			startedPID := 0
 			if err != nil {
 				// The default socket, also when NEMO_SERVER names it, as
 				// it does in every pane.
@@ -51,29 +61,30 @@ func newServerStartCmd(g *globals) *cobra.Command {
 				}
 				var args []string
 				f := cmd.Flags()
-				for _, name := range []string{"state-dir", "config", "exit-empty", "restore", "log-level"} {
+				for _, name := range []string{"state-dir", "config", "exit-empty", "restore", "log-level", "no-fs"} {
 					if fl := f.Lookup(name); fl.Changed {
 						args = append(args, "--"+name+"="+fl.Value.String())
 					}
 				}
-				if err := startDetachedServer(args...); err != nil {
-					return exitErr(1, fmt.Errorf("starting server: %w", err))
+				child, launchErr := startDetachedServer(args...)
+				if launchErr != nil {
+					return exitErr(1, fmt.Errorf("starting server: %w", launchErr))
 				}
-				started = true
+				startedPID = child.pid
 				ep, _, _ := g.endpoint()
-				for {
-					if conn, err = clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version)); err == nil {
-						break
-					}
+				conn, err = waitForServer(ctx, child.exited, func() (*clientcore.Conn, error) {
+					return clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(Version))
+				})
+				if err != nil {
 					if ctx.Err() != nil {
 						return &unreachable{fmt.Errorf("the server started, but did not answer at %s: %w", ep, err)}
 					}
-					time.Sleep(50 * time.Millisecond)
+					return exitErr(1, err)
 				}
 			}
 			defer conn.Close()
 			if asJSON {
-				return printStatusStarted(ctx, cmd, conn, true, false, &started)
+				return printStatusStarted(ctx, cmd, conn, true, false, &startedPID)
 			}
 			var st struct {
 				PID int `json:"pid"`
@@ -90,6 +101,7 @@ func newServerStartCmd(g *globals) *cobra.Command {
 	f.BoolVar(&asJSON, "json", false, "write the server's status as JSON, with \"started\" saying whether this command started it")
 	f.StringVar(&stateDir, "state-dir", "", "for a new server: keep saved sessions and other server files under DIR")
 	f.StringVar(&config, "config", "", "for a new server: load init.lua from PATH")
+	f.BoolVar(&noFS, "no-fs", false, "for a new server: disable file access")
 	f.BoolVar(&exitEmpty, "exit-empty", false, "for a new server: shut down once the last session and client are gone")
 	f.BoolVar(&restore, "restore", true, "for a new server: bring back saved sessions")
 	f.StringVar(&logLevel, "log-level", "info", "for a new server: log level")
@@ -98,7 +110,7 @@ func newServerStartCmd(g *globals) *cobra.Command {
 
 func newServerRunCmd(g *globals) *cobra.Command {
 	var listen, stateDir, config, logLevel, cpuProfile, memProfile string
-	var exitEmpty, restore bool
+	var exitEmpty, restore, noFS bool
 	c := &cobra.Command{
 		Use:   "run",
 		Short: "Run the server in the foreground",
@@ -124,13 +136,18 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			_ = level.UnmarshalText([]byte(logLevel))
 			logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 			// The pane TERM is chosen once, at start (TI-PICK-002).
+			if prepareServerProcess != nil {
+				if err := prepareServerProcess(); err != nil {
+					logger.Warn("could not enable on-demand files for terminals", "err", err)
+				}
+			}
 			term := terminfo.Decide(terminfo.FromOS())
 			if term.TimedOut {
 				logger.Warn("terminal type for new panes: ssh was too slow to answer", "term", term.Term, "reason", term.Reason)
 			} else {
 				logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
 			}
-			srv, err := server.New(server.Config{
+			srv, err := server.New(server.Config{NoFS: noFS,
 				Term:       term.Term,
 				RuntimeDir: defaultRuntimeDir(), AmbientAgent: os.Getenv("SSH_AUTH_SOCK"),
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
@@ -162,6 +179,7 @@ func newServerRunCmd(g *globals) *cobra.Command {
 	f.StringVar(&stateDir, "state-dir", "", "keep saved sessions and other server files under DIR")
 	f.StringVar(&config, "config", "", "load init.lua from PATH instead of the usual location")
 	f.BoolVar(&exitEmpty, "exit-empty", false, "shut down once the last session and the last client are gone")
+	f.BoolVar(&noFS, "no-fs", false, "disable file blocks and transfers")
 	f.BoolVar(&restore, "restore", true, "bring back sessions saved by the last run; =false starts empty and keeps no saves")
 	f.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
 	// Development aids (tools/bench), left out of the help.

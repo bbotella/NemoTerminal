@@ -1,0 +1,57 @@
+{
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "parts": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "paste": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "text": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      }
+    },
+    "required": [
+      "parts"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.terminal.input"
+  },
+  "name": "input",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "bytes_written": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "bytes_written"
+    ],
+    "type": "object"
+  }
+}

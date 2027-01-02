@@ -904,5 +904,7 @@
       "source": "builtins.lua:8"
     }
   ],
+  "plugins": [],
+  "plugins_incomplete": false,
   "diagnostics": []
 }

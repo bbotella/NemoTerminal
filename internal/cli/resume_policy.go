@@ -113,7 +113,8 @@ func resolvePath(p string) string {
 }
 
 func (p *rulesPolicy) Evaluate(in server.ResumeInput) server.ResumeDecision {
-	return fromDecision(p.cur.Load().Evaluate(toInput(in)))
+	r := p.cur.Load()
+	return liveDecision(r, in, r.Evaluate(toInput(in)))
 }
 
 func (p *rulesPolicy) Recheck(in server.ResumeInput) server.ResumeDecision {
@@ -121,6 +122,16 @@ func (p *rulesPolicy) Recheck(in server.ResumeInput) server.ResumeDecision {
 }
 
 func (p *rulesPolicy) Detect(in server.ResumeInput) (server.ResumeDecision, bool) {
-	d, ok := p.cur.Load().Detect(toInput(in))
-	return fromDecision(d), ok
+	r := p.cur.Load()
+	d, ok := r.Detect(toInput(in))
+	return liveDecision(r, in, d), ok
+}
+
+func liveDecision(r *rules.Rules, in server.ResumeInput, d rules.Decision) server.ResumeDecision {
+	out := fromDecision(d)
+	if d.Trusted && in.SearchPath != nil {
+		out.RestartPath, out.UntrustedReason = r.RestartFile(toInput(in), d, in.SearchPath)
+		out.Trusted = out.RestartPath != ""
+	}
+	return out
 }

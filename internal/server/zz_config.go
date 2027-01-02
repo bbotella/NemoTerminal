@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/vt"
 	"io/fs"
 	"os"
 	"path"
@@ -21,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/bbotella/NemoTerminal/internal/vt"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -62,7 +63,9 @@ func init() {
 
 // configState is the server's view of init.lua.
 type configState struct {
-	path string
+	once   sync.Once
+	closed bool
+	path   string
 
 	mu   sync.Mutex
 	good *nlua.Config // last load that ran to the end: bindings, actions
@@ -73,21 +76,17 @@ type configState struct {
 	generation int
 }
 
-var configStates sync.Map // *Server → *configState
-
-// configState returns the server's config, loading it on first use
-// (CFG-FILE-001). Server.New calls it so that the file is read at start.
+// A server reads init.lua once, even when several goroutines hit the
+// lazy hook. Callbacks arriving after shutdown must not create another
+// global entry or load a fresh copy.
 func (s *Server) configState() *configState {
-	if v, ok := configStates.Load(s); ok {
-		return v.(*configState)
-	}
-	cs := &configState{path: s.cfg.ConfigPath}
-	if v, loaded := configStates.LoadOrStore(s, cs); loaded {
-		return v.(*configState)
-	}
-	cs.mu.Lock()
-	cs.reloadLocked(s)
-	cs.mu.Unlock()
+	cs := &s.configuration
+	cs.once.Do(func() {
+		cs.mu.Lock()
+		defer cs.mu.Unlock()
+		cs.path = s.cfg.ConfigPath
+		cs.reloadLocked(s)
+	})
 	return cs
 }
 
@@ -103,7 +102,19 @@ func (cs *configState) reloadLocked(s *Server) {
 		c = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
 		c.Exists = false
 	} else {
-		opts := nlua.LoadOptions{Stdout: os.Stdout, HasEngine: vt.Available,
+		opts := nlua.LoadOptions{Log: func(level, source, msg string) {
+			log := s.log.With("source", source)
+			switch level {
+			case "debug":
+				log.Debug(msg)
+			case "warn", "warning":
+				log.Warn(msg)
+			case "error":
+				log.Error(msg)
+			default:
+				log.Info(msg)
+			}
+		}, LoadBlockPlugins: true, NoFS: s.cfg.NoFS, Stdout: os.Stdout, HasEngine: vt.Available,
 			PluginsDir: filepath.Join(filepath.Dir(cs.path), "plugins"), StateDir: s.cfg.StateDir}
 		if ch, ok := s.cfg.ResumePolicy.(ResumeSettingChecker); ok {
 			opts.CheckSetting = ch.CheckSetting
@@ -123,11 +134,15 @@ func (cs *configState) reloadLocked(s *Server) {
 		if old := cs.good; old != nil && old != c {
 			// Its plugins handle no more events. Retire waits for handlers
 			// that are running, which may call the API: never under a lock.
-			go old.Retire()
+			go old.Drain()
 		}
 		cs.good = c
-	} else if cs.good == nil {
-		cs.good = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
+	} else {
+		// Only metadata is read from failed loads.
+		go c.Close()
+		if cs.good == nil {
+			cs.good = nlua.LoadConfigSource("", "", nlua.LoadOptions{})
+		}
 	}
 	cs.current.Store(cs.good)
 }
@@ -156,9 +171,19 @@ func diagList(ds []nlua.Diagnostic) []nlua.Diagnostic {
 func (s *Server) mConfigReload(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	cs := s.configState()
 	cs.mu.Lock()
+	if cs.closed {
+		cs.mu.Unlock()
+		return nil, proto.Errorf("refused", "server is stopping")
+	}
 	cs.reloadLocked(s)
 	gen, last := cs.generation, cs.last
 	cs.mu.Unlock()
+	if !last.Failed {
+		s.loadPrograms(last)
+		s.updateProgramKeys()
+		last.ActivateTimers(s.pluginCaller)
+		s.refreshPanels()
+	}
 	s.hostsConfigChanged() // HOSTS-EVENT-001
 	// Every connected client learns that its keymap may have changed
 	// (CFG-RELOAD-002).
@@ -172,50 +197,8 @@ func (s *Server) mConfigReload(c *conn, _ json.RawMessage) (any, *proto.Error) {
 
 // ---- client.keymap ---------------------------------------------------------
 
-// implementedBlockMethods are the terminal block methods nemo answers, which
-// are offered as block actions (CFG-KEYMAP-004).
-var implementedBlockMethods = []string{"blob_read", "clear", "clipboard_read", "format", "input_mode", "modes", "ports",
-	"process", "program_resume_records", "program_status", "pwd", "reset", "resize", "set_theme", "size", "title", "write"}
+func blockActions() []nlua.KeymapAction { return builtinActions(true) }
 
-// blockActions lists the block actions of the terminal block type, sorted
-// by name (CFG-KEYMAP-004). A method that offers actions of its own (clear
-// and reset) is listed through them: name, title, description, category
-// and keywords, and no arguments. Any other method is an action with its
-// description and its arguments' schema.
-func blockActions() []nlua.KeymapAction {
-	specs := map[string]blockMethodSpec{}
-	for _, m := range terminalMethods() {
-		specs[m.Name] = m
-	}
-	var out []nlua.KeymapAction
-	for _, name := range implementedBlockMethods {
-		m, ok := specs[name]
-		if !ok {
-			continue
-		}
-		if len(m.Actions) > 0 {
-			for _, a := range m.Actions {
-				t := blockActionText[a.Name]
-				out = append(out, nlua.KeymapAction{Name: TerminalCreator + "." + a.Name, Kind: "block", Title: t.title,
-					Description: t.description, Category: a.Category, Keywords: t.keywords})
-			}
-			continue
-		}
-		args := nlua.Schema{"type": "object", "additionalProperties": false}
-		if len(m.Args) > 0 {
-			var sc map[string]any
-			if json.Unmarshal(m.Args, &sc) == nil {
-				args = nlua.Schema(sc)
-			}
-		}
-		out = append(out, nlua.KeymapAction{Name: TerminalCreator + "." + name, Kind: "block",
-			Description: blockMethodDescriptions[name], Args: args})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// knownBlockMethod reports whether the terminal block type defines method.
 func knownBlockMethod(method string) bool {
 	_, err := fs.Stat(apispec.FS, path.Join("blocks", TerminalCreator, method+".json"))
 	return err == nil && !strings.HasPrefix(method, "_")
@@ -229,6 +212,10 @@ func (s *Server) mClientKeymap(c *conn, payload json.RawMessage) (any, *proto.Er
 	cs := s.configState()
 	good, last, gen := cs.snapshot()
 	luaActions := good.LuaActions()
+	s.mu.Lock()
+	preview := c != nil && c.revision > 31
+	s.mu.Unlock()
+	blocks := s.serverActions(good, preview)
 	var known map[string]nlua.KeymapAction
 	if req.Actions != nil {
 		// The client's own actions, kept for client.inspect and
@@ -250,15 +237,24 @@ func (s *Server) mClientKeymap(c *conn, payload json.RawMessage) (any, *proto.Er
 		for _, a := range luaActions {
 			known[a.Name] = a
 		}
-		for _, a := range blockActions() {
+		for _, a := range blocks {
 			known[a.Name] = a
 		}
 	}
-	km := good.Keymap(req, known)
+	var defaults map[string][]nlua.ActionKey
+	if preview {
+		defaults = make(map[string][]nlua.ActionKey, len(blocks))
+		for _, a := range blocks {
+			defaults[a.Name] = a.Keys
+		}
+		layers := s.updateOwnerKeys(c, req)
+		buildBindings(good, layers, true).apply(blocks)
+	}
+	km := good.KeymapForBlocks(req, known, defaults)
 	diags := append(append(append([]nlua.Diagnostic{}, last.Diagnostics...), good.RuntimeDiagnostics()...), km.Diagnostics...)
 	out := o("bindings", km.Bindings, "diagnostics", diags)
 	if req.ServerActions != "none" {
-		out = append(out, kv{"actions", append(luaActions, blockActions()...)})
+		out = append(out, kv{"actions", append(luaActions, blocks...)})
 	}
 	out = append(out, kv{"modes", km.Modes}, kv{"config", o("path", cs.path, "exists", last.Exists,
 		"generation", gen, "instance_id", s.instanceID, "hash", last.Hash)})
@@ -270,8 +266,9 @@ func (s *Server) mClientKeymap(c *conn, payload json.RawMessage) (any, *proto.Er
 // inprocCaller lets a Lua action call the API in-process, on behalf of the
 // connection that invoked it (LUA-ACTION-003).
 type inprocCaller struct {
-	s *Server
-	c *conn
+	s          *Server
+	c          *conn
+	configCall bool
 }
 
 // notFromActions are methods an action must not call: they would re-enter
@@ -290,11 +287,14 @@ func (ic inprocCaller) Call(ctx context.Context, method string, payload any) (js
 		}
 		raw = b
 	}
-	res, perr := ic.s.dispatch(ic.c, method, raw)
+	res, perr := ic.s.dispatchFrom(ic.c, method, raw, ic.configCall)
 	if f, ok := res.(deferred); ok && perr == nil {
 		res, perr = f() // a client.perform from Lua waits for its answer
 	}
 	if perr != nil {
+		if perr.Code == "method_not_found" {
+			return nil, perr
+		}
 		return nil, errors.New(perr.Message)
 	}
 	return json.Marshal(res)
@@ -377,7 +377,7 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 			}
 			actx.BlockID = b
 		}
-		res, err := good.RunAction(context.Background(), nlua.RunRequest{Name: req.Action, Args: args, Ctx: actx, Caller: inprocCaller{s, c}})
+		res, err := good.RunAction(context.Background(), nlua.RunRequest{Name: req.Action, Args: args, Ctx: actx, Caller: actionCaller{inprocCaller{s: s, c: c, configCall: true}, req.Action}})
 		if err != nil {
 			if errors.Is(err, nlua.ErrNoAction) {
 				return nil, proto.Errorf("not_found", "the configuration file defines no action %q", req.Action)
@@ -403,13 +403,17 @@ func (s *Server) mClientAction(c *conn, payload json.RawMessage) (any, *proto.Er
 // (LUA-ACTION-002).
 func (s *Server) blockAction(c *conn, creator, method, sessionID, blockID string, args json.RawMessage) (any, *proto.Error) {
 	full := creator + "." + method
-	if creator != TerminalCreator {
-		if knownCreators()[creator] {
-			return nil, proto.Errorf("not_supported", "nemo does not implement block type %q yet", creator)
-		}
+	custom, defined := s.pluginMethod(creator, method)
+	program := s.programIndex().creators[creator]
+	var external programAction
+	if program != nil {
+		external = program.actions[method]
+		defined = defined || external.method != ""
+	}
+	if !custom && !knownCreators()[creator] {
 		return nil, proto.Errorf("not_found", "the server cannot perform %q because no block type is named %q (client actions are performed by the client)", full, creator)
 	}
-	if !knownBlockMethod(method) {
+	if !defined && !creatorDefines(creator, method) {
 		return nil, proto.Errorf("not_found", "block type %q has no action or method named %q", creator, method)
 	}
 	if sessionID == "" {
@@ -425,10 +429,19 @@ func (s *Server) blockAction(c *conn, creator, method, sessionID, blockID string
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	raw, _ := json.Marshal(map[string]any{"session_id": sessionID, "block_id": blockID, "method": method, "args": args})
-	res, perr := s.dispatch(c, "block.method", raw)
+	raw, _ := json.Marshal(map[string]any{"session_id": sessionID, "block_id": blockID, "args": args})
+	var res any
+	var perr *proto.Error
+	if external.method != "" {
+		res, perr = s.externalAction(c, program, external.method, method, sessionID, blockID, raw, args)
+	} else {
+		res, perr = s.dispatch(c, full, raw)
+	}
 	if perr != nil {
 		return nil, perr
+	}
+	if custom && !nonemptyResult(res) {
+		return o("client_actions", []nlua.ClientAction{}), nil
 	}
 	return o("result", res, "client_actions", []nlua.ClientAction{}), nil
 }

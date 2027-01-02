@@ -1,5 +1,10 @@
 [
   {
+    "drop": [
+      "file",
+      "directory",
+      "text/plain"
+    ],
     "flavor": "com.superlogical.terminal.shell",
     "name": "shell",
     "options_schema": {
@@ -160,6 +165,9 @@
         }
       },
       "type": "object"
-    }
+    },
+    "ui": [
+      "terminal"
+    ]
   }
 ]

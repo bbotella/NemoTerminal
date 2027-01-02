@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "go_parent"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.go_parent"
+  },
+  "name": "go_parent",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

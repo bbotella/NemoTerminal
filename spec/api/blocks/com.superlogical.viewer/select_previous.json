@@ -1,0 +1,20 @@
+{
+  "actions": [
+    {
+      "name": "select_previous",
+      "repeats": true
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.select_previous"
+  },
+  "name": "select_previous",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

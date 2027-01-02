@@ -21,7 +21,7 @@ stdout '"client_address": "127.0.0.1:1"'
 stdout '"last_owner": "client:'
 stdout '"connections": 0'
 ! ctl call w block.method '{"session_id":"'$SID'","block_id":"'$DIAL'","method":"write"}'
-stdout '"message": "method not found: \\"write\\""'
+stdout '"message": "validating input: validating root: required: missing properties: \[\\\"data\\\"\]"'
 
 # Each stream is one connection; an empty message ends a direction.
 data open d w $SID $DIAL rex.data.bytes.v1 conn:ONE
@@ -117,7 +117,7 @@ ctl call w block.method '{"session_id":"'$SID'","block_id":"'$ORPHAN'","method":
 stdoutvar OPORT '"address": "127\.0\.0\.1:(\d+)"'
 ctl close o
 cli block ls -s work
-stdout 'tunnel.listen +listen +detached +-'
+stdout 'tunnel.listen +listen +detached +running +-'
 tcp ends 127.0.0.1:$OPORT 2s
 stdout '^ended$'
 

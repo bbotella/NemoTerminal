@@ -30,11 +30,16 @@ const PluginFailureLimit = 3
 
 // Plugin is a server plugin as the config found it.
 type Plugin struct {
-	Name        string `json:"name"`
-	Version     string `json:"version,omitempty"`
-	Description string `json:"description,omitempty"`
-	Dir         string `json:"dir"`
-	Disabled    bool   `json:"disabled,omitempty"`
+	Source      string  `json:"source,omitempty"`
+	Module      string  `json:"module,omitempty"`
+	ModuleFile  string  `json:"module_file,omitempty"`
+	Program     *string `json:"program,omitempty"`
+	Enabled     *bool   `json:"enabled,omitempty"`
+	Name        string  `json:"name"`
+	Version     string  `json:"version,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Dir         string  `json:"dir,omitempty"`
+	Disabled    bool    `json:"disabled,omitempty"`
 	// Err is why it is off: it failed to load, or kept failing.
 	Err string `json:"error,omitempty"`
 	// Dropped counts the events it had no room for, being busy.
@@ -234,7 +239,10 @@ func (c *Config) RuntimeDiagnostics() []Diagnostic {
 func (c *Config) PluginList() []Plugin {
 	c.pmu.Lock()
 	defer c.pmu.Unlock()
-	out := make([]Plugin, 0, len(c.Plugins))
+	out := make([]Plugin, 0, len(c.Plugins)+len(c.modules))
+	for _, m := range c.modules {
+		out = append(out, m.info())
+	}
 	for _, p := range c.Plugins {
 		out = append(out, Plugin{Name: p.Name, Version: p.Version, Description: p.Description, Dir: p.Dir, Disabled: p.Disabled, Err: p.Err, Dropped: p.Dropped})
 	}
@@ -295,6 +303,13 @@ func (c *Config) Retire() {
 		}
 	}
 	c.pmu.Unlock()
+	c.retireTimers()
+	c.retireModules()
+	for _, p := range c.Plugins {
+		if p.cfg != nil {
+			p.cfg.retireTimers()
+		}
+	}
 	for _, w := range waits {
 		<-w
 	}

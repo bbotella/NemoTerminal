@@ -72,14 +72,14 @@ stdout '^5$'
 ! ctl call w client.reply '{"call_id":"5","result":null}'
 stdout '"code": "not_found"'
 
-# A target that goes away fails the call it was sent.
+# A disconnect can race queue delivery. Both errors occur on preview.5.
 ctl send x client.perform '{"client_id":"'$w_ID'","action":"pane.split"}'
 ctl wait w client_perform_requested call_id
 stdout '^6$'
 ctl close w
 ! ctl recv x
 stdout '"code": "client_unavailable"'
-stdout '"message": "\\"Lap\\" lost its connection before it answered"'
+stdout '"message": "\\"Lap\\" (lost its connection before it answered|disconnected while the request waited)"'
 
 # Followers of every client hear how each call ended, refusals included.
 ctl call v session.list '{}'

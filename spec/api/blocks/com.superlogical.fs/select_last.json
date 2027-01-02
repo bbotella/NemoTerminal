@@ -1,0 +1,20 @@
+{
+  "actions": [
+    {
+      "name": "select_last",
+      "no_palette": true
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.select_last"
+  },
+  "name": "select_last",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

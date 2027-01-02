@@ -1,0 +1,13 @@
+# covers: TERM-BATCH-001 TERM-AREA-001
+cli new batch --shell=none -- sh -c 'stty raw -echo; printf READY; cat'
+until 10s 'READY' cli capture -s batch
+! cli block call -s batch input '{"parts":[{"text":"BAD"},{"key":"not_a_key"}]}'
+stderr 'bad_request'
+cli block call -s batch input '{"parts":[{"text":"abc"},{"paste":"XYZ"},{"key":"space"}]}'
+stdout 'bytes_written.*7'
+cli send -s batch --submit 'done'
+until 10s 'READYabcXYZ done' cli capture -s batch
+cli block call -s batch format '{"area":{"from":{"tag":"active","x":5},"to":{"tag":"active","x":7}}}'
+stdout '"abc"'
+! cli block call -s batch format '{"area":{"from":{"tag":"unknown"}}}'
+stderr 'bad_request'

@@ -1,0 +1,11 @@
+# covers: MEDIA-BLOCK-001
+# Inspect a session and check input validation without capturing any audio.
+cli new audio
+cli microphone status -s audio
+stdout 'No microphone'
+cli speaker status -s audio
+stdout 'No speaker'
+! cli microphone send -s audio wrong.wav
+stderr 'not a WAV file'
+-- wrong.wav --
+plain text

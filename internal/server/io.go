@@ -37,31 +37,64 @@ func (s *Server) mBlockMethod(c *conn, payload json.RawMessage) (any, *proto.Err
 	if perr != nil {
 		return nil, perr
 	}
-	if b.fs != nil {
+	if x := b.external; x != nil {
+		if _, defined := s.pluginMethod(b.Creator, req.Method); defined || b.term == nil || !slices.Contains(panelMethods, req.Method) {
+			return x.call(c, req.Method, req.Args)
+		}
+	}
+	if b.audio != nil {
+		return s.audioMethod(b, req.Method, req.Args)
+	}
+	if b.remote != nil {
+		return b.remote.method(c, sess.ID, b, req.Method, payload)
+	}
+	if b.term != nil && b.term.ui != nil {
+		if _, custom := b.term.ui.model.(*luaPanel); custom {
+			if _, defined := s.pluginMethod(b.Creator, req.Method); defined {
+				return b.term.ui.method(c, req.Method, req.Args)
+			}
+		}
+	}
+	if b.term != nil && b.term.ui != nil && creatorDefines(b.Creator, req.Method) && req.Method != "info" && req.Method != "upload_begin" && req.Method != "download_begin" && req.Method != "drop" {
+		return b.term.ui.method(c, req.Method, req.Args)
+	}
+	if b.fs != nil && (b.term == nil || req.Method == "upload_begin" || req.Method == "download_begin") {
 		return s.fsMethod(c, sess.ID, b, req.Method, req.Args)
 	}
-	if b.tun != nil {
+	if b.tun != nil && (b.term == nil || req.Method == "info") {
 		return b.tun.method(req.Method)
 	}
 	if b.ob != nil {
 		return s.onboardingMethod(sess, b, req.Method, req.Args)
 	}
 	t := b.term
-	if t == nil {
+	if !b.hasTerminalUI() {
+		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)
+	}
+	if t.ui != nil && !slices.Contains(panelMethods, req.Method) && req.Method != "drop" {
 		return nil, proto.Errorf("method_not_found", "method not found: %q", req.Method)
 	}
 	if out, perr, ok := t.termMethod(req.Method, req.Args); ok {
 		return out, perr
 	}
 	switch req.Method {
+	case "list_dir", "upload_begin", "download_begin":
+		return s.terminalFiles(c, sess.ID, b, req.Method, req.Args)
+	case "drop":
+		return s.drop(c, sess.ID, b, req.Args)
+	case "input":
+		return t.input(c, req.Args)
 	case "write": // TERM-WRITE-001
+		if _, ok := readFields(req.Args)["data"]; !ok {
+			return nil, proto.Errorf("bad_request", "validating input: validating root: required: missing properties: [\"data\"]")
+		}
 		var a struct {
 			Data string `json:"data"`
 		}
 		if err := decode(req.Args, &a); err != nil {
 			return nil, err
 		}
-		n, err := t.write([]byte(a.Data))
+		n, err := t.writeFrom(c, []byte(a.Data))
 		if err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
@@ -168,7 +201,7 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 	// KEY-FN-001: functions bound to the key have the first chance at it.
 	good, _, _ := s.configState().snapshot()
 	handled, err := good.RunKeyFunctions(context.Background(), nlua.KeyRequest{Key: clientcore.KeyEvent(*req.Key), Prefix: prefix,
-		Ctx: nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID}, Caller: inprocCaller{s, c}})
+		Ctx: nlua.ActionContext{SessionID: req.SessionID, BlockID: req.BlockID}, Caller: inprocCaller{s: s, c: c, configCall: true}})
 	if err != nil {
 		return nil, proto.Errorf("internal", "dispatching client key to the configuration file: %v", err)
 	}
@@ -184,12 +217,21 @@ func (s *Server) mClientKey(c *conn, payload json.RawMessage) (any, *proto.Error
 	if perr != nil {
 		return nil, perr
 	}
+	if b.remote != nil {
+		return b.remote.forward("client.key", payload)
+	}
 	// TERM-KEY-001: only the last key of a sequence reaches the program.
-	if b.term == nil {
+	if !b.hasTerminalUI() {
 		return o("handled", false), nil
 	}
+	if b.term.ui != nil {
+		delivered := b.term.ui.key(c, *req.Key)
+		// A key reaching a Lua screen was passed through by the client
+		// dispatcher. Its own method is separate from global key handlers.
+		return o("handled", delivered && !b.term.ui.isLua()), nil
+	}
 	if bs := b.term.keyBytes(*req.Key); len(bs) > 0 {
-		if _, err := b.term.write(bs); err != nil {
+		if _, err := b.term.writeFrom(c, bs); err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
 	}
@@ -224,6 +266,7 @@ func (t *termBlock) processInfo() obj {
 // ---- target.resolve (TREE-M-RESOLVE-001) --------------------------------
 
 type resolveReq struct {
+	preview bool
 	Kinds   []string `json:"kinds"`
 	Queries []string `json:"queries"`
 	Scope   *struct {
@@ -324,6 +367,7 @@ func (s *Server) mResolve(c *conn, payload json.RawMessage) (any, *proto.Error) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	req.preview = c != nil && c.revision > 31
 	results := []resolveResult{}
 	for _, q := range req.Queries {
 		results = append(results, s.resolveOne(req, q))
@@ -346,7 +390,7 @@ func windowTarget(sess *Session, w *Window, ord int, named bool) obj {
 	return t
 }
 
-func blockTarget(sess *Session, w *Window, ord int, b *Block, named bool) obj {
+func blockTarget(sess *Session, w *Window, ord int, b *Block, named, preview bool) obj {
 	if w == nil { // a detached block (TREE-DETACHED-001)
 		where := "detached"
 		if named {
@@ -358,12 +402,20 @@ func blockTarget(sess *Session, w *Window, ord int, b *Block, named bool) obj {
 	if named {
 		where += " of " + sess.Label
 	}
-	return o("kind", "block", "session_id", sess.ID, "window_id", w.ID, "block_id", b.ID, "label", b.Label, "where", where)
+	t := o("kind", "block", "session_id", sess.ID, "window_id", w.ID)
+	if preview {
+		t = append(t, kv{"layer_id", w.layerIDOf(b.ID)})
+	}
+	return append(t, o("block_id", b.ID, "label", b.Label, "where", where)...)
 }
 
 func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 	if onlyClientKind(req.Kinds) {
-		return s.resolveClient(query) // TREE-M-RESOLVE-004
+		v := s.resolveClient(query) // TREE-M-RESOLVE-004
+		if req.preview && v.Status == "not_found" && strings.TrimSpace(query) == "" {
+			v.Reason = "no app client is connected"
+		}
+		return v
 	}
 	// Space around a query is ignored; the result echoes it as sent.
 	q := strings.TrimSpace(query)
@@ -435,7 +487,7 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 		if ctxBlock != nil && ctxSess == sess && (inWindow == nil || ctxBlock.win == inWindow) {
 			switch {
 			case wants("block"):
-				res.Status, res.Target = "resolved", blockTarget(sess, ctxBlock.win, windowOrdinal(sess, ctxBlock.win), ctxBlock, named)
+				res.Status, res.Target = "resolved", blockTarget(sess, ctxBlock.win, windowOrdinal(sess, ctxBlock.win), ctxBlock, named, req.preview)
 				return res
 			case wants("window") && ctxBlock.win != nil:
 				w = ctxBlock.win
@@ -444,7 +496,7 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 		switch {
 		case wants("block") && w != nil:
 			if b, _ := findBlock(sess, w.Focused); b != nil {
-				res.Status, res.Target = "resolved", blockTarget(sess, w, windowOrdinal(sess, w), b, named)
+				res.Status, res.Target = "resolved", blockTarget(sess, w, windowOrdinal(sess, w), b, named, req.preview)
 			}
 		case wants("window") && w != nil:
 			res.Status, res.Target = "resolved", windowTarget(sess, w, windowOrdinal(sess, w), named)
@@ -475,7 +527,7 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 				if wants("block") {
 					for _, b := range w.blocks() {
 						if matchStage(stage, q, b.ID, b.Label, -1) {
-							found = append(found, blockTarget(sess, w, wi+1, b, named))
+							found = append(found, blockTarget(sess, w, wi+1, b, named, req.preview))
 						}
 					}
 				}
@@ -483,7 +535,7 @@ func (s *Server) resolveOne(req resolveReq, query string) resolveResult {
 			if wants("block") && inWindow == nil {
 				for _, b := range sess.Detached {
 					if matchStage(stage, q, b.ID, b.Label, -1) {
-						found = append(found, blockTarget(sess, nil, 0, b, named))
+						found = append(found, blockTarget(sess, nil, 0, b, named, req.preview))
 					}
 				}
 			}

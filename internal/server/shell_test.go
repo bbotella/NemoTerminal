@@ -29,17 +29,17 @@ func TestSpawnArgs(t *testing.T) {
 		{"plain shell", TerminalOptions{Login: &no}, "/bin/sh", []string{"sh"}, ""},
 		{"other shell", TerminalOptions{Shell: "/bin/bash"}, "/bin/bash", []string{"-bash"}, ""},
 		{"command", TerminalOptions{Command: []string{"echo", "hi"}}, "/bin/sh",
-			[]string{"sh", "-l", "-c", `exec "$@"`, "nemo-run", "echo", "hi"}, ""},
+			[]string{"sh", "-l", "-c", "exec 'echo' 'hi'", "nemo-run"}, ""},
 		{"interactive", TerminalOptions{Command: []string{"echo"}, Shell: "/bin/bash", Interactive: true}, "/bin/bash",
-			[]string{"bash", "-l", "-i", "-c", `exec "$@"`, "nemo-run", "echo"}, ""},
+			[]string{"bash", "-l", "-i", "-c", "exec 'echo'", "nemo-run"}, ""},
 		{"no login", TerminalOptions{Command: []string{"echo"}, Login: &no}, "/bin/sh",
-			[]string{"sh", "-c", `exec "$@"`, "nemo-run", "echo"}, ""},
+			[]string{"sh", "-c", "exec 'echo'", "nemo-run"}, ""},
 		{"direct", TerminalOptions{Command: []string{"sh", "-c", "x"}, Shell: "none", Login: &no}, sh,
 			[]string{sh, "-c", "x"}, ""},
 		{"direct login", TerminalOptions{Command: []string{"sh"}, Shell: "none", Login: &yes}, sh,
 			[]string{"-sh"}, ""},
-		{"missing shell path", TerminalOptions{Command: []string{"sh"}, Shell: "/nonexistent/shell"}, sh,
-			[]string{sh}, ""},
+		{"missing shell path", TerminalOptions{Command: []string{"sh"}, Shell: "/nonexistent/shell"}, "",
+			nil, "/nonexistent/shell"},
 		{"unknown shell", TerminalOptions{Command: []string{"sh"}, Shell: "nemo-no-such-shell"}, "", nil,
 			`executable "nemo-no-such-shell" not found in PATH`},
 		{"unknown command", TerminalOptions{Command: []string{"nemo-no-such-cmd"}, Shell: "none"}, "", nil,
@@ -138,7 +138,7 @@ while [ $# -gt 0 ]; do
 done
 FAKE_FISH=1 exec "$@"
 `
-	for name, src := range map[string]string{"csh": rejecting, "nu": rejecting, "fish": fish} {
+	for name, src := range map[string]string{"tcsh": rejecting, "csh": rejecting, "nu": rejecting, "fish": fish} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +146,7 @@ FAKE_FISH=1 exec "$@"
 	return dir, log
 }
 
-// Only shells known to take POSIX syntax get `exec "$@"`; fish gets its
+// Only shells known to take POSIX syntax get a quoted exec command; fish gets its
 // own form; any other shell is not handed the command at all.
 //
 // covers: TERM-SHELL-001
@@ -169,13 +169,13 @@ func TestSpawnArgsShellKinds(t *testing.T) {
 		{"csh", csh, TerminalOptions{Command: []string{"sh", "-c", "x"}}, sh, []string{sh, "-c", "x"}},
 		{"csh interactive", csh, TerminalOptions{Command: []string{"sh"}, Interactive: true}, sh, []string{sh}},
 		{"nushell", nu, TerminalOptions{Command: []string{"sh"}}, sh, []string{sh}},
-		{"tcsh", "/bin/tcsh", TerminalOptions{Command: []string{"sh"}}, sh, []string{sh}},
+		{"tcsh", filepath.Join(dir, "tcsh"), TerminalOptions{Command: []string{"sh"}}, sh, []string{sh}},
 		{"fish", fish, TerminalOptions{Command: []string{"echo", "a b"}}, fish,
 			[]string{"fish", "-l", "-c", "exec $argv", "echo", "a b"}},
 		{"fish interactive", fish, TerminalOptions{Command: []string{"echo"}, Interactive: true}, fish,
 			[]string{"fish", "-l", "-i", "-c", "exec $argv", "echo"}},
 		{"link to sh", link, TerminalOptions{Command: []string{"echo"}}, link,
-			[]string{"myshell", "-l", "-c", `exec "$@"`, "nemo-run", "echo"}},
+			[]string{"myshell", "-l", "-c", "exec 'echo'", "nemo-run"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

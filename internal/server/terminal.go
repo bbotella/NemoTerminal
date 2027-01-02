@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/osc/resume"
+	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/internal/vt"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/creack/pty"
@@ -25,7 +26,8 @@ import (
 // TerminalOptions are the options of a terminal block (spec/api block
 // creator flavors).
 type TerminalOptions struct {
-	Command []string `json:"command,omitempty"`
+	theme   *persist.Theme // restored only
+	Command []string       `json:"command,omitempty"`
 	// Shell runs Command through that shell; "none" starts it directly
 	// (TERM-SHELL-001). Empty means $SHELL.
 	Shell string `json:"shell,omitempty"`
@@ -53,10 +55,12 @@ type ExitInfo struct {
 
 // termBlock runs one program on a PTY and keeps its terminal state.
 type termBlock struct {
-	srv   *Server
-	block *Block
-	cmd   *exec.Cmd
-	ptmx  *os.File
+	ui        *panel
+	shellPath string // explicitly selected interactive shell, for restoration
+	srv       *Server
+	block     *Block
+	cmd       *exec.Cmd
+	ptmx      *os.File
 	// tty is the server's own handle on the program's side of the PTY,
 	// kept until the program's last output has been read (pty.go).
 	tty     *os.File
@@ -67,7 +71,9 @@ type termBlock struct {
 	closeOnExit bool
 
 	// sizeMu orders size changes made for clients (TERM-RESIZE-005).
-	sizeMu sync.Mutex
+	sizeMu  sync.Mutex
+	themeMu sync.Mutex
+	theme   atomic.Pointer[persist.Theme]
 
 	mu         sync.Mutex
 	generation int // process_changed generation (TERM-PROCESS-002)
@@ -171,7 +177,11 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 		return lookPathIn(name, dir, pathEnv)
 	})
 	if err != nil {
+		s.agent.terminalGone(b.ID)
 		return err
+	}
+	if len(opts.Command) == 0 && opts.Shell != "" {
+		t.shellPath = path
 	}
 	t.shellKind = shellKind
 	argv := args
@@ -184,6 +194,9 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 		Replies: replyWriter{t},
 		Engine:  s.engine(),
 	})
+	if opts.theme != nil {
+		_ = t.applyTheme(opts.theme)
+	}
 	ptmx, tty, err := startPTY(cmd, winsize(80, 24, 8, 16))
 	if err != nil {
 		t.vt.Close()
@@ -202,22 +215,26 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 
 // The scripts a shell runs to start a command: each replaces the shell with
 // the command, so the command keeps the shell's process (TERM-SHELL-001).
-// POSIX shells take the command as "$@" after a $0 placeholder; fish has no
-// $0 and puts every argument after the script in $argv.
-const (
-	posixRunScript = `exec "$@"`
-	fishRunScript  = `exec $argv`
-)
+// Keep arguments independent of the positional parameters in startup
+// files. Fish has no $0 and takes its arguments in $argv.
+const fishRunScript = `exec $argv`
 
 // shellKind is the quoting style of a shell, from its name or, for a link
 // such as /bin/sh, the name of the file it points to. It is "" for a shell
-// nemo cannot hand a command to safely (csh, tcsh, nushell, elvish, ...).
+// nemo cannot hand a command to safely (csh, tcsh, elvish, ...).
 func shellKind(path string) string {
 	if k := shellKinds[strings.TrimPrefix(baseName(path), "-")]; k != "" {
+		if k == "nu" && !nativeNu(path) {
+			return ""
+		}
 		return k
 	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return shellKinds[baseName(real)]
+		k := shellKinds[baseName(real)]
+		if k == "nu" && !nativeNu(real) {
+			return ""
+		}
+		return k
 	}
 	return ""
 }
@@ -251,7 +268,7 @@ func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) 
 		if login {
 			argv0 = "-" + argv0 // a login shell, as a terminal starts it
 		}
-		return path, []string{argv0}, shellKinds[baseName(shell)], nil
+		return path, []string{argv0}, shellKind(path), nil
 	}
 	direct := func() (string, []string, string, error) {
 		p, err := lookPath(command[0])
@@ -267,25 +284,26 @@ func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) 
 	if shell == "none" {
 		return direct()
 	}
-	if strings.Contains(shell, "/") {
-		if _, serr := os.Stat(shell); serr != nil {
-			// A shell path that does not exist: the command starts
-			// directly, as observed.
-			return direct()
-		}
-	}
 	if path, err = lookPath(shell); err != nil {
 		return "", nil, "", err
 	}
 	var script []string
 	switch shellKind(path) {
 	case "posix":
-		script = []string{"-c", posixRunScript, "nemo-run"}
+		script = []string{"-c", "exec " + shellLine("posix", command), "nemo-run"}
+		command = nil
+	case "nu":
+		if !login && !opts.Interactive {
+			return direct()
+		}
+		// Nu loads login.nu, env.nu and config.nu with -l. Running
+		// a command does not need an interactive REPL.
+		return path, []string{baseName(shell), "-l", "-c", "exec ...[" + nuWords(command) + "]"}, "", nil
 	case "fish":
 		script = []string{"-c", fishRunScript}
 	default:
 		// A shell whose syntax nemo cannot rely on (the csh family,
-		// nushell, elvish, unknown ones): the command starts directly,
+		// elvish, unknown ones): the command starts directly,
 		// without startup files, as the reference does for csh and tcsh.
 		// interactive then has nothing to apply to.
 		return direct()
@@ -383,12 +401,20 @@ func baseName(p string) string {
 // childEnv builds the program's environment (TERM-ENV-001).
 func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, token, dir string) []string {
 	var env []string
+	browser := os.Getenv("NEMO_BROWSER")
+	if browser == "" {
+		browser = os.Getenv("REX_BROWSER")
+	}
+	_, provided := extra["BROWSER"]
+	if _, ok := os.LookupEnv("BROWSER"); !ok && !provided && browser != "off" {
+		env = append(env, "BROWSER="+s.browserProgram())
+	}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		// The terminal-type override is kept, so a server started inside
 		// a pane makes the same choice (TI-PICK-003).
-		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" ||
-			outerTerminalVar(k) || k == resume.EnvToken || k == "SSH_AUTH_SOCK" && s.agent != nil || k == "PWD" {
+		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" && k != "REX_APP" && k != "NEMO_APP" ||
+			outerTerminalVar(k) || k == resume.EnvToken || k == "SSH_AUTH_SOCK" && s.agent != nil || k == "PWD" || k == "SHLVL" {
 			continue
 		}
 		env = append(env, kv)
@@ -451,6 +477,9 @@ type replyWriter struct{ t *termBlock }
 func (r replyWriter) Write(p []byte) (int, error) { return r.t.write(p) }
 
 func (t *termBlock) write(p []byte) (int, error) {
+	if t.ui != nil {
+		return t.ui.input(p)
+	}
 	if t.ptmx == nil {
 		return 0, errors.New("terminal not running")
 	}
@@ -470,6 +499,9 @@ func (t *termBlock) write(p []byte) (int, error) {
 // stream uses it without a deadline, which gives backpressure: the client's
 // frames are not read while the program does not read its input.
 func (t *termBlock) writeCtx(ctx context.Context, p []byte) (int, error) {
+	if t.ui != nil {
+		return t.ui.input(p)
+	}
 	if t.ptmx == nil {
 		return 0, errors.New("terminal not running")
 	}
@@ -694,6 +726,10 @@ const procPollInterval = 250 * time.Millisecond
 // once, SIGKILL after killGrace if it is still there. It never blocks, so it
 // may be called with s.mu held; wait on reaped() after unlocking.
 func (t *termBlock) kill() {
+	if t != nil && t.ui != nil {
+		t.ui.stop()
+		return
+	}
 	if t == nil || t.cmd == nil || t.cmd.Process == nil {
 		return
 	}
@@ -788,6 +824,18 @@ func (t *termBlock) resizeThen(cols, rows int, between func()) {
 	cw, ch := t.cellSize()
 	t.vt.SetCellSize(cw, ch)
 	t.vt.Resize(min(cols, maxGridCols), min(rows, maxGridRows))
+	if t.ui != nil {
+		if x := t.block.external; x != nil {
+			x.streamMu.Lock()
+			st := x.stream
+			x.streamMu.Unlock()
+			if st != nil {
+				_ = st.Resize(cols, rows, cw, ch)
+			}
+		} else {
+			defer t.ui.redraw()
+		}
+	}
 	if between != nil {
 		between()
 	}
@@ -823,4 +871,40 @@ func (t *termBlock) size() (int, int) {
 		return int(c), int(r)
 	}
 	return t.vt.Size()
+}
+
+// Prefer a single executable for programs that do not accept arguments
+// in BROWSER. Release archives ship nemo-open beside the server. A lone
+// binary can make an alias in the private runtime directory.
+func (s *Server) browserProgram() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "nemo-open"
+	}
+	if path, err := exec.LookPath("nemo-open"); err == nil && sameExecutable(path, exe) {
+		return "nemo-open"
+	}
+	for _, dir := range []string{filepath.Dir(exe), s.cfg.RuntimeDir} {
+		if dir == "" {
+			continue
+		}
+		alias := filepath.Join(dir, "nemo-open")
+		if dir == s.cfg.RuntimeDir && dir != filepath.Dir(exe) {
+			if info, e := os.Stat(dir); e == nil && info.IsDir() && info.Mode().Perm()&0077 == 0 {
+				_ = os.Symlink(exe, alias)
+			}
+		}
+		if sameExecutable(alias, exe) {
+			return alias
+		}
+	}
+	return "nemo open"
+}
+func sameExecutable(a, b string) bool {
+	first, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	second, err := os.Stat(b)
+	return err == nil && os.SameFile(first, second)
 }

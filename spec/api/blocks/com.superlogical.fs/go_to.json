@@ -1,0 +1,27 @@
+{
+  "actions": [
+    {
+      "name": "go_to"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.go_to"
+  },
+  "name": "go_to",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

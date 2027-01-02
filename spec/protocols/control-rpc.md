@@ -61,7 +61,7 @@ The server MUST answer the hello with:
 ```json
 {"type":"welcome","protocol":"rex.control.v1","limits":{"max_message_bytes":1048576},
  "client":{"id":"client:<uuidv7>","reconnect_token":"<22 chars base64url>"},
- "api_revision":31,"api_server_revision":31}
+ "api_revision":31,"api_server_revision":77}
 ```
 `api_revision` is the revision both sides will use (the lower of the two). `api_server_revision` is the
 server's own newest revision. `client.id` identifies this connection as a client. `reconnect_token` lets
@@ -70,10 +70,10 @@ a later connection take this client back (SRV-CLIENT-005); a welcome that did so
 
 ### PROTO-HELLO-003: Revision negotiation
 Verification: unit
-Source: rex-observed (probed on Rex 1.0.1 with revisions 0, 5, 31 and 99). nemo MUST implement API
-revision 31. The connection uses the lower of the client's `api_revision` and 31, and the welcome reports
+Source: rex-observed (revision 77, with legacy revision 31 clients). nemo MUST negotiate API
+revision 77. The connection uses the lower of the client's `api_revision` and 77, and the welcome reports
 it in `api_revision`; a revision of 0 (or none) is accepted, and `api_revision` is then left out of the
-welcome. `api_server_revision` is always 31. No hello is refused for its revision.
+welcome. `api_server_revision` is always 77. No hello is refused for its revision.
 
 ## Requests and responses
 

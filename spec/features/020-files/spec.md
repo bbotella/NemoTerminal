@@ -1,6 +1,6 @@
 # 020: copying files
 
-Status: implemented; the terminal's own file methods are DEV-026, for the native apps. Source:
+Status: implemented. See feature 023 for the terminal's own file methods. Source:
 rex-observed (Rex 1.0.1 behind `sockproxy`, with `rex cp` in each direction and
 `session.new_block`/`block.method` called directly) unless stated.
 

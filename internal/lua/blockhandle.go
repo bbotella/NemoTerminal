@@ -64,11 +64,26 @@ func (r *runtime) blockHandleFn(L *lua.LState) int {
 		L.Push(lua.LString(msg))
 		return 2
 	}
-	var creator string
+	var creator, session string
 	switch c := L.Get(2).(type) {
 	case *lua.LNilType:
 	case lua.LString:
 		creator = string(c)
+	case *lua.LTable:
+		c.ForEach(func(k, v lua.LValue) {
+			val, ok := v.(lua.LString)
+			if !ok {
+				L.ArgError(2, "rex.block options must be strings")
+			}
+			switch k.String() {
+			case "type":
+				creator = string(val)
+			case "session":
+				session = string(val)
+			default:
+				L.ArgError(2, fmt.Sprintf("unknown option %q, expected session or type", k.String()))
+			}
+		})
 	default:
 		L.RaiseError("rex.block: the creator must be a string, got %s", typeName(c))
 	}
@@ -90,7 +105,7 @@ func (r *runtime) blockHandleFn(L *lua.LState) int {
 		L.Push(r.newHandle(L, &blockHandle{id: id, sessionID: r.sessionID(), creator: creator}))
 		return 1
 	case lua.LString:
-		h, msg := r.lookupBlock(L, string(t))
+		h, msg := r.lookupBlock(L, string(t), session)
 		if h == nil {
 			L.Push(lua.LNil)
 			L.Push(lua.LString(msg))
@@ -109,15 +124,18 @@ func (r *runtime) blockHandleFn(L *lua.LState) int {
 // code works on (when there is one). A full ID is taken as it is; it is
 // looked up only to learn its session, and keeps the current session when
 // the server does not know it.
-func (r *runtime) lookupBlock(L *lua.LState, q string) (*blockHandle, string) {
+func (r *runtime) lookupBlock(L *lua.LState, q, session string) (*blockHandle, string) {
 	c := r.apiCaller()
 	if c == nil {
 		return nil, "rex.block: there is no server to look the block up on"
 	}
 	full := fullBlockID.MatchString(q)
 	req := map[string]any{"kinds": []string{"block"}, "queries": []string{q}}
-	if s := r.sessionID(); s != "" && !full {
-		req["scope"] = map[string]any{"session": s}
+	if session == "" {
+		session = r.sessionID()
+	}
+	if session != "" && !full {
+		req["scope"] = map[string]any{"session": session}
 	}
 	raw, err := r.callRaw(c, "target.resolve", req)
 	if err != nil {
@@ -150,6 +168,9 @@ func (r *runtime) lookupBlock(L *lua.LState, q string) (*blockHandle, string) {
 			status = "is ambiguous"
 		}
 		reason = out.Results[0].Reason
+	}
+	if status == "not found" {
+		return nil, fmt.Sprintf("no block matches %q", q)
 	}
 	msg := fmt.Sprintf("block target %q %s", q, status)
 	if reason != "" {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 
 // Binding is one rex.bind call that is still in force.
 type Binding struct {
+	blockNotation
 	Key    ParsedKey
 	Action string // "" when Fn is set
 	Fn     *lua.LFunction
@@ -45,6 +47,7 @@ func (b *Binding) ActionName() string {
 // Removal is an rex.unbind call that also applies to client defaults. A
 // removal with a mode and no keys comes from rex.unbind{ mode = NAME }.
 type Removal struct {
+	blockNotation
 	Key    ParsedKey
 	Action string
 	Source string
@@ -82,6 +85,9 @@ type Setting struct {
 
 // LoadOptions configure LoadConfig.
 type LoadOptions struct {
+	Log              func(level, source, message string)
+	LoadBlockPlugins bool
+	NoFS             bool
 	// Stdout receives print output (default: discarded).
 	Stdout io.Writer
 	// ActionTimeout bounds one action run (default 30 s, LUA-ACTION-004).
@@ -108,8 +114,13 @@ type LoadOptions struct {
 
 // Config is a loaded init.lua (spec/features/012-config-lua).
 type Config struct {
-	Path   string
-	Exists bool
+	modules      []*moduleSpec
+	module       *moduleSpec
+	moduleCaller func(string) Caller
+	blockTypes   []*BlockType
+	timers       configTimers
+	Path         string
+	Exists       bool
 	// Hash is the SHA-256 of the file's bytes (of nothing when missing).
 	Hash string
 	// Failed reports a Lua error that stopped the file before its end
@@ -161,20 +172,21 @@ type Config struct {
 	cancels map[*context.CancelFunc]struct{}
 	// closing is set by Close, under mu, before it waits for runs: no run
 	// starts after it, so runs.Add never races runs.Wait.
-	closing bool
+	closing  bool
+	released sync.Once
 }
 
 // startRun registers a run that holds mu and returns its context, already
 // bounded by d; call the returned func when the run ends (with mu held).
 func (c *Config) startRun(ctx context.Context, d time.Duration) (context.Context, func()) {
-	ctx, cancel := context.WithTimeout(ctx, d)
+	budget, cancel := newBudget(ctx, d)
 	if c.cancels == nil {
 		c.cancels = map[*context.CancelFunc]struct{}{}
 	}
 	key := &cancel
 	c.cancels[key] = struct{}{}
 	c.runs.Add(1)
-	return ctx, func() {
+	return budget, func() {
 		delete(c.cancels, key)
 		cancel()
 		c.runs.Done()
@@ -217,26 +229,43 @@ func (c *Config) Rel(source string) string { return relativize(c.dir, source) }
 // Close releases the Lua state.
 // Runs in progress, including ones waiting without the state, are
 // cancelled and waited for first, so none touches a closed state.
-func (c *Config) Close() {
+func (c *Config) Close() { c.finish(true) }
+
+// Drain releases a superseded generation after outstanding actions
+// complete. Stop timers and event delivery first. A concurrent Close
+// can still interrupt a blocked action before the final release.
+func (c *Config) Drain() {
+	c.Retire()
+	c.finish(false)
+}
+
+func (c *Config) finish(interrupt bool) {
 	c.mu.Lock()
 	c.closing = true
-	for k := range c.cancels {
-		(*k)()
+	if interrupt {
+		for k := range c.cancels {
+			(*k)()
+		}
 	}
 	c.mu.Unlock()
 	c.runs.Wait()
-	c.Retire()
-	for _, p := range c.Plugins {
-		if p.cfg != nil {
-			p.cfg.Close()
+	c.released.Do(func() {
+		c.Retire()
+		for _, p := range c.Plugins {
+			if p.cfg != nil {
+				p.cfg.finish(interrupt)
+			}
 		}
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.L != nil {
-		c.L.Close()
-		c.L = nil
-	}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.rt != nil {
+			c.rt.releaseResources()
+		}
+		if c.L != nil {
+			c.L.Close()
+			c.L = nil
+		}
+	})
 }
 
 // LoadConfig reads and runs the config file at path (CFG-FILE-001,
@@ -260,6 +289,7 @@ func LoadConfig(path string, opts LoadOptions) *Config {
 	if !c.Failed && opts.PluginsDir != "" {
 		c.loadPlugins(opts.PluginsDir)
 	}
+	c.loadModules()
 	return c
 }
 
@@ -270,6 +300,7 @@ func LoadConfigSource(name, src string, opts LoadOptions) *Config {
 	sum := sha256.Sum256([]byte(src))
 	c.Hash = hex.EncodeToString(sum[:])
 	c.run(name, src)
+	c.loadModules()
 	return c
 }
 
@@ -415,6 +446,8 @@ func (c *Config) RunAction(ctx context.Context, req RunRequest) (RunResult, erro
 	th, _ := c.L.NewThread()
 	th.SetContext(ctx)
 	r := c.rt
+	r.extra.profile.attach(th)
+	defer r.recordCallback("action."+a.Name, time.Now())
 	var queue []ClientAction
 	r.loadRun(runState{ctx: ctx, caller: req.Caller, actx: req.Ctx, queue: &queue, current: c.L})
 	r.active = true
@@ -461,11 +494,12 @@ func (r *runtime) callAction(L *lua.LState, a *Action, args any) (lua.LValue, er
 
 // KeymapBinding is a binding as client.keymap lists it.
 type KeymapBinding struct {
-	Keys   []string `json:"keys"`
-	Action string   `json:"action"`
-	Args   any      `json:"args,omitempty"`
-	Source string   `json:"source,omitempty"`
-	Mode   string   `json:"mode,omitempty"`
+	BlockType string   `json:"block_type,omitempty"`
+	Keys      []string `json:"keys"`
+	Action    string   `json:"action"`
+	Args      any      `json:"args,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	Mode      string   `json:"mode,omitempty"`
 }
 
 // KeymapRemoval is a removal in a client.keymap request.
@@ -483,16 +517,22 @@ type KeymapLayer struct {
 }
 
 // KeymapAction describes an action (client.keymap, rex actions).
+type ActionKey struct {
+	Args json.RawMessage `json:"args,omitempty"`
+	Key  string          `json:"key"`
+}
 type KeymapAction struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	Category    string `json:"category,omitempty"`
-	Keywords    string `json:"keywords,omitempty"`
-	Args        any    `json:"args,omitempty"`
-	Repeats     bool   `json:"repeats,omitempty"`
-	Source      string `json:"source,omitempty"`
+	Name        string      `json:"name"`
+	Kind        string      `json:"kind,omitempty"`
+	Title       string      `json:"title,omitempty"`
+	Description string      `json:"description,omitempty"`
+	Category    string      `json:"category,omitempty"`
+	Keywords    string      `json:"keywords,omitempty"`
+	Args        any         `json:"args,omitempty"`
+	Repeats     bool        `json:"repeats,omitempty"`
+	Keys        []ActionKey `json:"keys,omitempty"`
+	NoPalette   bool        `json:"no_palette,omitempty"`
+	Source      string      `json:"source,omitempty"`
 }
 
 // KeymapMode is a mode as client.keymap lists it.
@@ -538,6 +578,11 @@ type stackEntry struct {
 // skips that check. Lower layers come first in req: defaults, then the
 // config, then overrides; the result lists the top of each stack first.
 func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) KeymapResult {
+	return c.KeymapForBlocks(req, known, nil)
+}
+
+// KeymapForBlocks resolves action-dependent spellings after plugin registration.
+func (c *Config) KeymapForBlocks(req KeymapRequest, known map[string]KeymapAction, blocks map[string][]ActionKey) KeymapResult {
 	var stack []stackEntry
 	removeFrom := func(maxLayer int, mode string, keys []string, action string) int {
 		n := 0
@@ -578,7 +623,7 @@ func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) Keymap
 		}
 		// A mode key unbound without an action is blocked, not a removal
 		// that must match something.
-		if removeFrom(1, r.Key.Mode, r.Key.Keys, r.Action) == 0 && !(r.Key.Mode != "" && r.Action == "") {
+		if removeFrom(1, r.Key.Mode, r.Key.Keys, r.Action) == 0 && !removesDefault(r, blocks) && !(r.Key.Mode != "" && r.Action == "") {
 			d := Diagnostic{Severity: "warning", Source: c.Rel(r.Source), Key: r.Key.Display()}
 			if r.Action != "" {
 				d.Message = fmt.Sprintf("%q is not bound to %q", r.Action, r.Key.Display())
@@ -589,8 +634,22 @@ func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) Keymap
 			diags = append(diags, d)
 		}
 	}
+	seen := map[string]string{}
 	for _, b := range c.Bindings {
-		kb := KeymapBinding{Keys: b.Key.Keys, Action: b.ActionName(), Args: b.Args, Source: c.Rel(b.Source), Mode: b.Key.Mode}
+		_, block := blocks[b.Action]
+		kb, d := b.forKeymap(block, c.Rel(b.Source))
+		if d != nil {
+			diags = append(diags, *d)
+			continue
+		}
+		if b.Fn == nil {
+			id := bindingSignature(kb)
+			if first, ok := seen[id]; ok {
+				diags = append(diags, Diagnostic{Severity: "warning", Source: kb.Source, Key: kb.Keys[0], Action: kb.Action, Message: fmt.Sprintf("duplicate binding for %q, first set at %s", kb.Action, first)})
+				continue
+			}
+			seen[id] = kb.Source
+		}
 		stack = append(stack, stackEntry{b: kb, source: kb.Source, layer: 1})
 	}
 	for _, l := range req.Overrides {
@@ -599,6 +658,12 @@ func (c *Config) Keymap(req KeymapRequest, known map[string]KeymapAction) Keymap
 		}
 		for _, b := range l.Bindings {
 			b.Source = l.Name
+			if _, ok := blocks[b.Action]; ok {
+				if err := b.resolveBlock(); err != nil {
+					diags = append(diags, Diagnostic{Severity: "error", Source: b.Source, Action: b.Action, Message: err.Error()})
+					continue
+				}
+			}
 			stack = append(stack, stackEntry{b: b, source: l.Name, layer: 2})
 		}
 	}

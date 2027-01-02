@@ -60,8 +60,11 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 	if perr != nil {
 		return nil, perr
 	}
+	if b.remote != nil {
+		return b.remote.forward("block.event", payload)
+	}
 	ev := *req.Event
-	if b.term == nil {
+	if !b.hasTerminalUI() {
 		return nil, proto.Errorf("block_unavailable", "block %s has no terminal", b.ID)
 	}
 	t := b.term
@@ -77,7 +80,13 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		switch p.Action {
 		case "in", "out", "":
 		default:
-			return nil, proto.Errorf("bad_request", "decoding focus event payload: unknown focus action %q", p.Action)
+			return o(), nil
+		}
+		if b.external != nil {
+			if st, err := b.external.ensureTerminal(); err == nil {
+				_ = st.Focus(p.Action == "in")
+			}
+			return o(), nil
 		}
 		bs = t.focusBytes(p.Action)
 	case "paste":
@@ -87,11 +96,19 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		if err := eventPayload(ev.Type, ev.Payload, &p); err != nil {
 			return nil, err
 		}
+		if t.ui != nil && b.external == nil {
+			t.ui.paste(c, p.Text)
+			return o(), nil
+		}
 		bs = pasteBytes(p.Text, t.modesOn(2004)[2004])
 	case "key":
 		var k keyenc.Key
 		if err := eventPayload(ev.Type, ev.Payload, &k); err != nil {
 			return nil, err
+		}
+		if t.ui != nil {
+			t.ui.key(c, k)
+			return o(), nil
 		}
 		bs = t.keyBytes(k)
 	case "mouse":
@@ -102,13 +119,19 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		switch m.Action {
 		case "press", "release", "motion", "":
 		default:
-			return nil, proto.Errorf("bad_request", "decoding mouse event payload: unknown mouse action %q", m.Action)
+			return o(), nil
+		}
+		if t.ui != nil && t.ui.mouse(c, m) {
+			return o(), nil
 		}
 		bs = t.mouseEventBytes(m)
 	case "wheel":
 		var w wheelEvent
 		if err := eventPayload(ev.Type, ev.Payload, &w); err != nil {
 			return nil, err
+		}
+		if t.ui != nil && t.ui.wheel(c, w) {
+			return o(), nil
 		}
 		bs = wheelBytes(t.mouseState(), w)
 		if len(bs) > 0 {
@@ -118,7 +141,7 @@ func (s *Server) mBlockEvent(c *conn, payload json.RawMessage) (any, *proto.Erro
 		return nil, proto.Errorf("bad_request", "event type %q is not supported by this server", ev.Type)
 	}
 	if len(bs) > 0 {
-		if _, err := t.write(bs); err != nil {
+		if _, err := t.writeFrom(c, bs); err != nil {
 			return nil, proto.Errorf("block_unavailable", "%v", err)
 		}
 	}

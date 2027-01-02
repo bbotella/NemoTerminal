@@ -105,3 +105,35 @@ func (OSFS) SameFile(a, b string) bool {
 	}
 	return os.SameFile(sa, sb)
 }
+
+// RestartFile pins a live decision to its launch-time executable. A
+// replacement command names a different program on purpose. An interpreter
+// whose title overwrote argv no longer identifies its script, so neither
+// case can vouch for a file inside the working directory.
+func (r *Rules) RestartFile(in Input, d Decision, path []string) (string, string) {
+	if !d.Trusted || len(d.Command) == 0 {
+		return "", ReasonProgramNotFound
+	}
+	views, _ := in.views()
+	var files []string
+	for _, v := range views {
+		files = append(files, v.files...)
+	}
+	for i := range r.list {
+		rule := &r.list[i]
+		if rule.Name == d.Rule && rule.Detect && len(rule.Run) > 0 {
+			files = nil
+			break
+		}
+	}
+	if len(views) == 1 && launchers[filepath.Base(in.ProgramPath)] && len(in.Launch) > 0 &&
+		!launchers[filepath.Base(in.Launch[0])] && !filepath.IsAbs(d.Command[0]) {
+		files = nil
+	}
+	f, reason := Lookup(d.Command[0], path, in.Cwd, files, OSFS{})
+	if f != "" && len(files) == 0 && !filepath.IsAbs(d.Command[0]) && filepath.IsAbs(in.Cwd) &&
+		within(in.resolve(f), in.resolve(in.Cwd)) {
+		return "", ReasonProgramInDir
+	}
+	return f, reason
+}

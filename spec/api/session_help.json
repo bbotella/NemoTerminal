@@ -29,6 +29,28 @@
                       "additionalProperties": true,
                       "type": "object"
                     },
+                    "keys": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "action"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
                     "methods": {
                       "additionalProperties": {
                         "additionalProperties": false,
@@ -49,6 +71,9 @@
                                 },
                                 "name": {
                                   "type": "string"
+                                },
+                                "no_palette": {
+                                  "type": "boolean"
                                 },
                                 "repeats": {
                                   "type": "boolean"
@@ -81,6 +106,31 @@
                   },
                   "type": "object"
                 },
+                "availability": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "retry_at": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "description": {
                   "type": "string"
                 },
@@ -100,15 +150,66 @@
                       "description": {
                         "type": "string"
                       },
+                      "drag": {
+                        "type": "boolean"
+                      },
+                      "drop": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
                       "flavor": {
                         "type": "string"
                       },
                       "name": {
                         "type": "string"
                       },
+                      "open": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "many": {
+                              "type": "boolean"
+                            },
+                            "rank": {
+                              "type": "string"
+                            },
+                            "types": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "null",
+                                "array"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "types"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
                       "options_schema": {},
                       "title": {
                         "type": "string"
+                      },
+                      "ui": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
                       }
                     },
                     "required": [
@@ -130,6 +231,9 @@
                 "name": {
                   "type": "string"
                 },
+                "plugin": {
+                  "type": "string"
+                },
                 "title": {
                   "type": "string"
                 }
@@ -147,6 +251,10 @@
               "null",
               "array"
             ]
+          },
+          "generation": {
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -218,6 +326,31 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "availability": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "message": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "retry_at": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "reason"
+                              ],
+                              "type": [
+                                "null",
+                                "object"
+                              ]
+                            },
                             "block_id": {
                               "type": [
                                 "string",
@@ -227,8 +360,26 @@
                             "creator_name": {
                               "type": "string"
                             },
+                            "drag": {
+                              "type": "boolean"
+                            },
+                            "drop": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "null",
+                                "array"
+                              ]
+                            },
                             "flavor": {
                               "type": "string"
+                            },
+                            "host": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "host_id": {
                               "type": "string"
@@ -240,6 +391,15 @@
                               "type": [
                                 "string",
                                 "null"
+                              ]
+                            },
+                            "ui": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "null",
+                                "array"
                               ]
                             }
                           },
@@ -416,6 +576,31 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "availability": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "retry_at": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
                 "block_id": {
                   "type": [
                     "string",
@@ -425,14 +610,38 @@
                 "creator_name": {
                   "type": "string"
                 },
+                "drag": {
+                  "type": "boolean"
+                },
+                "drop": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
                 "flavor": {
                   "type": "string"
+                },
+                "host": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "host_id": {
                   "type": "string"
                 },
                 "label": {
                   "type": "string"
+                },
+                "layer_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "owner": {
                   "type": [
@@ -442,6 +651,15 @@
                 },
                 "placement": {
                   "type": "string"
+                },
+                "ui": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
                 },
                 "window_id": {
                   "type": [
@@ -506,6 +724,28 @@
                 "additionalProperties": true,
                 "type": "object"
               },
+              "keys": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
               "methods": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -526,6 +766,9 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "no_palette": {
+                            "type": "boolean"
                           },
                           "repeats": {
                             "type": "boolean"
@@ -561,6 +804,31 @@
           "block": {
             "additionalProperties": false,
             "properties": {
+              "availability": {
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "retry_at": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state",
+                  "reason"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "block_id": {
                 "type": [
                   "string",
@@ -570,14 +838,38 @@
               "creator_name": {
                 "type": "string"
               },
+              "drag": {
+                "type": "boolean"
+              },
+              "drop": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
               "flavor": {
                 "type": "string"
+              },
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "host_id": {
                 "type": "string"
               },
               "label": {
                 "type": "string"
+              },
+              "layer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "owner": {
                 "type": [
@@ -587,6 +879,15 @@
               },
               "placement": {
                 "type": "string"
+              },
+              "ui": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
               },
               "window_id": {
                 "type": [
@@ -615,6 +916,12 @@
         "properties": {
           "flavor": {
             "type": "string"
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "idempotency_key": {
             "type": "string"
@@ -658,6 +965,262 @@
           "block_id",
           "revision"
         ],
+        "type": "object"
+      }
+    },
+    {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "host_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "mime": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "opener": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "with": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "items"
+        ],
+        "type": "object"
+      },
+      "invoke": {
+        "method": "session.open_items"
+      },
+      "name": "session.open_items",
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "flavor": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block_id",
+          "flavor",
+          "mime",
+          "revision"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt": {
+            "additionalProperties": false,
+            "properties": {
+              "allow_other": {
+                "type": "boolean"
+              },
+              "confirm": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "icon": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "selected": {
+                      "type": "boolean"
+                    },
+                    "subtitle": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "multiple": {
+                "type": "boolean"
+              },
+              "placeholder": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title"
+            ],
+            "type": "object"
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "client_id",
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "invoke": {
+        "method": "session.prompt"
+      },
+      "name": "session.prompt",
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "invoke": {
+        "method": "session.cancel_prompt"
+      },
+      "name": "session.cancel_prompt",
+      "output_schema": {
+        "additionalProperties": false,
         "type": "object"
       }
     },
@@ -1660,8 +2223,8 @@
               "null"
             ]
           },
-          "undoable": {
-            "type": "boolean"
+          "undoable_for_secs": {
+            "type": "integer"
           },
           "window_id": {
             "type": [

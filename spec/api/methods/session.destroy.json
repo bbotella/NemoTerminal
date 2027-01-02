@@ -5,8 +5,8 @@
       "session_id": {
         "type": "string"
       },
-      "undoable": {
-        "type": "boolean"
+      "undoable_for_secs": {
+        "type": "integer"
       }
     },
     "required": [

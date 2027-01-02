@@ -13,6 +13,25 @@
             "description": {
               "type": "string"
             },
+            "keys": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {},
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
             "keywords": {
               "type": "string"
             },
@@ -21,6 +40,9 @@
             },
             "name": {
               "type": "string"
+            },
+            "no_palette": {
+              "type": "boolean"
             },
             "repeats": {
               "type": "boolean"
@@ -54,6 +76,9 @@
                     "type": "string"
                   },
                   "args": {},
+                  "block_type": {
+                    "type": "string"
+                  },
                   "keys": {
                     "items": {
                       "type": "string"
@@ -137,6 +162,9 @@
                     "type": "string"
                   },
                   "args": {},
+                  "block_type": {
+                    "type": "string"
+                  },
                   "keys": {
                     "items": {
                       "type": "string"
@@ -232,6 +260,25 @@
             "description": {
               "type": "string"
             },
+            "keys": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {},
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
             "keywords": {
               "type": "string"
             },
@@ -240,6 +287,9 @@
             },
             "name": {
               "type": "string"
+            },
+            "no_palette": {
+              "type": "boolean"
             },
             "repeats": {
               "type": "boolean"
@@ -269,6 +319,9 @@
               "type": "string"
             },
             "args": {},
+            "block_type": {
+              "type": "string"
+            },
             "keys": {
               "items": {
                 "type": "string"

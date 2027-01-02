@@ -1,5 +1,5 @@
 # covers: STATUS-WIRE-001, OSC7501-LIFE-002, OSC7501-LIFE-003, OSC7501-LIFE-004, OSC7501-QUERY-001, OSC7501-QUERY-002, OSC7501-QUERY-003, OSC7501-QUERY-004
-# Idle records survive a prompt start and the program's exit (osc7501.md Q6),
+# Idle records survive exit, but a new shell prompt clears them (osc7501.md Q6),
 # and the query reply is exactly the reference's, with the query's own
 # terminator (Q7).
 

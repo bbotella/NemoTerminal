@@ -32,6 +32,28 @@
             "additionalProperties": true,
             "type": "object"
           },
+          "keys": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "action"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "methods": {
             "additionalProperties": {
               "additionalProperties": false,
@@ -52,6 +74,9 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "no_palette": {
+                        "type": "boolean"
                       },
                       "repeats": {
                         "type": "boolean"
@@ -87,6 +112,31 @@
       "block": {
         "additionalProperties": false,
         "properties": {
+          "availability": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "retry_at": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "block_id": {
             "type": [
               "string",
@@ -96,14 +146,38 @@
           "creator_name": {
             "type": "string"
           },
+          "drag": {
+            "type": "boolean"
+          },
+          "drop": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "flavor": {
             "type": "string"
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "host_id": {
             "type": "string"
           },
           "label": {
             "type": "string"
+          },
+          "layer_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "owner": {
             "type": [
@@ -113,6 +187,15 @@
           },
           "placement": {
             "type": "string"
+          },
+          "ui": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "window_id": {
             "type": [

@@ -1,0 +1,40 @@
+# covers: TREE-NAV-001 TREE-READ-001 TREE-FILES-001
+cli new files --shell=none -- cat
+cli block new -s files --label browse com.superlogical.fs.browser '{"working_dir":"'$WORK'/data"}'
+cli send -s files -b browse ' '
+until 10s 'alpha.txt' cli block call -s files -b browse selected
+cli block call -s files -b browse shortcuts
+stdout '"action": *"go_to"'
+! cli block call -s files -b browse filter
+stderr 'bad_request'
+cli block call -s files -b browse filter '{"text":"BETA"}'
+cli block call -s files -b browse selected
+stdout 'beta.json'
+cli block call -s files -b browse filter '{"text":"nothing-here"}'
+cli block call -s files -b browse clear_filter
+cli block call -s files -b browse selected
+stdout 'beta.json'
+! cli block call -s files -b browse cancel_read
+stderr 'conflict'
+cli block new -s files --label view com.superlogical.viewer.file '{"path":"'$WORK'/data"}'
+cli send -s files -b view ' '
+until 10s 'folder' cli capture -s files -b view
+cli block call -s files -b view shortcuts
+stdout '"action": *"show_view"'
+cli block call -s files -b view open_entry
+until 10s 'first member' cli capture -s files -b view
+cli block call -s files -b view filter '{"text":"BETA"}'
+cli capture -s files -b view
+stdout 'first member'
+cli block call -s files -b view select_next
+until 10s 'second-member' cli capture -s files -b view
+! cli block call -s files -b view select_next
+stderr 'conflict'
+cli block call -s files -b view go_parent
+until 10s 'folder' cli capture -s files -b view
+cli block call -s files -b view open_entry
+until 10s 'second-member' cli capture -s files -b view
+-- data/alpha.txt --
+first member
+-- data/beta.json --
+{"key":"second-member"}

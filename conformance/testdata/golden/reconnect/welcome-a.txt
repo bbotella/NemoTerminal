@@ -8,6 +8,9 @@
     "id": "<client:1>",
     "reconnect_token": "<token>"
   },
+  "features": [
+    "device_policy"
+  ],
   "api_revision": 31,
-  "api_server_revision": 31
+  "api_server_revision": 77
 }

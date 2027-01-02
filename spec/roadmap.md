@@ -22,7 +22,7 @@ The validation infrastructure is built first, so every later feature starts by w
   `help.all`/`api list|describe|call`.
 - [x] **006-session-tree**: sessions, windows, blocks and layout; targeting rules; labels; `new`, `ls`,
   `kill`, `session *`, `window *`, `run`, `split`, `focus`, `zoom`, `whoami`.
-- [x] **007-terminal-io**: the data stream; `send` (`--submit` is absent from Rex 1.0.1; deferred), `send-key`, `capture`.
+- [x] **007-terminal-io**: the data stream; `send` (including `--submit` in 023), `send-key`, `capture`.
 - [x] **008-events-wait**: the event bus with gap-free `seq`; `events --json`; `wait`; `run --wait`.
 
 ## M2: survives restarts
@@ -41,7 +41,7 @@ The validation infrastructure is built first, so every later feature starts by w
 
 ## M4: automation parity
 - [x] **015-lua-scripts**: `nemo do`, `rex.on`/`rex.wait`, timers, `rex.exec`. `rex.exec.session` and block
-  handles, from the docs (Rex 1.0.1 lacks them: re-verify when it ships them); actions run concurrently, each in its own coroutine.
+  handles have now been exercised against the preview server. Actions run concurrently in their own coroutines.
 - [x] **016-agent-skill**: `nemo skill setup|status|remove|show`, plus the env var compatibility with
   `REX_*`.
 - [x] **017-layout-ops**: `move`, `swap`, `focus` (blocks, windows, directions), `window move`, `session move`,
@@ -57,22 +57,19 @@ The validation infrastructure is built first, so every later feature starts by w
   palette, templates, plugins and text configuration. It is a client of the server, kept apart by
   ARCH-BOUNDARY-002, and the first user of the client core the native apps will share.
 
-## Phase 0 status
-Every feature above is implemented: its requirements have tests, and conformance passes against Rex 1.0.1
-and nemo. Known open items, none blocking:
-- No deviation is open: DEV-052 (block flavors) closed with 022, onboarding blocks.
-  DEV-061 (the order of two mistakes in one request) is accepted. The
-  ones left for later are DEV-025, DEV-026 and DEV-060. See `deviations.md`.
-- To re-verify when the reference ships them: `rex.exec.session` and block handles (015 T8, T10), built from
-  the docs.
+## M6 — Rex Server preview
+- [x] **[023-rex-preview](features/023-rex-preview/spec.md)** covers the server changes
+  through 1.1.0-preview.5, API revision 77. These include terminal input batches, file UI,
+  remote placement and reconnect, Lua and process blocks, device policy, outbound network
+  helpers, audio streams and new CLI and TUI behavior.
 
-## Remote hosts (019, 020)
-Done: the `ssh://` transport, `server start`, the host list, `nemo hosts`, `-S LABEL`, `terminfo host`,
-`server install` (here or `ssh://`), `cp`, and `forward new`/`ls`/`close`/`open`/`share`/`ssh-agent`. Left
-for later: `-H` (blocks on another host's server) waits for a reference release that has it; the
-terminal's file-drop methods (DEV-026) come with the first native app. See
-`features/019-remote-hosts/tasks.md`.
+## Remote hosts (019, 020, 023)
+The SSH transport supports host labels, `-S`, `terminfo host`, `server install`, `cp`,
+and `forward`. A block can use `-H` independently of the connection to the session.
+Clients can browse and move files through a browser pane or a terminal. See
+[the preview guide](../docs/rex-preview.md) for examples.
 
-## Later (not phase 0)
-The Tailscale transport, the shared and login servers, device policy, the terminal's file-drop methods (DEV-026), `terminfo setup --system` (DEV-025), Windows, and
-the rest of phase 1 (the native apps; the client core's first user, the terminal UI, is M5 above).
+## Later
+See [deviations.md](deviations.md) for platform and protocol differences. Outstanding
+work includes machine-wide terminfo management, built-in Tailscale and pairing services,
+inbound custom network helpers, native Apple audio, Windows and the other native apps.

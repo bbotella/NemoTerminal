@@ -237,6 +237,10 @@ func (w *Window) refocus(beside *Block) {
 			return
 		}
 	}
+	w.refocusBeside(beside)
+}
+
+func (w *Window) refocusBeside(beside *Block) {
 	if beside != nil && beside.ID != w.Focused && w.find(beside.ID) != nil {
 		w.Focused = beside.ID
 		w.showFocused()
@@ -432,15 +436,18 @@ type Node struct {
 
 // Block is one pane. Phase 0 only has terminal blocks.
 type Block struct {
-	ID      string
-	Label   string
-	Creator string
-	Flavor  string
-	win     *Window
-	term    *termBlock
-	fs      *fsBlock         // an fs block has no terminal (fs.go)
-	tun     *tunnelBlock     // nor has a tunnel block (tunnel.go)
-	ob      *onboardingBlock // nor an onboarding block (onboarding.go)
+	external *externalBlock
+	audio    *audioBlock
+	remote   *remoteBlock
+	ID       string
+	Label    string
+	Creator  string
+	Flavor   string
+	win      *Window
+	term     *termBlock
+	fs       *fsBlock         // an fs block has no terminal (fs.go)
+	tun      *tunnelBlock     // a tunnel can display a traffic monitor (tunnel.go)
+	ob       *onboardingBlock // nor an onboarding block (onboarding.go)
 	// lastOwner is the ID of the client that owned it most recently
 	// (FWD-INFO-001).
 	lastOwner string
@@ -588,25 +595,47 @@ type BlockInfo struct {
 	HostID      string `json:"host_id"`
 	Placement   string `json:"placement,omitempty"`
 	WindowID    string `json:"window_id,omitempty"`
-	Owner       string `json:"owner,omitempty"` // the owning client (TREE-OWNER-003)
+	LayerID     string `json:"layer_id,omitempty"`
+	Host        string `json:"host,omitempty"`
+	blockUI
+	Owner string `json:"owner,omitempty"` // the owning client (TREE-OWNER-003)
 }
 
-func (s *Server) blockJSON(b *Block) BlockInfo {
+func (s *Server) blockJSON(b *Block, c *conn) BlockInfo {
 	i := BlockInfo{BlockID: b.ID, Label: b.Label, CreatorName: b.Creator, Flavor: b.Flavor, HostID: s.hostID}
+	if c != nil && c.revision > 31 {
+		i.blockUI = flavorUI(b.Creator, b.Flavor)
+		if b.external != nil {
+			i.blockUI = b.external.flavor.blockUI
+		}
+		if b.hasTerminalUI() && b.term.ui != nil && len(i.UI) == 0 {
+			i.UI = []string{"terminal"}
+		}
+	}
+	if b.remote != nil {
+		i.Host = b.remote.group.key.host
+		i.HostID = b.remote.group.hostID
+		if c != nil && c.revision > 31 {
+			i.blockUI = b.remote.ui
+		}
+	}
 	if b.owner != nil {
 		i.Owner = b.owner.id
 	}
 	return i
 }
 
-func (s *Server) placedBlockJSON(b *Block) BlockInfo {
-	i := s.blockJSON(b)
+func (s *Server) placedBlockJSON(b *Block, c *conn) BlockInfo {
+	i := s.blockJSON(b, c)
 	if b.win == nil {
 		i.Placement = "detached" // TREE-DETACHED-001
 		return i
 	}
 	i.Placement = "placed"
 	i.WindowID = b.win.ID
+	if c != nil && c.revision > 31 {
+		i.LayerID = b.win.layerIDOf(b.ID)
+	}
 	return i
 }
 
@@ -650,13 +679,13 @@ type LayerView struct {
 }
 
 // viewJSON renders a session's view (TREE-M-VIEW-001).
-func (s *Server) viewJSON(sess *Session) View {
+func (s *Server) viewJSON(sess *Session, c *conn) View {
 	v := View{Revision: sess.Revision, SessionID: sess.ID, Label: sess.Label, ActiveWindowID: sess.Active, Windows: []WindowView{}}
 	for _, w := range sess.Windows {
 		layer := func(id, kind string, bounds rect, root *Node) LayerView {
 			blocks := []BlockInfo{}
 			for _, b := range root.leaves(nil) {
-				blocks = append(blocks, s.blockJSON(b))
+				blocks = append(blocks, s.blockJSON(b, c))
 			}
 			lv := LayerView{LayerID: id, Kind: kind, Bounds: bounds, Blocks: blocks}
 			if root != nil {
@@ -687,6 +716,14 @@ func (s *Server) viewJSON(sess *Session) View {
 // end ends what runs in a block that is going away: its program, or its
 // tunnel.
 func (b *Block) end() {
+	b.audio.stop(true)
+	if b.external != nil {
+		b.external.end()
+	}
+	if b.remote != nil {
+		b.remote.end()
+		return
+	}
 	if b.term != nil {
 		b.term.srv.agent.terminalGone(b.ID)
 	}

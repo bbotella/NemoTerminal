@@ -15,6 +15,9 @@ const (
 	// DataBytes carries a tar stream each way for fs blocks (FS-DATA-001).
 	DataBytes       = "rex.data.bytes.v1"
 	DataRefTerminal = "terminal"
+	DataRefAudio    = "audio"
+	MicrophonePCM   = "rex.data.audio.microphone.pcm16k.v1"
+	SpeakerPCM      = "rex.data.audio.speaker.pcm48k.stereo.v1"
 
 	DataHello  byte = 0x01 // DATA-HS-001
 	DataAccept byte = 0x81 // DATA-HS-002
@@ -107,3 +110,9 @@ func ParseSize(b []byte) (cols, rows int, rest []byte, err error) {
 	}
 	return int(binary.LittleEndian.Uint16(b[1:3])), int(binary.LittleEndian.Uint16(b[3:5])), b[5:], nil
 }
+
+// Custom network helpers tunnel one ordinary byte stream per request.
+const (
+	NetworkPath  = "/api/net/dial"
+	BytesUpgrade = "rex.bytes.v1"
+)

@@ -38,3 +38,4 @@ resume rules: 7
     env: keeps PI_CODING_AGENT_DIR
   not in force:
     vibe removed at edited.lua:4
+plugins: 0

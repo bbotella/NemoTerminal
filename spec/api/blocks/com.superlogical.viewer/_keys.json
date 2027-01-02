@@ -1,0 +1,182 @@
+[
+  {
+    "action": "select_next",
+    "key": "]"
+  },
+  {
+    "action": "select_previous",
+    "key": "["
+  },
+  {
+    "action": "select_first",
+    "key": "{"
+  },
+  {
+    "action": "select_last",
+    "key": "}"
+  },
+  {
+    "action": "toggle_navigator",
+    "key": "n"
+  },
+  {
+    "action": "clear_filter",
+    "key": "esc"
+  },
+  {
+    "action": "filter",
+    "key": "/"
+  },
+  {
+    "action": "open_entry",
+    "key": "enter"
+  },
+  {
+    "action": "go_parent",
+    "key": "backspace"
+  },
+  {
+    "action": "next_view",
+    "key": "tab"
+  },
+  {
+    "action": "previous_view",
+    "key": "shift+tab"
+  },
+  {
+    "action": "previous_view",
+    "key": "ctrl+shift+tab"
+  },
+  {
+    "action": "toggle_hex",
+    "key": "x"
+  },
+  {
+    "action": "toggle_inspector",
+    "key": "i"
+  },
+  {
+    "action": "toggle_wrap",
+    "key": "w"
+  },
+  {
+    "action": "toggle_line_numbers",
+    "key": "#"
+  },
+  {
+    "action": "toggle_header",
+    "key": "t"
+  },
+  {
+    "action": "scroll_down",
+    "key": "j"
+  },
+  {
+    "action": "scroll_down",
+    "key": "down"
+  },
+  {
+    "action": "scroll_up",
+    "key": "k"
+  },
+  {
+    "action": "scroll_up",
+    "key": "up"
+  },
+  {
+    "action": "page_down",
+    "key": "pgdown"
+  },
+  {
+    "action": "page_down",
+    "key": "space"
+  },
+  {
+    "action": "page_down",
+    "key": "ctrl+f"
+  },
+  {
+    "action": "page_down",
+    "key": "ctrl+F"
+  },
+  {
+    "action": "page_up",
+    "key": "pgup"
+  },
+  {
+    "action": "page_up",
+    "key": "b"
+  },
+  {
+    "action": "page_up",
+    "key": "ctrl+b"
+  },
+  {
+    "action": "page_up",
+    "key": "ctrl+B"
+  },
+  {
+    "action": "half_page_down",
+    "key": "ctrl+d"
+  },
+  {
+    "action": "half_page_down",
+    "key": "ctrl+D"
+  },
+  {
+    "action": "half_page_up",
+    "key": "ctrl+u"
+  },
+  {
+    "action": "half_page_up",
+    "key": "ctrl+U"
+  },
+  {
+    "action": "scroll_to_top",
+    "key": "g"
+  },
+  {
+    "action": "scroll_to_top",
+    "key": "home"
+  },
+  {
+    "action": "scroll_to_bottom",
+    "key": "G"
+  },
+  {
+    "action": "scroll_to_bottom",
+    "key": "end"
+  },
+  {
+    "action": "scroll_left",
+    "key": "h"
+  },
+  {
+    "action": "scroll_left",
+    "key": "left"
+  },
+  {
+    "action": "scroll_right",
+    "key": "l"
+  },
+  {
+    "action": "scroll_right",
+    "key": "right"
+  },
+  {
+    "action": "reload",
+    "key": "R"
+  },
+  {
+    "action": "close",
+    "key": "q"
+  },
+  {
+    "action": "close",
+    "key": "esc"
+  },
+  {
+    "action": "shortcuts",
+    "key": "?"
+  }
+]

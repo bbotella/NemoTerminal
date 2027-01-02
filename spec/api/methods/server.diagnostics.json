@@ -1,0 +1,661 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "collect": {
+        "type": "boolean"
+      },
+      "include": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "top": {
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
+  "invoke": {
+    "method": "server.diagnostics"
+  },
+  "local": true,
+  "name": "server.diagnostics",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "at": {
+        "type": "string"
+      },
+      "clients": {
+        "additionalProperties": false,
+        "properties": {
+          "omitted": {
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "client_id": {
+                  "type": "string"
+                },
+                "connected": {
+                  "type": "boolean"
+                },
+                "event_queue_bytes": {
+                  "type": "integer"
+                },
+                "events": {
+                  "type": "integer"
+                },
+                "sessions": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "client_id",
+                "connected"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "counts": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "type": "integer"
+          },
+          "blocks": {
+            "type": "integer"
+          },
+          "blocks_by_creator": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "blocks_closing": {
+            "type": "integer"
+          },
+          "blocks_pending": {
+            "type": "integer"
+          },
+          "blocks_remote": {
+            "type": "integer"
+          },
+          "clients": {
+            "type": "integer"
+          },
+          "clients_suspended": {
+            "type": "integer"
+          },
+          "data_streams": {
+            "type": "integer"
+          },
+          "data_streams_detached": {
+            "type": "integer"
+          },
+          "plugins": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "sessions_held": {
+            "type": "integer"
+          },
+          "windows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "windows",
+          "blocks",
+          "clients",
+          "attachments",
+          "data_streams"
+        ],
+        "type": "object"
+      },
+      "goroutines": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                }
+              },
+              "required": [
+                "count",
+                "stack"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "groups"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "instance_id": {
+        "type": "string"
+      },
+      "limits": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "type": "integer"
+          },
+          "open_files": {
+            "type": "integer"
+          },
+          "panes_per_window": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "windows_per_session": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "malloc": {
+        "additionalProperties": false,
+        "properties": {
+          "in_use_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reserved_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "in_use_bytes",
+          "reserved_bytes"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "pid": {
+        "type": "integer"
+      },
+      "process": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_system_us": {
+            "type": "integer"
+          },
+          "cpu_user_us": {
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_kind": {
+            "type": "string"
+          },
+          "open_files": {
+            "type": "integer"
+          },
+          "peak_memory_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "peak_rss_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rss_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "threads": {
+            "type": "integer"
+          },
+          "virtual_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu_user_us",
+          "cpu_system_us"
+        ],
+        "type": "object"
+      },
+      "queues": {
+        "additionalProperties": false,
+        "properties": {
+          "client_event_bytes": {
+            "type": "integer"
+          },
+          "client_event_bytes_max": {
+            "type": "integer"
+          },
+          "client_events": {
+            "type": "integer"
+          },
+          "data_backlog_bytes": {
+            "type": "integer"
+          },
+          "data_backlog_bytes_max": {
+            "type": "integer"
+          },
+          "saver_dirty_sessions": {
+            "type": "integer"
+          },
+          "saver_pending_blocks": {
+            "type": "integer"
+          },
+          "saver_state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_events",
+          "client_event_bytes",
+          "client_event_bytes_max",
+          "data_backlog_bytes",
+          "data_backlog_bytes_max"
+        ],
+        "type": "object"
+      },
+      "runtime": {
+        "additionalProperties": false,
+        "properties": {
+          "cgo_calls": {
+            "type": "integer"
+          },
+          "gc_cpu_seconds": {
+            "type": "number"
+          },
+          "gc_cycles": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gc_cycles_forced": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gc_percent": {
+            "type": "integer"
+          },
+          "go_version": {
+            "type": "string"
+          },
+          "gomaxprocs": {
+            "type": "integer"
+          },
+          "goroutines": {
+            "type": "integer"
+          },
+          "heap_free_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_goal_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_live_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_objects": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_objects_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_released_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heap_unused_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mem_profile_rate": {
+            "type": "integer"
+          },
+          "memory_limit": {
+            "type": "integer"
+          },
+          "metadata_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "os_stack_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "other_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "profiling_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stack_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "threads": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "go_version",
+          "gomaxprocs",
+          "goroutines",
+          "threads",
+          "cgo_calls",
+          "total_bytes",
+          "heap_objects_bytes",
+          "heap_unused_bytes",
+          "heap_free_bytes",
+          "heap_released_bytes",
+          "stack_bytes",
+          "metadata_bytes",
+          "other_bytes",
+          "heap_objects",
+          "heap_live_bytes",
+          "heap_goal_bytes",
+          "gc_cycles",
+          "gc_percent",
+          "gc_cpu_seconds"
+        ],
+        "type": "object"
+      },
+      "runtime_metrics": {
+        "additionalProperties": {
+          "type": "number"
+        },
+        "type": "object"
+      },
+      "schemas": {
+        "additionalProperties": false,
+        "properties": {
+          "encoded": {
+            "type": "integer"
+          },
+          "encoded_built": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encoded_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encoded_dropped": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "validators": {
+            "type": "integer"
+          },
+          "validators_built": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "validators_dropped": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "validators",
+          "validators_built",
+          "validators_dropped",
+          "encoded",
+          "encoded_bytes",
+          "encoded_built",
+          "encoded_dropped"
+        ],
+        "type": "object"
+      },
+      "sessions": {
+        "additionalProperties": false,
+        "properties": {
+          "omitted": {
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "blocks": {
+                  "type": "integer"
+                },
+                "clients": {
+                  "type": "integer"
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "windows": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "session_id",
+                "windows",
+                "blocks"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "started_at": {
+        "type": "string"
+      },
+      "terminals": {
+        "additionalProperties": false,
+        "properties": {
+          "allocated_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "compressed_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "compressed_pages": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "image_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "live": {
+            "type": "integer"
+          },
+          "output_buffer_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_cache_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page_allocated_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page_virtual_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshot_file_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshot_memory_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "suspended": {
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allocated_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "block_id": {
+                  "type": "string"
+                },
+                "creator": {
+                  "type": "string"
+                },
+                "image_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "pages": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "snapshot_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "suspended": {
+                  "type": "boolean"
+                },
+                "viewer_pending_bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "session_id",
+                "block_id",
+                "creator",
+                "allocated_bytes"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "unreported": {
+            "type": "integer"
+          },
+          "viewer_pending_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "viewers": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live",
+          "suspended",
+          "allocated_bytes",
+          "pages",
+          "page_allocated_bytes",
+          "page_virtual_bytes"
+        ],
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "took_us": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "pid",
+      "instance_id",
+      "started_at",
+      "at",
+      "took_us",
+      "counts",
+      "queues",
+      "runtime"
+    ],
+    "type": "object"
+  }
+}

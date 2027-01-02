@@ -416,7 +416,7 @@ func TestBlockHandleOnServer(t *testing.T) {
 		t.Errorf("typed handle: %+v", out)
 	}
 	runAction(t, c, sid, "handle", map[string]any{"q": "nope"}, &out)
-	if !strings.HasPrefix(out.Err, `block target "nope" not found`) {
+	if !strings.HasPrefix(out.Err, `no block matches "nope"`) {
 		t.Errorf("not found: %+v", out)
 	}
 }

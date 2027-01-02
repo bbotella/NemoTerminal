@@ -34,6 +34,7 @@ func fetchKeymap(ctx context.Context, c *clientcore.Conn) *keymatch.Matcher {
 
 // keyRouter turns attach input into block input and API calls.
 type keyRouter struct {
+	creator            string
 	c                  *clientcore.Conn
 	d                  *clientcore.DataConn
 	sessionID, blockID string
@@ -60,6 +61,9 @@ func (r *keyRouter) setMatcher(ctx context.Context, m *keymatch.Matcher) (bool, 
 		m.KeepModes(r.m)
 	}
 	r.m = m
+	if m != nil {
+		m.SetBlockType(r.creator)
+	}
 	if m == nil {
 		return r.tokens(ctx, r.dec.Flush())
 	}

@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package conformance runs the executable scenarios of spec/behavior
-// (validation.md L3/L4) against one of three set-ups, chosen with NEMO_IMPL:
+// (validation.md L3/L4) against one of four set-ups, chosen with NEMO_IMPL:
 //
 //	nemo     nemo server + nemo CLI (default; what CI runs)
 //	rex      reference Rex server + rex CLI; with -record, writes the goldens
 //	rex-cli  nemo server + reference rex CLI (cross-testing, validation §2a)
+//	nemo-cli reference Rex server + nemo CLI
 //
 // Scenarios use `cli ARGS...` instead of naming a binary, and `golden NAME`
 // to compare the last command's normalised stdout with
@@ -18,7 +19,7 @@
 // `until DURATION REGEX cli ARGS...` repeats a CLI command until its stdout
 // matches, instead of sleeping a fixed time.
 //
-// `[impl:NAME]` is true when NEMO_IMPL is NAME (nemo, rex or rex-cli).
+// `[impl:NAME]` is true when NEMO_IMPL is NAME (nemo, rex, rex-cli or nemo-cli).
 //
 // `ctl` drives raw control connections, for what no CLI command does (see
 // ctl_test.go): `ctl open NAME [CLIENT]`, `ctl resume NAME FROM [CLIENT]`,
@@ -48,10 +49,27 @@ import (
 
 var record = flag.Bool("record", false, "with NEMO_IMPL=rex, write goldens from the reference Rex")
 
+var packaged = flag.String("nemo-bin", "", "test this packaged nemo executable instead of building it")
 var nemoBin string
 
 func TestMain(m *testing.M) {
 	flag.Parse()
+	if *packaged != "" {
+		path, err := filepath.Abs(*packaged)
+		if err != nil {
+			panic(err)
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			panic(err)
+		}
+		if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
+			panic("not an executable: " + path)
+		}
+		nemoBin = path
+		os.Exit(m.Run())
+	}
+
 	dir, err := os.MkdirTemp("", "nemo-conf-")
 	if err != nil {
 		panic(err)
@@ -82,6 +100,9 @@ func binaries(t *testing.T) (server, cli string) {
 	case "rex":
 		checkReferenceRex(t)
 		return "rex", "rex"
+	case "nemo-cli":
+		checkReferenceRex(t)
+		return "rex", nemoBin
 	case "rex-cli":
 		checkReferenceRex(t)
 		return nemoBin, "rex"
@@ -130,6 +151,9 @@ func TestScenarios(t *testing.T) {
 		// skip the set-ups that cannot run it, such as features only the
 		// reference's documentation describes ([impl:rex] skip).
 		Condition: func(cond string) (bool, error) {
+			if cond == "refserver" {
+				return serverBin == "rex", nil
+			}
 			if name, ok := strings.CutPrefix(cond, "impl:"); ok {
 				return impl() == name, nil
 			}
@@ -141,13 +165,13 @@ func TestScenarios(t *testing.T) {
 				return haveSSHD(), nil
 			}
 			if cond == "nativesnapshot" {
-				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
+				return serverBin == "rex" || len(nemoBuildFlags) > 0, nil
 			}
 			// [kittykeys] holds when the server encodes keys with the
 			// kitty keyboard protocol: the reference, or a nemo built
 			// with libghostty-vt (TERM-KEY-001).
 			if cond == "kittykeys" {
-				return impl() == "rex" || len(nemoBuildFlags) > 0, nil
+				return serverBin == "rex" || len(nemoBuildFlags) > 0, nil
 			}
 			return false, fmt.Errorf("unknown condition %q", cond)
 		},
@@ -232,6 +256,7 @@ func TestScenarios(t *testing.T) {
 			ownEnv := append(difftest.CleanEnv(env.Vars), "NEMO_RUNTIME_DIR="+own, "REX_RUNTIME_DIR="+own)
 			env.Defer(func() { stopLeftover(cliBin, own, ownEnv) })
 			env.Setenv("NEMO_TEST_CLI", cliBin)
+			env.Setenv("NEMO_TEST_SERVER", serverBin)
 			return nil
 		},
 		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){

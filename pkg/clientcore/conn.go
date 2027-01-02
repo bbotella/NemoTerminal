@@ -25,9 +25,10 @@ import (
 
 // Endpoint is a parsed server address.
 type Endpoint struct {
-	Network string // "unix" or "ssh"
-	Address string // socket path; for ssh, ssh://[USER@]HOST[:PORT]
-	Socket  string // ssh: the far server's socket, when the address names one
+	Network       string // "unix", "ssh" or "plugin"
+	NetworkSocket string // local server socket for a custom network
+	Address       string // socket path; for ssh, ssh://[USER@]HOST[:PORT]
+	Socket        string // ssh: the far server's socket, when the address names one
 
 	// For ssh: where local forward sockets go (default: a per-user
 	// directory under the system's temporary one), and the file that
@@ -36,6 +37,9 @@ type Endpoint struct {
 }
 
 func (e Endpoint) String() string {
+	if e.Network == "plugin" {
+		return e.Address
+	}
 	if e.Network == "ssh" {
 		return e.Address + e.Socket
 	}
@@ -48,15 +52,24 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	if strings.HasPrefix(s, "ssh://") {
 		return parseSSH(s)
 	}
+	if strings.HasPrefix(s, "unix:/") && !strings.HasPrefix(s, "unix://") {
+		s = "unix://" + strings.TrimPrefix(s, "unix:")
+	}
 	if strings.HasPrefix(s, "unix://") {
 		u, err := url.Parse(s)
 		if err != nil {
 			return Endpoint{}, fmt.Errorf("bad endpoint %q: %w", s, err)
 		}
+		if u.Host+u.Path == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.IndexByte(u.Path, 0) >= 0 {
+			return Endpoint{}, fmt.Errorf("invalid unix endpoint %q", s)
+		}
 		return Endpoint{Network: "unix", Address: u.Host + u.Path}, nil
 	}
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, ".") {
 		return Endpoint{Network: "unix", Address: s}, nil
+	}
+	if NetworkName(s) != "" {
+		return Endpoint{Network: "plugin", Address: s}, nil
 	}
 	return Endpoint{}, fmt.Errorf("unsupported endpoint %q (unix sockets and ssh:// are supported)", s)
 }
@@ -183,6 +196,9 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 	}
 	hc := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if ep.Network == "plugin" {
+				return dialNetwork(ctx, ep)
+			}
 			var d net.Dialer
 			c, err := d.DialContext(ctx, ep.Network, ep.Address)
 			if err == nil {

@@ -67,6 +67,7 @@ var ErrTooLarge = errors.New("the rendered terminal is larger than the limit")
 
 // FormatOptions select how Format renders the terminal.
 type FormatOptions struct {
+	Area   *Area
 	Format string // text (the default), html or vt
 	Trim   bool   // text: drop the spaces that end each line; vt: drop blank rows at the end
 	Unwrap bool   // join rows the terminal soft-wrapped
@@ -85,6 +86,7 @@ type FormatOptions struct {
 // unpacked; a row whose text is all the output needs is not unpacked at all
 // (rowView). The screen's are copies.
 type rows struct {
+	area   *cellRange
 	sb     *cvt.ScrollbackSnapshot
 	screen [][]uv.Cell
 	wraps  []cvt.Wrap // the screen's
@@ -93,6 +95,9 @@ type rows struct {
 
 // len returns the number of rows.
 func (r *rows) len() int {
+	if r.area != nil {
+		return r.area.end.y - r.area.start.y + 1
+	}
 	n := len(r.screen)
 	if r.sb != nil {
 		n += r.sb.Len()
@@ -110,6 +115,12 @@ func (r *rows) first() int {
 
 // wrap returns how row i continues onto the next one.
 func (r *rows) wrap(i int) cvt.Wrap {
+	if r.area != nil {
+		if r.area.rectangle {
+			return cvt.NoWrap
+		}
+		i += r.area.start.y
+	}
 	f := r.first()
 	if i < f {
 		return r.sb.Wrap(i)
@@ -119,12 +130,19 @@ func (r *rows) wrap(i int) cvt.Wrap {
 
 // cells returns the cells of row i, valid until the next call.
 func (r *rows) cells(i int) []uv.Cell {
+	if r.area != nil {
+		i += r.area.start.y
+	}
+	var cells []uv.Cell
 	f := r.first()
 	if i < f {
 		r.buf = r.sb.AppendLine(r.buf[:0], i)
-		return r.buf
+		cells = r.buf
+	} else {
+		cells = r.screen[i-f]
 	}
-	return r.screen[i-f]
+	lo, hi := r.area.sliceRange(i, len(cells))
+	return cells[lo:hi]
 }
 
 // text returns the text of row i when it is a scrollback row whose cells
@@ -132,8 +150,13 @@ func (r *rows) cells(i int) []uv.Cell {
 // one byte per cell, NUL for an empty cell. styled reports whether some
 // cell has a style or a hyperlink.
 func (r *rows) text(i int) (text string, styled, ok bool) {
+	if r.area != nil {
+		i += r.area.start.y
+	}
 	if i < r.first() {
-		return r.sb.Text(i)
+		text, styled, ok = r.sb.Text(i)
+		lo, hi := r.area.sliceRange(i, len(text))
+		return text[lo:hi], styled, ok
 	}
 	return "", false, false
 }
@@ -371,7 +394,15 @@ func (t *cvtTerm) Format(o FormatOptions) (string, error) {
 	}
 	t.mu.Lock()
 	c := t.capture(o)
+	var err error
+	if o.Area != nil {
+		pos := t.e.CursorPosition()
+		c.rows.area, err = o.Area.resolve(c.width, len(c.rows.screen), c.rows.first(), pos.X, pos.Y)
+	}
 	t.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	var ok bool
 	switch o.Format {

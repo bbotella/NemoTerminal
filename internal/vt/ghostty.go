@@ -137,12 +137,7 @@ func newGhostty(o Options) Terminal {
 	g.effects(t)
 	g.t = t
 	go g.compressLoop()
-	// The reference's first 16 colors (theme.go); the rest are xterm's.
-	var pal libghostty.Palette
-	for i := range pal {
-		pal[i] = toRGB(builtinColor(i))
-	}
-	_ = t.SetColorPalette(&pal)
+	g.SetTheme(Theme{})
 	return g
 }
 
@@ -301,6 +296,14 @@ func (g *ghosttyTerm) Format(o FormatOptions) (string, error) {
 			libghostty.WithFormatterTrim(o.Trim))
 	}
 	g.mu.Lock()
+	if o.Area != nil {
+		sel, err := g.selection(o.Area)
+		if err != nil {
+			g.mu.Unlock()
+			return "", err
+		}
+		opts = append(opts, libghostty.WithFormatterSelection(sel))
+	}
 	if o.Format == FormatVT && o.Extras&ExtraPwd != 0 {
 		_ = g.t.SetPwd(o.Pwd)
 	}
@@ -354,6 +357,7 @@ func (w *limitWriter) Write(p []byte) (int, error) {
 func (g *ghosttyTerm) SetTheme(th Theme) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	th = th.defaults()
 	g.theme = th
 	set := func(c color.Color, f func(*libghostty.ColorRGB) error) {
 		if c == nil {
@@ -712,4 +716,60 @@ func (q *replyQueue) close() {
 	q.mu.Unlock()
 	q.cond.Broadcast()
 	<-q.exit
+}
+
+// selection uses untracked grid references only under the terminal lock.
+func (g *ghosttyTerm) selection(a *Area) (*libghostty.Selection, error) {
+	w, err := g.t.Cols()
+	if err != nil {
+		return nil, err
+	}
+	h, err := g.t.Rows()
+	if err != nil {
+		return nil, err
+	}
+	hx, err := g.t.ScrollbackRows()
+	if err != nil {
+		return nil, err
+	}
+	x, err := g.t.CursorX()
+	if err != nil {
+		return nil, err
+	}
+	y, err := g.t.CursorY()
+	if err != nil {
+		return nil, err
+	}
+	r, err := a.resolve(int(w), int(h), int(hx), int(x), int(y))
+	if err != nil {
+		return nil, err
+	}
+	grid := func(p cellPos) (*libghostty.GridRef, error) {
+		return g.t.GridRef(libghostty.Point{Tag: libghostty.PointTagScreen, X: uint16(p.x), Y: uint32(p.y)})
+	}
+	start, err := grid(r.start)
+	if err != nil {
+		return nil, err
+	}
+	end, err := grid(r.end)
+	if err != nil {
+		return nil, err
+	}
+	return &libghostty.Selection{Start: *start, End: *end, Rectangle: r.rectangle}, nil
+}
+
+// PageMemory returns pages, resident and virtual page bytes, and image
+// storage separately. Sampling never forces a decompression.
+func (g *ghosttyTerm) PageMemory() (uint64, uint64, uint64, uint64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return 0, 0, 0, 0
+	}
+	u, err := g.t.MemoryUsage()
+	if err != nil {
+		return 0, 0, 0, 0
+	}
+	m := u.Total()
+	return m.Pages, m.ResidentBytes, m.VirtualBytes, m.ImageBytes
 }

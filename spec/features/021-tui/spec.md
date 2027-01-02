@@ -128,8 +128,9 @@ plugin lists) that a Rex server lacks leave their lists empty.
 
 ### TUI-RENDER-005: Panes that are not terminals
 Verification: unit
-A window can hold blocks that are not terminals: fs, tunnel and onboarding blocks (TREE-FLAVOR-001). The UI
-opens no stream for them; such a pane shows the format `message.not_terminal` instead, one line of it per
+A window can hold blocks without a terminal UI, such as onboarding blocks (TREE-FLAVOR-001).
+TUI-PANEL-001 covers terminal-capable browsers, viewers, plugins and monitors. A block without
+a terminal UI opens no stream and shows the format `message.not_terminal`, one line of it per
 line of the pane (by default the block's label, its flavor, and a line saying there is nothing to show).
 Keys typed while it is focused go nowhere. It is split, focused, moved and closed like any pane.
 

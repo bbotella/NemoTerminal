@@ -1,0 +1,124 @@
+{
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "type": "string"
+      },
+      "client_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "prompt": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_other": {
+            "type": "boolean"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "selected": {
+                  "type": "boolean"
+                },
+                "subtitle": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "timeout_ms": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "session_id",
+      "client_id",
+      "prompt"
+    ],
+    "type": "object"
+  },
+  "invoke": {
+    "method": "session.prompt"
+  },
+  "name": "session.prompt",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "detail": {
+        "type": "string"
+      },
+      "ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "null",
+          "array"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      },
+      "text": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "type": "object"
+  }
+}

@@ -19,9 +19,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -31,6 +33,8 @@ import (
 
 // Config configures a Server.
 type Config struct {
+	// NoFS disables server file transfer and local file blocks.
+	NoFS bool
 	// Listen is the endpoint, "unix://PATH" or a bare path (SRV-LISTEN-002).
 	Listen string
 	// SocketMode is the socket file mode (default 0600).
@@ -68,22 +72,32 @@ type Config struct {
 
 // Server is a running nemo server.
 type Server struct {
-	tickets    map[string]*ticket     // data stream tickets; guarded by mu
-	undo       map[*conn][]*undoEntry // each client's undoable closes, newest last; guarded by mu
-	idem       idemCache              // creation replies by idempotency key; its own lock
-	cfg        Config
-	log        *slog.Logger
-	endpoint   clientcore.Endpoint
-	agent      *agentLinks // nil without a runtime directory; set by Listen
-	instanceID string
-	hostID     string
-	startedAt  time.Time
-	configHash string
-	account    string
+	configuration configState
+	pluginConns   sync.Map       // name -> *conn, in-process callbacks only
+	pluginBusy    map[string]int // active calls per plugin, under mu
+	networks      networks
+	programs      programManager
+	remotes       map[remoteKey]*remoteSession // active host sessions, under mu
+	devicePolicy  devicepolicy.Policy          // guarded by mu
+	items         map[string]*itemTransfer     // one-use drag and drop references under mu
+	tickets       map[string]*ticket           // data stream tickets; guarded by mu
+	undo          map[*conn][]*undoEntry       // each client's undoable closes, newest last; guarded by mu
+	idem          idemCache                    // creation replies by idempotency key; its own lock
+	cfg           Config
+	log           *slog.Logger
+	endpoint      clientcore.Endpoint
+	agent         *agentLinks // nil without a runtime directory; set by Listen
+	instanceID    string
+	hostID        string
+	startedAt     time.Time
+	configHash    string
+	account       string
 
-	mu       sync.Mutex
-	sessions []*Session
-	layout   layoutState // focus history (layout_ops.go)
+	mu             sync.Mutex
+	sessions       []*Session
+	reservedBlocks int          // blocks in layouts under construction, under mu
+	activeStreams  atomic.Int64 // data connections of all kinds
+	layout         layoutState  // focus history (layout_ops.go)
 
 	// Session restore (snapshot.go).
 	snapDir    string
@@ -120,14 +134,18 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ep.Network != "unix" {
+		return nil, fmt.Errorf("listening requires a local Unix socket")
+	}
 	s := &Server{
-		cfg:        cfg,
-		log:        cfg.Logger,
-		endpoint:   ep,
-		instanceID: uuid.NewString(),
-		startedAt:  time.Now().UTC(),
-		conns:      map[*conn]bool{},
-		stopped:    make(chan struct{}),
+		devicePolicy: devicepolicy.Read(cfg.Version).Policy,
+		cfg:          cfg,
+		log:          cfg.Logger,
+		endpoint:     ep,
+		instanceID:   uuid.NewString(),
+		startedAt:    time.Now().UTC(),
+		conns:        map[*conn]bool{},
+		stopped:      make(chan struct{}),
 	}
 	if u, err := user.Current(); err == nil {
 		s.account = u.Username
@@ -237,6 +255,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	mux.HandleFunc(proto.ControlPath, s.handleControl)
 	mux.HandleFunc(proto.HelpPath, s.handleHelp)
 	mux.HandleFunc(proto.DataPath, s.handleData)
+	mux.HandleFunc(proto.NetworkPath, s.handleNetwork)
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -259,7 +278,11 @@ func (s *Server) Serve(ctx context.Context) error {
 		case <-s.stopped:
 		}
 	}()
+	s.loadPrograms(s.configState().current.Load())
 	s.restoreSessions()
+	s.restorePrograms()
+	go s.pollPolicy()
+	s.configState().current.Load().ActivateTimers(s.pluginCaller)
 	s.log.Info("nemo server ready", "endpoint", s.endpoint.String(), "instance_id", s.instanceID)
 	err := srv.Serve(&peerListener{Listener: s.ln, uid: os.Getuid(), log: s.log})
 	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
@@ -302,7 +325,20 @@ func (s *Server) Stop() {
 			b.term.endRexStreams(websocket.StatusGoingAway, reasonCanceled)
 			b.end()
 		}
+		s.stopNetworks()
+		s.stopPrograms()
 		waitReaped(termsOf(blocks))
+		deadline := time.After(5 * time.Second)
+	retiring:
+		for _, b := range blocks {
+			if b.remote != nil {
+				select {
+				case <-b.remote.retired:
+				case <-deadline:
+					break retiring
+				}
+			}
+		}
 		for _, c := range conns {
 			c.closeNow()
 		}
@@ -313,6 +349,16 @@ func (s *Server) Stop() {
 		}
 		_ = os.Remove(s.endpoint.Address)
 		s.agent.remove()
+		s.configuration.mu.Lock()
+		s.configuration.closed = true
+		cfg, last := s.configuration.good, s.configuration.last
+		s.configuration.mu.Unlock()
+		if cfg != nil {
+			cfg.Close()
+		}
+		if last != nil && last != cfg {
+			last.Close()
+		}
 		close(s.stopped)
 	})
 }
@@ -344,4 +390,46 @@ func (s *Server) isStopping() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stopping
+}
+
+// The active listener is local and remains available under every policy.
+// Refresh decisions without holding the tree lock during filesystem I/O.
+func (s *Server) pollPolicy() {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.stopped:
+			return
+		case <-tick.C:
+			next := devicepolicy.Read(s.cfg.Version)
+			s.applyDevicePolicy(next.Policy)
+		}
+	}
+}
+
+// Revoke already-open hosts as well as future dials. Do not remove
+// proxies or their saved identities. A later permitted call can reconnect.
+func (s *Server) applyDevicePolicy(policy devicepolicy.Policy) {
+	var closePeers []*clientcore.Conn
+	s.mu.Lock()
+	s.devicePolicy = policy
+	if !policy.Remote.Allowed {
+		for _, g := range s.remotes {
+			if g.client != nil {
+				closePeers = append(closePeers, g.client)
+				g.client = nil
+			}
+			for _, b := range g.blocks {
+				b.remote.dropStreams(nil)
+			}
+		}
+	}
+	s.mu.Unlock()
+	if !policy.Remote.Allowed || !policy.NetworkPlugins.Allowed {
+		s.stopNetworks()
+	}
+	for _, c := range closePeers {
+		_ = c.Close()
+	}
 }

@@ -1,0 +1,21 @@
+{
+  "actions": [
+    {
+      "name": "scroll_right",
+      "no_palette": true,
+      "repeats": true
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.scroll_right"
+  },
+  "name": "scroll_right",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

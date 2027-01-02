@@ -78,6 +78,7 @@ class Nemo < Formula
 
   def install
     bin.install "nemo"
+    bin.install_symlink "nemo" => "nemo-open"
     generate_completions_from_executable(bin/"nemo", "completion")
   end
 

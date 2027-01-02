@@ -68,9 +68,10 @@ func (s *Server) mSessionBootstrap(c *conn, payload json.RawMessage) (any, *prot
 	}
 
 	var attached, tickets []any
+	var grants []proto.IssuedTicket
 	for _, sess := range attach {
 		s.attachLocked(sess, c)
-		attached = append(attached, o("session", o("session_id", sess.ID, "label", sess.Label), "view", s.viewJSON(sess)))
+		attached = append(attached, o("session", o("session_id", sess.ID, "label", sess.Label), "view", s.viewJSON(sess, c)))
 		for _, w := range sess.Windows {
 			for _, b := range w.blocks() {
 				if b.term == nil {
@@ -85,7 +86,10 @@ func (s *Server) mSessionBootstrap(c *conn, payload json.RawMessage) (any, *prot
 					if t.Subprotocol != "" {
 						ent = append(ent, o("subprotocol", t.Subprotocol)...)
 					}
-					tickets = append(tickets, append(ent, o("ticket", tk, "expires_in_ms", ticketLifetime.Milliseconds())...))
+					if tk.report {
+						grants = append(grants, tk.grant(ticketLifetime.Milliseconds()))
+					}
+					tickets = append(tickets, append(ent, o("ticket", tk.value, "expires_in_ms", ticketLifetime.Milliseconds())...))
 				}
 			}
 		}
@@ -104,6 +108,9 @@ func (s *Server) mSessionBootstrap(c *conn, payload json.RawMessage) (any, *prot
 	}
 	if len(tickets) > 0 {
 		out = append(out, o("data_tickets", tickets)...)
+		if len(grants) > 0 {
+			return ticketResponse{out, grants}, nil
+		}
 	}
 	return out, nil
 }
@@ -122,7 +129,11 @@ func (s *Server) mSessionDetach(c *conn, payload json.RawMessage) (any, *proto.E
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sess, _ := s.session(req.SessionID); sess != nil && sess.clients[c] {
+		c.cancelQuestions(sess.ID)
 		for _, b := range sess.allBlocks() {
+			if b.remote != nil {
+				b.remote.dropStreams(c)
+			}
 			b.term.dropClient(c) // its rex.data.terminal.v1 streams end (DATA-TERM-007)
 		}
 		delete(sess.clients, c)

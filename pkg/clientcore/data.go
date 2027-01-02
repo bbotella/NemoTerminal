@@ -33,13 +33,14 @@ func (c *Conn) OpenRexTerminal(ctx context.Context, sessionID, blockID string) (
 }
 
 func (c *Conn) openTerminal(ctx context.Context, sessionID, blockID, sub string) (*DataConn, error) {
-	var tk struct {
-		Ticket string `json:"ticket"`
-	}
-	if err := c.Call(ctx, "data.connect", map[string]string{
-		"session_id": sessionID, "block_id": blockID,
-		"data_ref_id": proto.DataRefTerminal, "subprotocol": sub,
-	}, &tk); err != nil {
+	return c.OpenData(ctx, sessionID, blockID, proto.DataRefTerminal, sub)
+}
+
+// OpenData connects a server-provided data reference over this control
+// connection's transport, including an already established SSH forward.
+func (c *Conn) OpenData(ctx context.Context, sessionID, blockID, ref, sub string) (*DataConn, error) {
+	var tk struct{ Ticket string }
+	if err := c.Call(ctx, "data.connect", map[string]string{"session_id": sessionID, "block_id": blockID, "data_ref_id": ref, "subprotocol": sub}, &tk); err != nil {
 		return nil, err
 	}
 	return DialData(ctx, c.endpoint, tk.Ticket, sub)

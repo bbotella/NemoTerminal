@@ -43,6 +43,7 @@ var agentDefs = []agentDef{
 		}},
 	{id: "pi", name: "Pi", bin: "pi", sharedSkill: true,
 		defaultDir: func(h string) string { return filepath.Join(h, ".pi", "agent") }},
+	{id: "agy", name: "Antigravity CLI", bin: "agy", sharedSkill: true, hookFile: "hooks.json", defaultDir: func(h string) string { return filepath.Join(h, ".gemini", "config") }},
 }
 
 func agentByID(id string) (agentDef, bool) {
@@ -280,16 +281,16 @@ func hookFor(a agentDef, naming bool) hookHandler {
 	return h
 }
 
-func readHookDoc(path string) (*hookDoc, bool, error) {
+func readHookDoc(a agentDef, path string) (*hookDoc, bool, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		d, _ := parseHookDoc(nil)
+		d, _ := parseAgentHookDoc(nil, a.id == "agy")
 		return d, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	d, err := parseHookDoc(b)
+	d, err := parseAgentHookDoc(b, a.id == "agy")
 	return d, true, err
 }
 
@@ -297,7 +298,7 @@ func hookState(a agentDef, path string) itemState {
 	if path == "" {
 		return itemState{state: stUnsupported}
 	}
-	d, _, err := readHookDoc(path)
+	d, _, err := readHookDoc(a, path)
 	if err != nil {
 		return itemState{state: stUnreadable, err: err}
 	}
@@ -498,7 +499,7 @@ func planSetup(sc skillScope, ids []string, hooks bool, naming *bool, force bool
 			step.Change = chUpdated
 		}
 		step.apply = func() error {
-			d, _, err := readHookDoc(path)
+			d, _, err := readHookDoc(a, path)
 			if err != nil {
 				return err
 			}
@@ -565,7 +566,7 @@ func planRemove(sc skillScope, ids []string) *skillPlan {
 		default:
 			step.Change = chRemoved
 			step.apply = func() error {
-				d, _, err := readHookDoc(path)
+				d, _, err := readHookDoc(a, path)
 				if err != nil {
 					return err
 				}

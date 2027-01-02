@@ -64,6 +64,9 @@
             ],
             "type": "object"
           },
+          "outbound": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           },

@@ -14,6 +14,7 @@ import (
 // idemMethods are the creation methods that take an idempotency_key
 // (TREE-M-IDEM-001).
 var idemMethods = map[string]bool{
+	"session.open_items": true,
 	"session.create":     true,
 	"session.new_window": true,
 	"session.new_split":  true,

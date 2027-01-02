@@ -37,6 +37,9 @@ type execOptions struct {
 }
 
 func (r *runtime) parseExecArgs(L *lua.LState, name string) ([]string, execOptions) {
+	if r.extra.inDraw {
+		L.RaiseError("cannot run a command while drawing")
+	}
 	var argv []string
 	t, ok := L.Get(1).(*lua.LTable)
 	if !ok {
@@ -119,6 +122,7 @@ type proc struct {
 
 func startProc(argv []string, o execOptions, onChunk func(stream int, data []byte)) (*proc, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.WaitDelay = 2 * killGrace
 	cmd.Dir = o.cwd
 	if o.clearEnv || o.env != nil {
 		env := map[string]string{}
@@ -214,7 +218,15 @@ func (p *proc) kill(sig syscall.Signal) {
 	if p.cmd.Process == nil {
 		return
 	}
-	_ = p.cmd.Process.Signal(sig)
+	signal := func(signal syscall.Signal) {
+		if attr := p.cmd.SysProcAttr; attr != nil && attr.Setpgid {
+			if err := syscall.Kill(-p.cmd.Process.Pid, signal); err == nil {
+				return
+			}
+		}
+		_ = p.cmd.Process.Signal(signal)
+	}
+	signal(sig)
 	if sig == syscall.SIGKILL {
 		return
 	}
@@ -222,7 +234,7 @@ func (p *proc) kill(sig syscall.Signal) {
 		select {
 		case <-p.done:
 		case <-time.After(killGrace):
-			_ = p.cmd.Process.Kill()
+			signal(syscall.SIGKILL)
 		}
 	}()
 }

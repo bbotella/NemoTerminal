@@ -17,6 +17,23 @@ import (
 // measured on the reference (TREE-UNDO-001).
 var undoHold = 60 * time.Second
 
+// Clients on the original protocol opt in with a boolean. Explicit
+// seconds take precedence and are clamped before converting to Duration.
+type undoOptions struct {
+	Undoable bool `json:"undoable"`
+	Seconds  int  `json:"undoable_for_secs"`
+}
+
+func (u undoOptions) duration() time.Duration {
+	if u.Seconds > 0 {
+		return time.Duration(min(600, u.Seconds)) * time.Second
+	}
+	if u.Seconds == 0 && u.Undoable {
+		return undoHold
+	}
+	return 0
+}
+
 // undoEntry is one close a client may undo. Its blocks keep running, in no
 // window, until it is undone or freed.
 type undoEntry struct {
@@ -44,12 +61,12 @@ func holding(c *conn, sess *Session) bool {
 
 // pushUndo records e for its owner and starts its clock. Called with s.mu
 // held.
-func (s *Server) pushUndo(e *undoEntry) {
+func (s *Server) pushUndo(e *undoEntry, hold time.Duration) {
 	if s.undo == nil {
 		s.undo = map[*conn][]*undoEntry{}
 	}
 	s.undo[e.owner] = append(s.undo[e.owner], e)
-	e.timer = time.AfterFunc(undoHold, func() {
+	e.timer = time.AfterFunc(hold, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.freeUndo(e)
@@ -59,10 +76,10 @@ func (s *Server) pushUndo(e *undoEntry) {
 // holdBlock takes a placed block out of its window without ending it
 // (TREE-UNDO-001). The last block of a window takes the window with it, and
 // undoing brings the window back. Called with s.mu held.
-func (s *Server) holdBlock(c *conn, sess *Session, w *Window, b *Block) int64 {
+func (s *Server) holdBlock(c *conn, sess *Session, w *Window, b *Block, hold time.Duration) int64 {
 	n := w.find(b.ID)
 	if n == nil || len(w.blocks()) == 1 {
-		s.holdWindow(c, sess, w)
+		s.holdWindow(c, sess, w, hold)
 		return sess.Revision
 	}
 	if n.parent == nil {
@@ -74,7 +91,7 @@ func (s *Server) holdBlock(c *conn, sess *Session, w *Window, b *Block) int64 {
 		}
 		removeBlock(w, b)
 		b.win = nil
-		s.pushUndo(e)
+		s.pushUndo(e, hold)
 		return s.bump(sess)
 	}
 	p := n.parent
@@ -90,26 +107,26 @@ func (s *Server) holdBlock(c *conn, sess *Session, w *Window, b *Block) int64 {
 	}
 	removeBlock(w, b)
 	b.win = nil
-	s.pushUndo(e)
+	s.pushUndo(e, hold)
 	return s.bump(sess)
 }
 
 // holdWindow takes a window out of its session without ending its blocks
 // (TREE-UNDO-001). Called with s.mu held.
-func (s *Server) holdWindow(c *conn, sess *Session, w *Window) {
+func (s *Server) holdWindow(c *conn, sess *Session, w *Window, hold time.Duration) {
 	e := &undoEntry{kind: "window", owner: c, sess: sess, win: w, index: windowOrdinal(sess, w) - 1, blocks: w.blocks()}
 	s.removeWindow(sess, w)
 	for _, b := range e.blocks {
 		b.win = nil
 	}
-	s.pushUndo(e)
+	s.pushUndo(e, hold)
 	s.bump(sess)
 }
 
 // hideSession destroys a session for everyone but keeps it, and its
 // programs, so that c can bring it back (TREE-UNDO-002). Called with s.mu
 // held.
-func (s *Server) hideSession(c *conn, sess *Session) {
+func (s *Server) hideSession(c *conn, sess *Session, hold time.Duration) {
 	e := &undoEntry{kind: "session", owner: c, sess: sess, index: slices.Index(s.sessions, sess), blocks: sess.allBlocks()}
 	for cl := range sess.clients {
 		s.releaseOwned(sess, cl, "disconnect")
@@ -124,7 +141,7 @@ func (s *Server) hideSession(c *conn, sess *Session) {
 	s.watchers(gone, false, sess.clients)
 	sess.clients = map[*conn]bool{}
 	s.sessions = slices.DeleteFunc(s.sessions, func(x *Session) bool { return x == sess })
-	s.pushUndo(e)
+	s.pushUndo(e, hold)
 	s.requestSave()
 }
 
@@ -142,7 +159,7 @@ func (s *Server) freeUndo(e *undoEntry) {
 	live := e.kind != "session" && slices.Contains(s.sessions, e.sess)
 	for _, b := range e.blocks {
 		if live {
-			s.emit(e.sess, "block_closed", o("block_id", b.ID))
+			s.emit(e.sess, "block_closed", b.eventFields("request"))
 		}
 		b.end()
 	}
@@ -186,7 +203,7 @@ func (s *Server) heldBlocks() []*Block {
 // mUndoClose implements client.undo_close (TREE-UNDO-004).
 func (s *Server) mUndoClose(c *conn, payload json.RawMessage) (any, *proto.Error) {
 	if _, ok := readFields(payload)["client_id"]; ok {
-		return nil, proto.Errorf("bad_request", `client undo close request: decoding client.undo_close input: "client_id" is not accepted: the request always acts as the calling client`)
+		return nil, proto.Errorf("bad_request", `client undo close request: decoding client.undo_close input: "client_id" is not accepted: the request always acts as the calling client, %s`, c.id)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -302,7 +319,7 @@ func (s *Server) pruneHeld(e *undoEntry) bool {
 			s.pruneHidden(e.sess, b)
 		}
 		if e.kind != "session" {
-			s.emit(e.sess, "block_closed", o("block_id", b.ID))
+			s.emit(e.sess, "block_closed", b.eventFields("request"))
 		}
 		b.end()
 	}

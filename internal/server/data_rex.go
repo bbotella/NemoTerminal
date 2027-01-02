@@ -294,6 +294,9 @@ func (s *Server) dropClientStreams(c *conn) {
 			continue
 		}
 		for _, b := range sess.allBlocks() {
+			if b.remote != nil {
+				b.remote.dropStreams(c)
+			}
 			b.term.dropClient(c)
 		}
 	}

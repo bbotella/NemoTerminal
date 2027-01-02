@@ -82,3 +82,24 @@ func (r *layoutReq) count() int {
 		return r.Split.Before.count() + r.Split.After.count()
 	}
 }
+
+// The server cap includes detached and still-undoable blocks. A layout
+// may release the tree lock to wait for a remote server or a plugin.
+// Reserve the entire request before building its first block. The caller
+// releases the reservation under the same lock on commit or rollback.
+const serverBlockLimit = 1024
+
+func (s *Server) reserveBlocks(n int) *proto.Error {
+	if n <= 0 {
+		return nil
+	}
+	used := s.reservedBlocks + len(s.heldBlocks())
+	for _, session := range s.sessions {
+		used += len(session.allBlocks())
+	}
+	if n > serverBlockLimit-used {
+		return proto.Errorf("conflict", "limit reached: the server can hold at most %d blocks", serverBlockLimit)
+	}
+	s.reservedBlocks += n
+	return nil
+}

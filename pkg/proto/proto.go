@@ -26,7 +26,7 @@ const (
 	// HelpPath serves the API description.
 	HelpPath = "/api/help"
 	// APIRevision is the newest API revision nemo implements (PROTO-HELLO-003).
-	APIRevision = 31
+	APIRevision = 77
 	// MaxMessageBytes is the largest protocol message accepted (PROTO-REQ-005).
 	MaxMessageBytes = 1 << 20
 )
@@ -67,6 +67,7 @@ type Welcome struct {
 	Protocol          string        `json:"protocol"`
 	Limits            Limits        `json:"limits"`
 	Client            WelcomeClient `json:"client"`
+	Features          []string      `json:"features,omitempty"`
 	APIRevision       int           `json:"api_revision,omitempty"`
 	APIServerRevision int           `json:"api_server_revision"`
 }
@@ -86,12 +87,24 @@ type WelcomeClient struct {
 // Message is any protocol message. Only the fields relevant to its Type are
 // set; Payload and Error stay raw so that each side decodes them lazily.
 type Message struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Seq     *int64          `json:"seq,omitempty"`
-	Payload json.RawMessage `json:"payload,omitempty"`
-	Error   *Error          `json:"error,omitempty"`
+	Type          string          `json:"type"`
+	ID            string          `json:"id,omitempty"`
+	Method        string          `json:"method,omitempty"`
+	Seq           *int64          `json:"seq,omitempty"`
+	Payload       json.RawMessage `json:"payload,omitempty"`
+	Error         *Error          `json:"error,omitempty"`
+	ForwardedFor  string          `json:"forwarded_for,omitempty"`
+	IssuedTickets []IssuedTicket  `json:"issued_tickets,omitempty"`
+}
+
+// IssuedTicket identifies the stream granted by a forwarded call. The nonce
+// is a decimal string so a relay can preserve every bit through JSON.
+type IssuedTicket struct {
+	Ticket       string `json:"ticket"`
+	DataRefID    string `json:"data_ref_id"`
+	Subprotocol  string `json:"subprotocol,omitempty"`
+	ExpiresInMS  int64  `json:"expires_in_ms"`
+	ChannelNonce string `json:"channel_nonce"`
 }
 
 // Error is the error object of a failed response (PROTO-REQ-003).

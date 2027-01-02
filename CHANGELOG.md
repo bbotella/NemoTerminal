@@ -2,6 +2,22 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- Target Rex Server 1.1.0-preview.5 (revision 77). Older clients can still negotiate
+  revision 31. See [the preview guide](docs/rex-preview.md) for examples and limitations.
+- Send input as one batch with `send --submit`, capture an area, and choose how long a
+  closed item can be reopened. Improve focus when a program exits, shell startup, Program
+  Resume, and handling of terminal colors, images and mouse gestures.
+- Place blocks on registered hosts with `-H`. Add the file browser and viewer, file
+  and text drops, MIME-based open handlers, a live tunnel monitor, and audio streams.
+- Run custom Lua and process blocks with terminal views, action keys, menus and prompts.
+  Add Lua libraries, state persistence and timer support. `nemo attach` displays
+  terminal-backed blocks and handles questions from the server.
+- Add server diagnostics, device policy reporting and enforcement, outbound network
+  helpers, `app` and `open`, host completion, Nushell support and topic-based agent help.
+  Check a staged server binary on a remote machine before replacing the installed one.
+
 ## 0.10.1
 
 - Fixed a macOS bug that could reopen a pane in the wrong directory after a server restart.

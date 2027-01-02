@@ -32,10 +32,11 @@ A terminal block's options also take `shell` (a path or a name looked up in `PAT
   that cannot be found is then reported by the shell in the terminal; the block is still created. This
   applies only to shells whose syntax is known, judged by the shell's file name or, for a symbolic link,
   the name of the file it points to: `sh`, `bash`, `zsh`, `dash`, `ash`, `ksh`, `mksh`, `oksh`, `pdksh` and
-  `yash` run `exec "$@"` with a placeholder `$0` and the command as the positional arguments; `fish` runs
+  `yash` run `exec` with individually quoted literal arguments so that `set --` in a startup script cannot replace the command. `fish` runs
   `exec $argv` with the command as `$argv` (nemo-choice; written from fish's documented handling of
   arguments after `-c`, not yet run against a real fish);
-- any other shell, such as `csh`, `tcsh`, nushell or elvish, is not handed the command, since nemo cannot
+- native Nushell uses a literal list of strings with `exec` and reads its login configuration when requested (TERM-NU-001).
+- any other shell, such as `csh`, `tcsh` or elvish, is not handed the command, since nemo cannot
   pass it argv safely in that shell's syntax: the command starts directly, as with `none` below, without
   reading startup files, and `interactive` is accepted but has no effect. Observed: the reference does the
   same for `csh` and `tcsh` (argv[0] is the resolved path, no startup file's variables are set, `--interactive`
@@ -45,7 +46,7 @@ A terminal block's options also take `shell` (a path or a name looked up in `PAT
 - `shell: "none"` starts the command directly, with the resolved path as `argv[0]` (or `-NAME` when
   `login` is given as true); a command that cannot be found fails the request with `bad_request`
   (`creating "FLAVOR": executable "NAME" not found in PATH "…"`);
-- a `shell` path that does not exist starts the command directly, as `none` does (observed); a shell name
+- an explicit missing or non-executable shell path fails before process creation. A shell name
   not found in `PATH` fails the request as above.
 Without a `command`, `shell` names the shell to start (`none` is then just a name), and `login: false`
 starts it without the leading `-`. `interactive` without a command, or with `shell: "none"`, fails with
@@ -390,9 +391,10 @@ Verification: unit
 `{}`. Colors are `RRGGBB` or `#RRGGBB`; empty keeps the built-in one. `palette` entries are `INDEX=COLOR` (spaces
 around either part allowed, the first `=` splits) with INDEX 0-255. Errors are `bad_request`:
 `NAME color "V" must be #RRGGBB or RRGGBB`, `palette entry "V" must use index=color`, `palette index "V" must be
-0-255`, `palette color "V" must be #RRGGBB or RRGGBB` and `scheme "V" must be "light" or "dark"`. Without a theme,
-queries for the default foreground, background and cursor colors (OSC 10, 11, 12) go unanswered; with one they are
-answered with its colors. OSC 4 queries are answered from the colors the program set, else the theme's palette,
+0-255`, `palette color "V" must be #RRGGBB or RRGGBB` and `scheme "V" must be "light" or "dark"`. With no explicit foreground,
+background or cursor, OSC 10 and 12 report white and OSC 11 reports #282c34. When one
+or more are specified, use just those colors and let an omitted cursor follow the
+foreground. Apply a restored theme before launching the shell. OSC 4 queries are answered from the colors the program set, else the theme's palette,
 else the built-in palette, and the color scheme query (`CSI ? 996 n`) with `CSI ? 997 ; 1 n` (dark) or `; 2 n`
 (light): `scheme` when set, else from the background's brightness, dark without one. Source: observed. nemo
 applies a theme at once, whoever owns the block.

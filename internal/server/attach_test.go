@@ -7,13 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	nlua "github.com/bbotella/NemoTerminal/internal/lua"
-	"github.com/bbotella/NemoTerminal/internal/vt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	nlua "github.com/bbotella/NemoTerminal/internal/lua"
+	"github.com/bbotella/NemoTerminal/internal/vt"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -296,7 +297,7 @@ func TestAttachActions(t *testing.T) {
 	if err := c.callAny("client.action", map[string]any{"action": TerminalCreator + ".clear", "session_id": sid}); !notAttached(err, sid) {
 		t.Errorf("block action not attached: %v", err)
 	}
-	// Without a session, the action runs, and its calls are the caller's.
+	// A server action can reach another session without subscribing its caller.
 	type res struct {
 		Result struct {
 			OK  bool   `json:"ok"`
@@ -305,13 +306,16 @@ func TestAttachActions(t *testing.T) {
 	}
 	var r res
 	c.call("client.action", map[string]any{"action": "label", "args": map[string]any{"sid": sid}}, &r)
-	if r.Result.OK || r.Result.Err != "stream is not attached to session "+sid {
+	if !r.Result.OK || r.Result.Err != "" {
 		t.Errorf("action not attached: %+v", r)
 	}
 	r = res{}
 	c.call("client.action", map[string]any{"action": "make"}, &r)
-	if !strings.HasPrefix(r.Result.Err, "stream is not attached to session session:") {
+	if r.Result.Err != "" {
 		t.Errorf("action changing the session it made: %+v", r)
+	}
+	if err := c.callAny("session.view", o("session_id", sid)); !notAttached(err, sid) {
+		t.Fatalf("action subscribed caller: %v", err)
 	}
 	c.attach(sid)
 	r = res{}

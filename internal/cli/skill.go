@@ -18,7 +18,7 @@ func newSkillCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
 		Short: "Teach coding agents how to drive nemo",
-		Long: `Manage the nemo integration of AI coding agents (Claude Code, Codex, OpenCode, Pi).
+		Long: `Manage the nemo integration of AI coding agents (Claude Code, Codex, OpenCode, Pi, Antigravity CLI).
 
 The integration has two parts: a skill file that tells the agent where to find nemo's usage guide,
 and, for agents with hook support, a session-start hook that tells the agent which pane it lives in.
@@ -35,7 +35,7 @@ func parseAgents(list []string) ([]string, error) {
 		for _, id := range strings.Split(v, ",") {
 			id = strings.TrimSpace(id)
 			if _, ok := agentByID(id); !ok {
-				return nil, exitErr(exitUsage, fmt.Errorf("unknown agent %q: use claude, codex, opencode or pi", id))
+				return nil, exitErr(exitUsage, fmt.Errorf("unknown agent %q: use claude, codex, opencode, pi or agy", id))
 			}
 			if !seen[id] {
 				seen[id] = true
@@ -317,7 +317,7 @@ is given.`,
 		},
 	}
 	f := c.Flags()
-	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode or pi; may be repeated")
+	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode, pi or agy; may be repeated")
 	f.BoolVar(&project, "project", false, "write this repository's agent settings, not the per-user ones")
 	f.BoolVar(&dryRun, "dry-run", false, "show the plan, write nothing")
 	f.BoolVar(&force, "force", false, "overwrite a conflicting \"nemo\" skill")
@@ -354,7 +354,7 @@ named by --agent, wherever nemo put them. Anything nemo did not write is left un
 		},
 	}
 	f := c.Flags()
-	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode or pi; may be repeated")
+	f.StringArrayVar(&agents, "agent", nil, "limit to this agent: claude, codex, opencode, pi or agy; may be repeated")
 	f.BoolVar(&project, "project", false, "clean this repository's agent settings, not the per-user ones")
 	f.BoolVar(&dryRun, "dry-run", false, "show the plan, write nothing")
 	f.BoolVar(&asJSON, "json", false, "JSON output")
@@ -362,17 +362,30 @@ named by --agent, wherever nemo put them. Anything nemo did not write is left un
 }
 
 func newSkillShowCmd(g *globals) *cobra.Command {
-	return &cobra.Command{
-		Use:   "show",
-		Short: "Print nemo's usage guide for agents",
-		Long: `Write to stdout the usage guide the skill points agents to. Useful for agents without the
-skill installed. Works offline: no server is needed.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := io.WriteString(g.stdout, skillguide.Guide(false))
+	var full bool
+	c := &cobra.Command{
+		Use: "show [AREA]", Short: "Read the agent guide or one section",
+		Long:      "Read the guide offline. Available areas are " + strings.Join(skillguide.Areas, ", ") + ".",
+		Args:      cobra.MaximumNArgs(1),
+		ValidArgs: skillguide.Areas,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			text := skillguide.Guide(false)
+			if len(args) > 0 {
+				if full {
+					return exitErr(exitUsage, fmt.Errorf("--full takes no area"))
+				}
+				text = skillguide.Area(args[0])
+				if text == "" {
+					return exitErr(exitUsage, fmt.Errorf("unknown area %q, want one of %s", args[0], strings.Join(skillguide.Areas, ", ")))
+				}
+			} else if full {
+				text = skillguide.Full()
+			}
+			_, err := io.WriteString(g.stdout, text)
 			return err
-		},
-	}
+		}}
+	c.Flags().BoolVar(&full, "full", false, "print every area after the general guide")
+	return c
 }
 
 // ---- __internal -----------------------------------------------------------

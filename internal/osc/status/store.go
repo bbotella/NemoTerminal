@@ -41,7 +41,7 @@ type Options struct {
 	// MaxRecords is the record capacity. Zero means MaxRecords; other values are
 	// clamped to [MinRecords, MaxRecords] (OSC7501-LIMIT-007).
 	MaxRecords int
-	// DropIdle drops idle records on process exit and prompt start instead of
+	// DropIdle drops idle records on process exit instead of
 	// keeping them, which is the default (OSC7501-LIFE-004).
 	DropIdle bool
 }
@@ -183,15 +183,15 @@ func (s *Store) removeIf(pred func(Record) bool) []string {
 	return removed
 }
 
-// lifetime drops working and blocked records, and idle ones only with DropIdle
+// lifetime drops working and blocked records, and optionally idle ones
 // (OSC7501-LIFE-002..004).
-func (s *Store) lifetime() []string {
+func (s *Store) lifetime(dropIdle bool) []string {
 	return s.removeIf(func(rec Record) bool {
 		switch rec.State {
 		case StateWorking, StateBlocked:
 			return true
 		case StateIdle:
-			return s.dropIdle
+			return dropIdle
 		}
 		return false
 	})
@@ -199,11 +199,11 @@ func (s *Store) lifetime() []string {
 
 // ProcessExit applies the process-exit lifetime rule and returns the removed ids
 // (OSC7501-LIFE-002, OSC7501-LIFE-004).
-func (s *Store) ProcessExit() []string { return s.lifetime() }
+func (s *Store) ProcessExit() []string { return s.lifetime(s.dropIdle) }
 
 // PromptStart applies the rule for a new shell prompt (OSC 133 A) and returns the
 // removed ids (OSC7501-LIFE-003, OSC7501-LIFE-004).
-func (s *Store) PromptStart() []string { return s.lifetime() }
+func (s *Store) PromptStart() []string { return s.lifetime(true) }
 
 // Reset handles a full reset (RIS): every record is removed and the OSC 9;4 flag is
 // cleared (OSC7501-LIFE-005). It returns the removed ids.

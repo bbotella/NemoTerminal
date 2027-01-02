@@ -21,6 +21,28 @@
                   "additionalProperties": true,
                   "type": "object"
                 },
+                "keys": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "action": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "action"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
                 "methods": {
                   "additionalProperties": {
                     "additionalProperties": false,
@@ -41,6 +63,9 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "no_palette": {
+                              "type": "boolean"
                             },
                             "repeats": {
                               "type": "boolean"
@@ -73,6 +98,31 @@
               },
               "type": "object"
             },
+            "availability": {
+              "additionalProperties": false,
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "retry_at": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
             "description": {
               "type": "string"
             },
@@ -92,15 +142,66 @@
                   "description": {
                     "type": "string"
                   },
+                  "drag": {
+                    "type": "boolean"
+                  },
+                  "drop": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
                   "flavor": {
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
+                  "open": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "many": {
+                          "type": "boolean"
+                        },
+                        "rank": {
+                          "type": "string"
+                        },
+                        "types": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "types"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
                   "options_schema": {},
                   "title": {
                     "type": "string"
+                  },
+                  "ui": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   }
                 },
                 "required": [
@@ -122,6 +223,9 @@
             "name": {
               "type": "string"
             },
+            "plugin": {
+              "type": "string"
+            },
             "title": {
               "type": "string"
             }
@@ -139,6 +243,10 @@
           "null",
           "array"
         ]
+      },
+      "generation": {
+        "minimum": 0,
+        "type": "integer"
       }
     },
     "required": [

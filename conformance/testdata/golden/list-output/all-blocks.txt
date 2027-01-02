@@ -1,9 +1,9 @@
-SESSION  WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  OWNER
-one      1       ######  com.superlogical.terminal.shell  shell  placed     -
-one      2       ######  com.superlogical.terminal.shell  w2b    placed     -
-one      3       ######  com.superlogical.terminal.shell  s1     placed     -
-one      1       ######  com.superlogical.terminal.shell  r1     placed     -
-one      -       ######  com.superlogical.terminal.shell  det    detached   -
-one      2       ######  com.superlogical.terminal.shell  s2     placed     -
-two      1       ######  com.superlogical.terminal.shell  shell  placed     -
-two      1       ######  com.superlogical.terminal.shell  t2     placed     -
+SESSION  WINDOW  ID      FLAVOR                           LABEL  PLACEMENT  STATE    OWNER
+one      1       ######  com.superlogical.terminal.shell  shell  placed     running  -
+one      2       ######  com.superlogical.terminal.shell  w2b    placed     running  -
+one      3       ######  com.superlogical.terminal.shell  s1     placed     running  -
+one      1       ######  com.superlogical.terminal.shell  r1     placed     running  -
+one      -       ######  com.superlogical.terminal.shell  det    detached   running  -
+one      2       ######  com.superlogical.terminal.shell  s2     placed     running  -
+two      1       ######  com.superlogical.terminal.shell  shell  placed     running  -
+two      1       ######  com.superlogical.terminal.shell  t2     placed     running  -

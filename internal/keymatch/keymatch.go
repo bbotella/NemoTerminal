@@ -9,6 +9,7 @@ package keymatch
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/bbotella/NemoTerminal/internal/keyenc"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
@@ -16,10 +17,11 @@ import (
 
 // Binding is one entry of client.keymap's bindings.
 type Binding struct {
-	Keys   []string        `json:"keys"`
-	Action string          `json:"action"`
-	Args   json.RawMessage `json:"args,omitempty"`
-	Mode   string          `json:"mode,omitempty"`
+	BlockType string          `json:"block_type,omitempty"`
+	Keys      []string        `json:"keys"`
+	Action    string          `json:"action"`
+	Args      json.RawMessage `json:"args,omitempty"`
+	Mode      string          `json:"mode,omitempty"`
 }
 
 // Mode is one entry of client.keymap's modes.
@@ -72,9 +74,11 @@ type active struct {
 // Matcher holds one client's key state: the keys of an unfinished
 // sequence and the active modes, most recent last.
 type Matcher struct {
-	km    Keymap
-	modes map[string]Mode
-	can   func(action string) bool
+	creator string
+	scoped  bool
+	km      Keymap
+	modes   map[string]Mode
+	can     func(action string) bool
 
 	prefix     []string // keys of the unfinished sequence, as bound
 	prefixMode string   // the mode the sequence started in
@@ -94,6 +98,13 @@ func New(km Keymap, can func(action string) bool) *Matcher {
 // sequence is dropped; modes that no longer exist are left.
 func (m *Matcher) SetKeymap(km Keymap) {
 	m.km = km
+	m.scoped = false
+	for _, b := range km.Bindings {
+		if b.BlockType != "" {
+			m.scoped = true
+			break
+		}
+	}
 	m.modes = map[string]Mode{}
 	for _, md := range km.Modes {
 		m.modes[md.Name] = md
@@ -169,9 +180,17 @@ func (m *Matcher) performable(b Binding) bool {
 
 // top returns the highest binding in mode whose keys continue prefix with
 // key, among those the client can perform.
-func (m *Matcher) top(mode string, prefix []string, names clientcore.Names) (Binding, bool) {
+func (m *Matcher) top(mode string, prefix []string, names clientcore.Names, logical string) (Binding, bool) {
 	for _, b := range m.km.Bindings {
-		if b.Mode != mode || len(b.Keys) <= len(prefix) || !names.Has(b.Keys[len(prefix)]) {
+		if b.Mode != mode || len(b.Keys) <= len(prefix) {
+			continue
+		}
+		key := b.Keys[len(prefix)]
+		if b.BlockType != "" {
+			if b.BlockType != m.creator || key != logical && key != strings.Replace(names.Physical, "cmd+", "super+", 1) {
+				continue
+			}
+		} else if !names.Has(key) {
 			continue
 		}
 		match := true
@@ -193,10 +212,15 @@ func isEscape(k keyenc.Key) bool { return k.Key == "escape" && k.Mods == "" }
 // Key decides what a key press does (KEY-MATCH-002).
 func (m *Matcher) Key(k keyenc.Key) Result {
 	names := clientcore.KeyNames(clientcore.KeyEvent(k))
+	logical := ""
+	if m.scoped && m.creator != "" {
+		raw := clientcore.BlockEventKey(clientcore.KeyEvent(k))
+		logical, _ = clientcore.BlockKey(raw, true)
+	}
 	if len(m.prefix) > 0 {
 		prefix, mode := m.prefix, m.prefixMode
 		m.prefix, m.prefixMode = nil, ""
-		b, ok := m.top(mode, prefix, names)
+		b, ok := m.top(mode, prefix, names, logical)
 		switch {
 		case ok && len(b.Keys) == len(prefix)+1:
 			return m.perform(b, prefix, mode)
@@ -216,7 +240,7 @@ func (m *Matcher) Key(k keyenc.Key) Result {
 				return Result{Kind: Consumed}
 			}
 		}
-		if b, ok := m.top(md.Name, nil, names); ok {
+		if b, ok := m.top(md.Name, nil, names, logical); ok {
 			return m.start(b, md.Name)
 		}
 		if isEscape(k) {
@@ -227,7 +251,7 @@ func (m *Matcher) Key(k keyenc.Key) Result {
 			return Result{Kind: Consumed}
 		}
 	}
-	if b, ok := m.top("", nil, names); ok {
+	if b, ok := m.top("", nil, names, logical); ok {
 		return m.start(b, "")
 	}
 	return Result{Kind: Pass}
@@ -278,3 +302,7 @@ func (m *Matcher) perform(b Binding, prefix []string, mode string) Result {
 	}
 	return Result{Kind: Perform, Binding: b, Prefix: prefix}
 }
+
+// SetBlockType scopes keymap bindings to the focused block's creator.
+// The empty scope ignores block keys and retains application bindings.
+func (m *Matcher) SetBlockType(creator string) { m.creator = creator }

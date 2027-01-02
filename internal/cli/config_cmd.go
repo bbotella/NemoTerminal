@@ -213,10 +213,11 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 					SettingsIncomplete bool                  `json:"settings_incomplete"`
 					ResumeRules        []rules.RuleReport    `json:"resume_rules"`
 					ResumeRulesOmitted []rules.Omitted       `json:"resume_rules_omitted"`
+					Plugins            []nlua.Plugin         `json:"plugins"`
+					PluginsIncomplete  bool                  `json:"plugins_incomplete"`
 					Diagnostics        []nlua.Diagnostic     `json:"diagnostics"`
-					Plugins            []nlua.Plugin         `json:"plugins,omitempty"`
 				}{p, cfg.Exists, len(cfg.Bindings), len(cfg.Removals), len(cfg.Modes), cfg.LuaActions(), settings,
-					removed, cfg.Failed, applied.Reports(), omitted, diags, cfg.PluginList()}
+					removed, cfg.Failed, applied.Reports(), omitted, cfg.PluginList(), cfg.Failed, diags}
 				if err := printJSON(w, out); err != nil {
 					return err
 				}
@@ -239,7 +240,11 @@ func newConfigCheckCmd(g *globals) *cobra.Command {
 					fmt.Fprintln(w, "  An error stopped the file early: settings after it were never made.")
 				}
 				applied.WriteText(w, cfg.Failed)
-				writePlugins(w, cfg.PluginList())
+				if ps := cfg.PluginList(); len(ps) > 0 {
+					writePlugins(w, ps)
+				} else {
+					fmt.Fprintln(w, "plugins: 0")
+				}
 				printDiagnostics(w, diags)
 			}
 			if nlua.HasErrors(diags) {
@@ -424,9 +429,17 @@ func newActionsCmd(g *globals) *cobra.Command {
 				}
 				var rows [][]string
 				for _, a := range km.Actions {
-					rows = append(rows, []string{a.Name, a.Title, argSummary(a.Args)})
+					var keys []string
+					for _, k := range a.Keys {
+						keys = append(keys, k.Key)
+					}
+					summary := argSummary(a.Args)
+					if summary == "object" {
+						summary = ""
+					}
+					rows = append(rows, []string{a.Name, a.Title, strings.Join(keys, ", "), summary})
 				}
-				table(w, "NAME\tTITLE\tARGS", rows)
+				table(w, "NAME\tTITLE\tKEYS\tARGS", rows)
 				return nil
 			})
 		},

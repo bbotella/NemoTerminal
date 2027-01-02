@@ -156,9 +156,7 @@ func newCVT(o Options) Terminal {
 	t := &cvtTerm{e: cvt.NewEmulator(o.Cols, o.Rows), done: make(chan struct{})}
 	t.e.SetScrollbackSize(o.ScrollbackLines)
 	t.e.Scrollback().SetMaxBytes(MaxScrollbackBytes)
-	// Without a theme the terminal has no default colors to report, so
-	// color queries go unanswered (TERM-THEME-001, observed).
-	t.e.SetDefaultColors(nil, nil, nil)
+	t.SetTheme(Theme{})
 	t.e.RegisterOscHandler(4, func(data []byte) bool {
 		t.handlePalette(false, oscBody(data, "4;"))
 		return true

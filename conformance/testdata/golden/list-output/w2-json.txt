@@ -7,7 +7,16 @@
       "flavor": "com.superlogical.terminal.shell",
       "host_id": "<uuid:1>",
       "placement": "placed",
-      "window_id": "<window:1>"
+      "window_id": "<window:1>",
+      "layer_id": "<layer:1>",
+      "ui": [
+        "terminal"
+      ],
+      "drop": [
+        "file",
+        "directory",
+        "text/plain"
+      ]
     },
     {
       "block_id": "<block:6>",
@@ -16,7 +25,16 @@
       "flavor": "com.superlogical.terminal.shell",
       "host_id": "<uuid:1>",
       "placement": "placed",
-      "window_id": "<window:1>"
+      "window_id": "<window:1>",
+      "layer_id": "<layer:1>",
+      "ui": [
+        "terminal"
+      ],
+      "drop": [
+        "file",
+        "directory",
+        "text/plain"
+      ]
     }
   ]
 }

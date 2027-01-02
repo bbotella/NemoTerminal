@@ -1,0 +1,61 @@
+# covers: LUA-CREATOR-001 LUA-TYPE-001 TREE-KEYSOURCE-001
+# Exercise the small counter from docs/rex-preview.md with a second flavor.
+cli new lab --shell=none -- cat
+until 10s 'org.example.counter' cli block types --json
+cli block new -s lab --label score org.example.counter
+cli block call -s lab -b score add '{"by":3}'
+stdout '"count": *3'
+cli send -s lab -b score J
+cli block call -s lab -b score add
+stdout '"count": *4'
+cli block inspect -s lab score --json
+stdout '"shortcuts"'
+stdout '"lookup"'
+cli block new -s lab --label worker org.example.worker
+cli block call -s lab -b worker lookup
+stdout '"ready": *true'
+! cli block call -s lab -b worker add
+stderr 'not_found'
+cli block inspect -s lab worker --json
+! stdout '"ui": *\['
+! stdout '"resize":'
+stdout '"add"'
+
+-- init.lua --
+rex.plugin { name = "counter", module = "counter" }
+rex.bind("J", "org.example.add", { by = 5 })
+-- counter.lua --
+rex.block_type {
+  name = "org.example.counter",
+  title = "Counter",
+  create = function(self)
+    self.state.n = self.state.n or 0
+  end,
+  methods = {
+    add = {
+      title = "Add", hint = "Add", keys = "j",
+      args = { by = "integer?" },
+      run = function(self, args)
+        self.state.n = self.state.n + (args.by or 1)
+        return { count = self.state.n }
+      end,
+    },
+    zero = {
+      title = "Reset", keys = "x",
+      when = function(self) return self.state.n > 0 end,
+      run = function(self) self.state.n = 0 end,
+    },
+  },
+  menu = function(self) return { "add", "zero" } end,
+  draw = function(self, frame)
+    frame:print(1, 1, "Count " .. self.state.n)
+    frame:hints()
+  end,
+}
+rex.block_type {
+  name = "org.example.worker",
+  title = "Worker",
+  methods = {
+    lookup = function() return { ready = true } end,
+  },
+}

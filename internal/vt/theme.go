@@ -13,8 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Theme is a block's default colors (TERM-THEME-001). Nil colors keep the
-// built-in ones.
+// Theme is a block's default colors (TERM-THEME-001).
 type Theme struct {
 	Foreground, Background, Cursor color.Color
 	Palette                        map[int]color.Color
@@ -50,10 +49,24 @@ func (t *cvtTerm) paletteColor(i int) color.Color {
 	return builtinColor(i)
 }
 
+// Even an unowned terminal can answer color queries before the first
+// client connects, including during shell and program startup.
+func (th Theme) defaults() Theme {
+	if th.Foreground == nil && th.Background == nil && th.Cursor == nil {
+		th.Foreground = color.RGBA{0xff, 0xff, 0xff, 0xff}
+		th.Background = color.RGBA{0x28, 0x2c, 0x34, 0xff}
+	}
+	if th.Cursor == nil {
+		th.Cursor = th.Foreground
+	}
+	return th
+}
+
 // SetTheme replaces the default colors (TERM-THEME-001).
 func (t *cvtTerm) SetTheme(th Theme) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	th = th.defaults()
 	t.theme = th
 	t.e.SetDefaultColors(th.Foreground, th.Background, th.Cursor)
 }
@@ -168,6 +181,7 @@ var modeTable = []mode{
 	{"report_visibility", 2033, false, false},
 	{"in_band_size_reports", 2048, false, false},
 	{"kitty_paste_events", 5522, false, false},
+	{"win32_input", 9001, false, false},
 }
 
 // modeSet reports whether m is on. Called with t.mu held.

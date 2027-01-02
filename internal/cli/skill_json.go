@@ -122,6 +122,7 @@ const hookMarker = "nemo __internal session-start"
 
 // hookDoc is a parsed hooks file with nemo's handler located in it.
 type hookDoc struct {
+	flat   bool
 	top    *jsonObj
 	hooks  *jsonObj          // top["hooks"], nil if absent
 	groups []json.RawMessage // hooks["SessionStart"]
@@ -129,8 +130,9 @@ type hookDoc struct {
 	found  json.RawMessage
 }
 
-func parseHookDoc(data []byte) (*hookDoc, error) {
-	d := &hookDoc{gi: -1, hi: -1}
+func parseHookDoc(data []byte) (*hookDoc, error) { return parseAgentHookDoc(data, false) }
+func parseAgentHookDoc(data []byte, flat bool) (*hookDoc, error) {
+	d := &hookDoc{gi: -1, hi: -1, flat: flat}
 	if len(bytes.TrimSpace(data)) == 0 {
 		d.top = newJSONObj()
 		return d, nil
@@ -140,7 +142,11 @@ func parseHookDoc(data []byte) (*hookDoc, error) {
 		return nil, fmt.Errorf("not valid JSON: %w", err)
 	}
 	d.top = top
-	raw, ok := top.get("hooks")
+	key := "hooks"
+	if flat {
+		key = skillName
+	}
+	raw, ok := top.get(key)
 	if !ok {
 		return d, nil
 	}
@@ -155,6 +161,14 @@ func parseHookDoc(data []byte) (*hookDoc, error) {
 		return nil, fmt.Errorf(`"hooks.SessionStart" is not an array`)
 	}
 	for gi, g := range d.groups {
+		if flat {
+			var h hookHandler
+			if json.Unmarshal(g, &h) == nil && strings.Contains(h.Command, hookMarker) {
+				d.gi, d.found = gi, g
+				return d, nil
+			}
+			continue
+		}
 		var grp struct {
 			Hooks []json.RawMessage `json:"hooks"`
 		}
@@ -214,6 +228,14 @@ func (d *hookDoc) editGroup(gi int, fn func([]json.RawMessage) []json.RawMessage
 // install puts want in place of nemo's handler, or adds it in a new group.
 func (d *hookDoc) install(want hookHandler) error {
 	wb := marshalRaw(want)
+	if d.flat {
+		if d.gi < 0 {
+			d.groups = append(d.groups, wb)
+		} else {
+			d.groups[d.gi] = wb
+		}
+		return nil
+	}
 	if d.gi >= 0 {
 		hi := d.hi
 		return d.editGroup(d.gi, func(l []json.RawMessage) []json.RawMessage { l[hi] = wb; return l })
@@ -231,6 +253,10 @@ func (d *hookDoc) remove() error {
 	if d.gi < 0 {
 		return nil
 	}
+	if d.flat {
+		d.groups = append(d.groups[:d.gi], d.groups[d.gi+1:]...)
+		return nil
+	}
 	hi := d.hi
 	return d.editGroup(d.gi, func(l []json.RawMessage) []json.RawMessage { return append(l[:hi], l[hi+1:]...) })
 }
@@ -246,11 +272,15 @@ func (d *hookDoc) encode() ([]byte, error) {
 		gb := marshalRaw(d.groups)
 		d.hooks.set("SessionStart", gb)
 	}
+	key := "hooks"
+	if d.flat {
+		key = skillName
+	}
 	if len(d.hooks.keys) == 0 {
-		d.top.del("hooks")
+		d.top.del(key)
 	} else {
 		hb, _ := d.hooks.MarshalJSON()
-		d.top.set("hooks", hb)
+		d.top.set(key, hb)
 	}
 	raw, _ := d.top.MarshalJSON()
 	var out bytes.Buffer

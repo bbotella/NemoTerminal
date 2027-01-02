@@ -21,6 +21,8 @@ import (
 
 // listFlags are the output flags every listing takes (CLI-LS-001).
 type listFlags struct {
+	host   string
+	local  bool
 	asJSON bool
 	quiet  bool
 	short  bool
@@ -362,27 +364,39 @@ func newBlockLsCmd(g *globals) *cobra.Command {
 				if sc.every && f.asJSON {
 					return jsonNeedsOneSession(cmd)
 				}
-				return blockRows(ctx, cmd.OutOrStdout(), c, sc, &f)
+				filter := f
+				filter.host, err = blockHost(ctx, c, f.host)
+				if err != nil {
+					return err
+				}
+				return blockRows(ctx, cmd.OutOrStdout(), c, sc, &filter)
 			})
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session `SESSION`")
 	c.Flags().StringVarP(&win, "window", "w", "", "list only the panes of window `WINDOW`")
 	c.Flags().BoolVarP(&all, "all", "A", false, "list the panes of all sessions")
+	c.Flags().StringVarP(&f.host, "host", "H", "", "list blocks on HOST")
+	c.Flags().BoolVar(&f.local, "local", false, "list only local blocks")
+	c.MarkFlagsMutuallyExclusive("host", "local")
 	f.add(c, "panes")
 	return c
 }
 
 type lsBlock struct {
-	BlockID   string `json:"block_id"`
-	Label     string `json:"label"`
-	Flavor    string `json:"flavor"`
-	Placement string `json:"placement"`
-	WindowID  string `json:"window_id"`
-	Owner     string `json:"owner"`
+	Host         string
+	Availability *struct{ State string }
+	BlockID      string `json:"block_id"`
+	Label        string `json:"label"`
+	Flavor       string `json:"flavor"`
+	Placement    string `json:"placement"`
+	WindowID     string `json:"window_id"`
+	Owner        string `json:"owner"`
 }
 
 func blockRows(ctx context.Context, w io.Writer, c *clientcore.Conn, sc *listScope, f *listFlags) error {
-	header := "WINDOW\tID\tFLAVOR\tLABEL\tPLACEMENT\tOWNER"
+	header := "WINDOW\tID\tFLAVOR\tLABEL\tPLACEMENT\tSTATE\tOWNER"
+	showHost := false
+	var hostLabels map[string]string
 	if sc.showSession {
 		header = "SESSION\t" + header
 	}
@@ -419,6 +433,9 @@ func blockRows(ctx context.Context, w io.Writer, c *clientcore.Conn, sc *listSco
 			if sc.windowID != "" && b.WindowID != sc.windowID {
 				continue
 			}
+			if f.host != "" && b.Host != f.host || f.local && b.Host != "" {
+				continue
+			}
 			kept = append(kept, br)
 			if f.quiet {
 				fmt.Fprintln(w, safe(b.BlockID))
@@ -432,14 +449,40 @@ func blockRows(ctx context.Context, w io.Writer, c *clientcore.Conn, sc *listSco
 			if b.Owner != "" {
 				owner = f.id(b.Owner)
 			}
-			row := []string{winCol, f.id(b.BlockID), b.Flavor, b.Label, b.Placement, owner}
+			state := "running"
+			if b.Availability != nil && b.Availability.State != "" {
+				state = b.Availability.State
+			}
+			row := []string{winCol, f.id(b.BlockID), b.Flavor, b.Label}
+			if b.Host != "" && !showHost {
+				showHost = true
+				hostLabels = serverHostLabels(ctx, c)
+				header = strings.Replace(header, "\tPLACEMENT", "\tHOST\tPLACEMENT", 1)
+				for i := range rows {
+					j := len(rows[i]) - 3
+					rows[i] = append(rows[i], "")
+					copy(rows[i][j+1:], rows[i][j:])
+					rows[i][j] = "-"
+				}
+			}
+			if showHost {
+				host := "-"
+				if b.Host != "" {
+					host = hostLabels[b.Host]
+					if host == "" {
+						host = f.id(b.Host)
+					}
+				}
+				row = append(row, host)
+			}
+			row = append(row, b.Placement, state, owner)
 			if sc.showSession {
 				row = append([]string{s.Label}, row...)
 			}
 			rows = append(rows, row)
 		}
 		if f.asJSON {
-			if sc.windowID == "" {
+			if sc.windowID == "" && f.host == "" && !f.local {
 				return printRaw(w, raw)
 			}
 			out, err := json.Marshal(map[string]any{"blocks": kept})
@@ -486,7 +529,22 @@ func newBlockInspectCmd(g *globals) *cobra.Command {
 					b.WriteString("}")
 					return printRaw(cmd.OutOrStdout(), b.Bytes())
 				}
-				return printBlockInspect(cmd.OutOrStdout(), t.SessionID, d.Block, d.API)
+				var live *inspectShortcuts
+				var api inspectAPI
+				if json.Unmarshal(d.API, &api) == nil {
+					if _, ok := api.Methods["shortcuts"]; ok {
+						var v inspectShortcuts
+						req := map[string]any{"session_id": t.SessionID, "block_id": t.BlockID, "method": "shortcuts", "args": map[string]any{}}
+						if c.Call(ctx, "block.method", req, &v) == nil {
+							live = &v
+						}
+					}
+				}
+				var rb struct{ Host string }
+				if json.Unmarshal(d.Block, &rb) == nil && rb.Host != "" {
+					api.hostLabel = serverHostLabels(ctx, c)[rb.Host]
+				}
+				return printBlockDetails(cmd.OutOrStdout(), t.SessionID, d.Block, api, live)
 			})
 		}}
 	c.Flags().StringVarP(&sess, "session", "s", "", "act on session `SESSION`")
@@ -504,28 +562,29 @@ func orNull(r json.RawMessage) json.RawMessage {
 
 // printBlockInspect writes block inspect's text form (CLI-BLOCK-INSPECT-001).
 func printBlockInspect(w io.Writer, sessionID string, blockRaw, apiRaw json.RawMessage) error {
+	var api inspectAPI
+	if err := json.Unmarshal(apiRaw, &api); err != nil {
+		return err
+	}
+	return printBlockDetails(w, sessionID, blockRaw, api, nil)
+}
+
+func printBlockDetails(w io.Writer, sessionID string, blockRaw json.RawMessage, api inspectAPI, live *inspectShortcuts) error {
 	var b struct {
 		lsBlock
 		Creator string `json:"creator_name"`
 		HostID  string `json:"host_id"`
 	}
 	_ = json.Unmarshal(blockRaw, &b)
-	var api struct {
-		Methods map[string]struct {
-			Description string `json:"description"`
-			Actions     []struct {
-				Name  string `json:"name"`
-				Title string `json:"title"`
-			} `json:"actions"`
-		} `json:"methods"`
-		Events map[string]json.RawMessage `json:"events"`
-	}
-	_ = json.Unmarshal(apiRaw, &api)
 	dash := func(s string) string {
 		if s == "" {
 			return "-"
 		}
 		return s
+	}
+	host := b.Host
+	if api.hostLabel != "" {
+		host = api.hostLabel + " (" + host + ")"
 	}
 	owner := "-"
 	if b.Owner != "" {
@@ -534,7 +593,7 @@ func printBlockInspect(w io.Writer, sessionID string, blockRaw, apiRaw json.RawM
 	var out strings.Builder
 	for _, l := range [][2]string{
 		{"block", b.BlockID}, {"session", sessionID}, {"label", b.Label}, {"creator", b.Creator},
-		{"flavor", b.Flavor}, {"host", b.HostID}, {"placement", b.Placement}, {"owner", owner},
+		{"flavor", b.Flavor}, {"host", dash(host)}, {"host_id", dash(b.HostID)}, {"placement", b.Placement}, {"owner", owner},
 		{"window", dash(b.WindowID)}, {"methods", fmt.Sprint(len(api.Methods))}, {"events", fmt.Sprint(len(api.Events))},
 	} {
 		fmt.Fprintf(&out, "%s: %s\n", l[0], safe(l[1]))
@@ -548,13 +607,10 @@ func printBlockInspect(w io.Writer, sessionID string, blockRaw, apiRaw json.RawM
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	api.printActions(w, b.Creator, names, live)
 	var rows [][]string
 	for _, n := range names {
-		m := api.Methods[n]
-		rows = append(rows, []string{n, m.Description})
-		for _, a := range m.Actions {
-			rows = append(rows, []string{"  action " + a.Name, a.Title})
-		}
+		rows = append(rows, []string{n, api.Methods[n].Description})
 	}
 	table(w, "METHOD\tDESCRIPTION", rows)
 	events := make([]string, 0, len(api.Events))

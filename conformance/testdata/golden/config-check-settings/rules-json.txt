@@ -332,5 +332,7 @@
       "source": "rules.lua:27"
     }
   ],
+  "plugins": [],
+  "plugins_incomplete": false,
   "diagnostics": []
 }

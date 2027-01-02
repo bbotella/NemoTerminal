@@ -147,7 +147,7 @@ func (s *Server) mNewLayer(c *conn, payload json.RawMessage) (any, *proto.Error)
 	if n, max := len(w.blocks())+req.Layout.count(), s.paneLimit(); n > max { // TREE-CAP-003
 		return nil, errPaneCap(w.ID, n, max)
 	}
-	root, blocks, _, perr := s.buildLayout(sess, req.Layout)
+	root, blocks, _, perr := s.buildLayout(c, sess, req.Layout)
 	if perr != nil {
 		return nil, perr
 	}
@@ -198,7 +198,7 @@ func (s *Server) mCloseLayer(c *conn, payload json.RawMessage) (any, *proto.Erro
 		w.refocus(w.besideLayer(i))
 	}
 	for _, b := range blocks {
-		s.emit(sess, "block_closed", o("block_id", b.ID))
+		s.emit(sess, "block_closed", b.eventFields("request"))
 		b.end()
 	}
 	if w.empty() {

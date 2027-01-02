@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "go_home"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.fs.go_home"
+  },
+  "name": "go_home",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

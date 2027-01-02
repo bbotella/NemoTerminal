@@ -89,6 +89,9 @@ func env(name string) string {
 
 // Main runs the CLI and returns the process exit code.
 func Main(args []string) int {
+	if name := filepath.Base(os.Args[0]); name == "nemo-open" || name == "rex-open" {
+		args = append([]string{"open"}, args...)
+	}
 	g := &globals{stdout: os.Stdout, stderr: os.Stderr}
 	root := newRoot(g)
 	root.SetArgs(args)
@@ -147,7 +150,7 @@ func newRoot(g *globals) *cobra.Command {
 	pf.Var(&g.color, "color", "use color `WHEN`: auto, always or never")
 	pf.CountVarP(&g.verbose, "verbose", "v", "say more about what happens (repeatable)")
 	root.AddCommand(
-		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g),
+		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g), newAppCmd(g), newOpenCmd(g), newAudioCmd(g, true), newAudioCmd(g, false),
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newMoveCmd(g), newSwapCmd(g), newResizeCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
@@ -155,6 +158,8 @@ func newRoot(g *globals) *cobra.Command {
 		newDoCmd(g), newConfigCmd(g), newKeymapCmd(g), newActionsCmd(g), newPluginCmd(g),
 	)
 	addMoreCommands(g, root)
+	installSkillFlag(root)
+	installCompletion(g, root)
 	return root
 }
 
@@ -252,7 +257,7 @@ func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDe
 		return conn, nil
 	}
 	var sshErr *clientcore.SSHError
-	if errors.As(err, &sshErr) || ep.Network == "ssh" {
+	if errors.As(err, &sshErr) || ep.Network == "ssh" || ep.Network == "plugin" {
 		return nil, &unreachable{fmt.Errorf("connecting to %s: %w", ep, err)}
 	}
 	if errors.Is(err, clientcore.ErrSocketPathTooLong) {
@@ -269,33 +274,66 @@ func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDe
 	if !start || !g.autostart || !isDefault {
 		return nil, &unreachable{noServerError(ep, isDefault, !g.autostart, err)}
 	}
-	if err := startDetachedServer(); err != nil {
-		return nil, &unreachable{fmt.Errorf("starting server: %w", err)}
+	child, startErr := startDetachedServer()
+	if startErr != nil {
+		return nil, &unreachable{fmt.Errorf("starting server: %w", startErr)}
 	}
-	for ctx.Err() == nil {
-		if conn, err = clientcore.DialResume(ctx, ep, g.clientInfo(), g.resumeToken); err == nil {
-			rememberPane(conn, g.paneContext())
-			return conn, nil
+	conn, err = waitForServer(ctx, child.exited, func() (*clientcore.Conn, error) {
+		return clientcore.DialResume(ctx, ep, g.clientInfo(), g.resumeToken)
+	})
+	if err != nil {
+		return nil, &unreachable{err}
+	}
+	rememberPane(conn, g.paneContext())
+	return conn, nil
+}
+
+// waitForServer retries until the local child binds or exits. When two
+// commands race to start it, one child can exit because the other already
+// listens, so check the socket a final time before reporting that exit.
+func waitForServer(ctx context.Context, exited <-chan error, dial func() (*clientcore.Conn, error)) (*clientcore.Conn, error) {
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		c, e := dial()
+		if e == nil {
+			return c, nil
 		}
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, e
+		case <-tick.C:
+		case failure := <-exited:
+			if other, err := dial(); err == nil {
+				return other, nil
+			}
+			if failure == nil {
+				failure = errors.New("exited before listening")
+			}
+			return nil, fmt.Errorf("server stopped during startup (%w), see %s", failure, filepath.Join(defaultStateDir(), "server.log"))
+		}
 	}
-	return nil, &unreachable{err}
+}
+
+type serverLaunch struct {
+	pid    int
+	exited <-chan error
 }
 
 // startDetachedServer runs "nemo server run" in its own session, logging to
 // the state directory.
-func startDetachedServer(runArgs ...string) error {
+func startDetachedServer(runArgs ...string) (*serverLaunch, error) {
 	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	logDir := defaultStateDir()
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	logf, err := os.OpenFile(filepath.Join(logDir, "server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer logf.Close()
 	cmd := exec.Command(self, append([]string{"server", "run"}, runArgs...)...)
@@ -307,21 +345,36 @@ func startDetachedServer(runArgs ...string) error {
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
-	// The server must not inherit pane variables of the shell that started it.
+	cmd.Env = serverLaunchEnv()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return &serverLaunch{pid: cmd.Process.Pid, exited: exited}, nil
+}
+
+// Keep launch settings selected through either CLI name. Strip identity
+// and invocation-only values inherited from the launching block.
+func serverLaunchEnv() []string {
+	var result []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "NEMO_BLOCK", "NEMO_SESSION", "NEMO_SERVER", "NEMO_CLIENT":
-			continue // pane identity never leaks into the server
+		case "NEMO_BLOCK", "NEMO_SESSION", "NEMO_SERVER", "NEMO_CLIENT",
+			"NEMO_RUNTIME_DIR", "NEMO_STATE_DIR", "NEMO_CONFIG", "NEMO_BROWSER", "NEMO_APP", "NEMO_TERM":
+			continue
 		}
 		if !strings.HasPrefix(k, "REX_") {
-			cmd.Env = append(cmd.Env, kv)
+			result = append(result, kv)
 		}
 	}
-	if err := cmd.Start(); err != nil {
-		return err
+	for _, name := range []string{"RUNTIME_DIR", "STATE_DIR", "CONFIG", "BROWSER", "APP", "TERM"} {
+		if value := env(name); value != "" {
+			result = append(result, "NEMO_"+name+"="+value)
+		}
 	}
-	return cmd.Process.Release()
+	return result
 }
 
 // ---- output ---------------------------------------------------------------

@@ -246,6 +246,31 @@ type staged struct {
 // there, and only then moves it into place (FS-UP-002). On error nothing
 // at the destination has changed.
 func Receive(r io.Reader, x Plan) error {
+	return receive(r, x, nil)
+}
+
+// Drop metadata can omit the byte count and does not include an entry
+// count. Keep the same staging and tree checks as cp, with fixed ceilings
+// for unknown counts. The caller passes a private staging destination.
+type dropPlan struct {
+	directory bool
+	size      *int64
+}
+
+func ReceiveDrop(r io.Reader, dst string, directory bool, size *int64) error {
+	plan := Plan{Roots: 1, Dest: dst, Entries: 1, Size: 1 << 32}
+	if directory {
+		plan.Entries = 100000
+	} else if size != nil {
+		if *size < 0 {
+			return fmt.Errorf("negative drop size")
+		}
+		plan.Size = *size
+	}
+	return receive(r, plan, &dropPlan{directory, size})
+}
+
+func receive(r io.Reader, x Plan, drop *dropPlan) error {
 	base := x.Dest
 	if !x.Into {
 		base = filepath.Dir(x.Dest)
@@ -269,10 +294,13 @@ func Receive(r io.Reader, x Plan) error {
 			return err
 		}
 		rel := strings.TrimSuffix(h.Name, "/")
-		if rel == "" || strings.HasPrefix(rel, "/") || rel != filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))) || rel == ".." || strings.HasPrefix(rel, "../") {
+		if rel == "" || rel == "." || strings.HasPrefix(rel, "/") || rel != filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))) || rel == ".." || strings.HasPrefix(rel, "../") {
 			return fmt.Errorf("entry %q is not a clean relative path", h.Name)
 		}
 		top, _, _ := strings.Cut(rel, "/")
+		if drop != nil && top == rel && ((h.Typeflag == tar.TypeDir) != drop.directory) {
+			return fmt.Errorf("drop type mismatch")
+		}
 		roots[top] = true
 		entries++
 		if int64(len(roots)) > x.Roots || entries > x.Entries {
@@ -292,10 +320,10 @@ func Receive(r io.Reader, x Plan) error {
 			}
 			dirs[rel] = true
 		case tar.TypeReg:
-			size += h.Size
-			if size > x.Size {
+			if h.Size < 0 || h.Size > x.Size-size {
 				return fmt.Errorf("more than the %d bytes announced", x.Size)
 			}
+			size += h.Size
 			f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				return err
@@ -319,7 +347,11 @@ func Receive(r io.Reader, x Plan) error {
 		}
 		got = append(got, staged{rel, h})
 	}
-	if int64(len(roots)) != x.Roots || entries != x.Entries || size != x.Size {
+	if drop != nil {
+		if len(roots) != 1 || !drop.directory && drop.size != nil && size != *drop.size {
+			return fmt.Errorf("drop size or item count mismatch")
+		}
+	} else if int64(len(roots)) != x.Roots || entries != x.Entries || size != x.Size {
 		return fmt.Errorf("got %d roots, %d entries and %d bytes, not the %d, %d and %d announced", len(roots), entries, size, x.Roots, x.Entries, x.Size)
 	}
 	// Modes and times, deepest first so that a directory's time survives

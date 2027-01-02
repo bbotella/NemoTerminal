@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"github.com/bbotella/NemoTerminal/internal/tui/config"
 
 	"github.com/bbotella/NemoTerminal/internal/keymatch"
@@ -164,6 +165,11 @@ type Keymap struct {
 
 // ActionInfo is a server action as client.keymap lists it.
 type ActionInfo struct {
+	NoPalette bool `json:"no_palette"`
+	Keys      []struct {
+		Key  string          `json:"key"`
+		Args json.RawMessage `json:"args"`
+	} `json:"keys"`
 	Name        string          `json:"name"`
 	Kind        string          `json:"kind"`
 	Title       string          `json:"title"`

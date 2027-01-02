@@ -24,10 +24,11 @@ func (s *Server) creatorMethod(c *conn, method string, payload json.RawMessage) 
 		return nil, nil, false
 	}
 	creator, name := method[:i], method[i+1:]
-	if !knownCreators()[creator] {
+	custom, defined := s.pluginMethod(creator, name)
+	if !custom && !knownCreators()[creator] {
 		return nil, nil, false
 	}
-	if !creatorDefines(creator, name) {
+	if !defined && !creatorDefines(creator, name) {
 		return nil, proto.Errorf("method_not_found", "method not found: %q", name), true
 	}
 	// TREE-ATTACH-001: like block.method, the caller must be attached; the

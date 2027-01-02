@@ -473,7 +473,11 @@ func checkEndpoint(e string) string {
 	case "tailnet", "tailnet-serve", "login-server":
 		return fmt.Sprintf("%q is a listen-only endpoint; a client cannot connect to it", q)
 	default:
-		return fmt.Sprintf("unsupported server endpoint scheme %q", scheme)
+		// A transport can be installed after a host has been registered.
+		// Endpoint validation does not try to launch or resolve the plugin.
+		if scheme == "" {
+			return "server endpoint scheme is empty"
+		}
 	}
 	return ""
 }

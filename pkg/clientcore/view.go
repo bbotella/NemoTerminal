@@ -5,6 +5,7 @@ package clientcore
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -39,12 +40,13 @@ type ViewLayer struct {
 
 // ViewBlock describes a block shown in a layer.
 type ViewBlock struct {
-	BlockID     string `json:"block_id"`
-	Flavor      string `json:"flavor,omitempty"`
-	Label       string `json:"label,omitempty"`
-	HostID      string `json:"host_id,omitempty"`
-	Owner       string `json:"owner,omitempty"`
-	CreatorName string `json:"creator_name,omitempty"`
+	UI          []string `json:"ui,omitempty"`
+	BlockID     string   `json:"block_id"`
+	Flavor      string   `json:"flavor,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	HostID      string   `json:"host_id,omitempty"`
+	Owner       string   `json:"owner,omitempty"`
+	CreatorName string   `json:"creator_name,omitempty"`
 }
 
 // Node is a layout node: a leaf with a block, or a split.
@@ -173,4 +175,25 @@ func (n *Node) Only(keep func(string) bool) *Node {
 	c := *n.Split
 	c.Before, c.After = before, after
 	return &Node{Split: &c}
+}
+
+// Creator identifies the action namespace for this block. Older
+// descriptions may only carry the qualified flavor.
+func (b ViewBlock) Creator() string {
+	if b.CreatorName != "" {
+		return b.CreatorName
+	}
+	if i := strings.LastIndexByte(b.Flavor, '.'); i > 0 {
+		return b.Flavor[:i]
+	}
+	return ""
+}
+
+// TerminalUI follows the block's advertised capabilities. Older servers
+// omit UI metadata for shell blocks.
+func (b ViewBlock) TerminalUI() bool {
+	if b.UI == nil {
+		return b.Flavor == "" || b.Flavor == ShellFlavor
+	}
+	return slices.Contains(b.UI, "terminal")
 }

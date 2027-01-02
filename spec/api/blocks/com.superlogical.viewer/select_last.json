@@ -1,0 +1,19 @@
+{
+  "actions": [
+    {
+      "name": "select_last"
+    }
+  ],
+  "args_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "invoke": {
+    "method": "com.superlogical.viewer.select_last"
+  },
+  "name": "select_last",
+  "output_schema": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

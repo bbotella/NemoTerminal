@@ -269,9 +269,10 @@ Verification: conformance
 [-- SERVER-FLAG...]` first runs a script on the machine that reports its `uname -s`, `uname -m`,
 `systemctl` and nemo. A machine that is not Linux, or has no `systemctl`, is refused before anything
 changes. The build copied is FILE, else this nemo when it is built for `linux/` and the machine's
-architecture; otherwise the command fails with exit 2, saying how to build one. It is copied over ssh to
-`~/.local/bin/nemo` through a temporary name, and `~/.local/bin/nemo version` there must report this
-nemo's version, commit and API revision (the build time aside). Then that nemo runs `server install` with
+architecture; otherwise the command fails with exit 2, saying how to build one. It is staged on the target and the temporary program must
+run and report the expected version, commit and API revision (the build time aside)
+before it replaces `~/.local/bin/nemo`. A missing loader or an incompatible build
+leaves the previous file in place. Then that nemo runs `server install` with
 `--user`, `--json` and the flags after `--` passed on. Every ssh command is printed to standard error as
 `+ ssh [USER@]HOST COMMAND` (with `< FILE` for the copy); the copy and the install then ask `Run it? [y/N]`
 and stop on anything but yes (exit 1, `stopped; nothing more was changed on …`), unless `--yes`. All ssh

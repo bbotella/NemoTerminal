@@ -244,8 +244,24 @@ func layoutTable(L *lua.LState) *lua.LTable {
 }
 
 // jsonTable builds rex.json (LUA-JSON-001).
+type jsonNull struct{}
+
 func jsonTable(L *lua.LState) *lua.LTable {
 	t := L.NewTable()
+	null := L.NewUserData()
+	null.Value = jsonNull{}
+	t.RawSetString("null", null)
+	t.RawSetString("array", L.NewFunction(func(L *lua.LState) int {
+		a := L.OptTable(1, L.NewTable())
+		mt := L.NewTable()
+		if old, ok := a.Metatable.(*lua.LTable); ok {
+			old.ForEach(func(k, v lua.LValue) { mt.RawSet(k, v) })
+		}
+		mt.RawSetString("__nemo_array", lua.LTrue)
+		L.SetMetatable(a, mt)
+		L.Push(a)
+		return 1
+	}))
 	t.RawSetString("encode", L.NewFunction(func(L *lua.LState) int {
 		v := L.CheckAny(1)
 		indent := false
@@ -264,10 +280,35 @@ func jsonTable(L *lua.LState) *lua.LTable {
 		var v any
 		dec := json.NewDecoder(strings.NewReader(s))
 		dec.UseNumber()
-		if err := dec.Decode(&v); err != nil {
-			L.RaiseError("rex.json.decode: %v", err)
+		if err := dec.Decode(&v); err != nil || !json.Valid([]byte(s)) {
+			return pushResult(L, lua.LNil, fmt.Errorf("rex.json.decode: text is not valid JSON"))
 		}
-		L.Push(ToLua(L, v))
+		if opts, ok := L.Get(2).(*lua.LTable); ok && lua.LVAsBool(opts.RawGetString("keep_null")) {
+			var keep func(any) lua.LValue
+			keep = func(x any) lua.LValue {
+				switch x := x.(type) {
+				case nil:
+					return null
+				case []any:
+					a := L.NewTable()
+					for _, item := range x {
+						a.Append(keep(item))
+					}
+					return a
+				case map[string]any:
+					a := L.NewTable()
+					for k, item := range x {
+						a.RawSetString(k, keep(item))
+					}
+					return a
+				default:
+					return ToLua(L, x)
+				}
+			}
+			L.Push(keep(v))
+		} else {
+			L.Push(ToLua(L, v))
+		}
 		return 1
 	}))
 	return t

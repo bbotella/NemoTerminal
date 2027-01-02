@@ -36,3 +36,4 @@ resume rules: 8
   vibe (built in)
     command: vibe --resume <uuid>
     flags: 9 kept, 7 dropped
+plugins: 0

@@ -1,0 +1,10 @@
+# covers: TERM-KEYNAME-001
+cli new physical --shell=none -- sh -c 'stty raw -echo; printf READY; cat'
+until 5s 'READY' cli capture -s physical
+cli send-key -s physical '[KeyQ]' shift+j shift+1 'shift+[Slash]' '[Space]' '[Digit3]'
+until 5s 'READYqJ!\? 3' cli capture -s physical
+cli block call -s physical input '{"parts":[{"key":"shift+[KeyK]"},{"key":"shift+1"},{"key":"[Slash]"}]}'
+stdout 'bytes_written.*3'
+until 5s '3K!/' cli capture -s physical
+! cli send-key -s physical 'f26'
+stderr 'unknown key'

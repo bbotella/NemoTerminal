@@ -1,12 +1,9 @@
 # covers: LUA-EXEC-003 LUA-EXEC-004 LUA-EXEC-005 LUA-EXEC-006
-# rex.exec.session starts its argv inside a hidden terminal of the session,
-# through the login shell, and returns what the terminal shows. The
-# requirements come from the reference's documentation: Rex 1.0.1 has no
-# rex.exec.session, so nothing can be recorded from it and the scenario
-# runs only against nemo's server (nemo, and rex-cli for the action part).
-[impl:rex] skip 'Rex 1.0.1 has no rex.exec.session (DEV-013)'
+# rex.exec.session uses the session environment and an invisible terminal.
 
 chmod 755 home/bin/tool
+cp home/.profile home/.bash_profile
+cp home/.profile home/.zprofile
 cli new work
 
 # The login file prints a message of the day and puts ~/bin on PATH: the

@@ -1,0 +1,18 @@
+[
+  {
+    "flavor": "com.superlogical.audio.microphone",
+    "name": "microphone",
+    "options_schema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  {
+    "flavor": "com.superlogical.audio.speaker",
+    "name": "speaker",
+    "options_schema": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  }
+]

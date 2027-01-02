@@ -181,3 +181,32 @@ func TestEnterModeByClient(t *testing.T) {
 		t.Errorf("after: %+v", r)
 	}
 }
+
+// covers: TUI-PREVIEW-001
+func TestBlockScope(t *testing.T) {
+	km := Keymap{Bindings: []Binding{
+		{Keys: []string{"J"}, Action: "demo.fs.next", BlockType: "demo.fs"},
+		{Keys: []string{"j"}, Action: "demo.fs.prev", BlockType: "demo.fs"},
+		{Keys: []string{"?"}, Action: "demo.fs.help", BlockType: "demo.fs"},
+		{Keys: []string{"[KeyB]"}, Action: "demo.fs.physical", BlockType: "demo.fs"},
+		{Keys: []string{"j"}, Action: "fallback"},
+	}}
+	m := New(km, nil)
+	check := func(k keyenc.Key, want string) {
+		t.Helper()
+		if got := outcome(m.Key(k)); got != want {
+			t.Fatalf("%v: %s want %s", k, got, want)
+		}
+	}
+	check(key("j"), "fallback")
+	m.SetBlockType("demo.fs")
+	check(key("j"), "demo.fs.prev")
+	check(key("shift+j"), "demo.fs.next")
+	check(key("b"), "demo.fs.physical")
+	k := key("shift+2")
+	k.Text = "?"
+	check(k, "demo.fs.help")
+	m.SetBlockType("demo.term")
+	check(k, "pass")
+	check(key("j"), "fallback")
+}
