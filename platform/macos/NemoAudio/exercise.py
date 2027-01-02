@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Send synthetic mono PCM and check stereo order on the disposable Mac."""
+import json
 import os
 import struct
 import subprocess
@@ -16,16 +17,26 @@ with wave.open("synthetic.wav", "wb") as w:
     for value, blocks in [(4096, 250), (8192, 64)]:
         w.writeframes((struct.pack("<h", value) * 32 + struct.pack("<h", -value) * 32) * blocks)
 
-for attempt in range(2):
+status = subprocess.check_output(["./nemo", "server", "status", "--json"], timeout=8)
+endpoint = json.loads(status)["listeners"][0]["endpoint"]
+if not endpoint.startswith("unix://"):
+    raise SystemExit("expected the private server socket")
+for attempt, tool in enumerate(["./nemo", os.environ["TEST_REX_EXE"]] * 2):
+    client = os.path.basename(tool)
+    session = "audio-" + client
+    cmd = [tool, "--autostart=false", "-S", endpoint]
+    if attempt < 2:
+        subprocess.run(cmd + ["new", session, "--", "/bin/sleep", "90"], check=True, timeout=8)
     target = f"stereo-{attempt}.wav"
+    print(f"Virtual audio with {client} on the packaged Nemo server", flush=True)
     with subprocess.Popen(["./exercise"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as peer:
         if peer.stdout.readline().strip() != "ready":
             raise SystemExit("could not open the virtual endpoints")
         try:
-            subprocess.run(["./nemo", "microphone", "send", "-s", "audio", "synthetic.wav"],
+            subprocess.run(cmd + ["microphone", "send", "-s", session, "synthetic.wav"],
                            check=True, timeout=8)
-            subprocess.run(["./nemo", "speaker", "record", "-s", "audio", "--duration=2s", target],
+            subprocess.run(cmd + ["speaker", "record", "-s", session, "--duration=2s", target],
                            check=True, timeout=8)
         finally:
             result = peer.communicate("done\n", timeout=5)
@@ -42,5 +53,5 @@ for attempt in range(2):
     print(f"Virtual speaker returned {matched} expected stereo frames of {frames}", flush=True)
     if matched < 72000 or matched < frames * .85:
         raise SystemExit("missing or swapped stereo samples")
-    print(f"PASS virtual devices through the server and CLI, round {attempt + 1}")
+    print(f"PASS virtual devices with {client} CLI, round {attempt // 2 + 1}")
     time.sleep(.5)

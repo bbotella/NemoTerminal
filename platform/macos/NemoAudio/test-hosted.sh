@@ -2,7 +2,7 @@
 # Copyright 2027 The nemo Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Only for the disposable macos-latest job. Installs the virtual devices
+# Only for the disposable macOS job. Installs the virtual devices
 # in an empty location on this VM, then removes only that installation.
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" = true && "$NEMO_RUNNER_TYPE" = github-hosted &&
@@ -22,7 +22,11 @@ finish() {
 	rm -rf "$lab"
 }
 trap finish EXIT
-platform/macos/NemoAudio/build.sh "$lab"
+tools/release/build.sh 0.11.0-dev.test darwin-arm64 "$lab"
+tar -C "$lab" -xzf "$lab/nemo-0.11.0-dev.test-darwin-arm64.tar.gz" --strip-components 1
+[[ -x "$lab/nemo-net" && -x "$TEST_REX_EXE" ]]
+codesign --verify --strict "$lab/nemo"
+codesign --verify --strict "$lab/nemo-net"
 xcrun clang -Wall -Wextra -Werror -O2 -framework CoreAudio -framework CoreFoundation \
 	platform/macos/NemoAudio/Verify.c -o "$lab/verify"
 xcrun clang -Wall -Wextra -Werror -Wno-unused-parameter -fobjc-arc -O2 \
@@ -30,9 +34,6 @@ xcrun clang -Wall -Wextra -Werror -Wno-unused-parameter -fobjc-arc -O2 \
     -Wl,-sectcreate,__TEXT,__info_plist,platform/macos/NemoAudio/Bridge.plist \
     platform/macos/NemoAudio/Exercise.m -o "$lab/exercise"
 cp platform/macos/NemoAudio/exercise.py "$lab/"
-pin=$(go run ./tools/audiopack "$lab/NemoAudio.driver")
-go build -mod=readonly -trimpath -ldflags "-X github.com/bbotella/NemoTerminal/internal/coreaudio.BundleHash=$pin" \
-	-o "$lab/nemo" ./cmd/nemo
 cd "$lab"
 export HOME="$lab" NEMO_RUNTIME_DIR="$lab/run" NEMO_STATE_DIR="$lab/state" NEMO_CONFIG="$lab/config.lua"
 ./nemo microphone install --check

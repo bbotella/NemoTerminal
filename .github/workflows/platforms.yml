@@ -146,7 +146,9 @@ jobs:
 
   mac-audio:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 40
+    env:
+      NEMO_GHOSTTY_CACHE: ${{ github.workspace }}/../ghostty-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,10 +157,24 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NEMO_GHOSTTY_CACHE }}
+          key: libghostty-vt-release-${{ runner.os }}-${{ runner.arch }}-darwin-arm64-${{ hashFiles('tools/ghostty/build-libghostty-vt.sh') }}
       - name: Test bundle and synthetic samples in a local host
         run: go test -mod=readonly -race -v -count=1 -run 'HAL|Audio|PCM' ./internal/coreaudio ./internal/server ./internal/cli
+      - name: Verify the pinned macOS client
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o preview.zip 'https://blob.superlogical.com/download/rex/preview/842ee84a0e22f2d38fc63137a473eb2a7d44d7b8/rex-darwin-arm64.zip'
+          echo '2e50803183b80a26c5bb5424b5e3b9db6b47a8db89191653df8f746a0339b967  preview.zip' | shasum -a 256 -c -
+          mkdir -m 700 reference
+          unzip -p preview.zip rex >reference/rex
+          chmod 700 reference/rex
+          codesign --verify --strict reference/rex
       - name: Verify the virtual devices on a disposable GitHub runner
         if: github.repository == 'bbotella/NemoTerminal' && runner.environment == 'github-hosted'
         env:
           NEMO_RUNNER_TYPE: ${{ runner.environment }}
+          TEST_REX_EXE: ${{ runner.temp }}/reference/rex
         run: platform/macos/NemoAudio/test-hosted.sh

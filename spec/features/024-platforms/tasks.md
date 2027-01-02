@@ -24,8 +24,9 @@
   to both servers over `rex.data.terminal.v1`. Check the initial screen,
   live input, output and grid size. Repeat with the Nemo protocol against the
   portable Windows ZIP.
-- On a disposable hosted Mac, verify the installed virtual device graph and
-  ensure a pre-existing default output stays unchanged. Use synthetic
-  samples on both routes when the host already grants input permission.
+- On a disposable hosted Mac, install the signed bundle from the native
+  archive. Verify its virtual device graph and ensure a pre-existing default
+  output stays unchanged. When the host already grants input permission,
+  use synthetic samples on both routes with each CLI. Repeat after reattaching.
 - Verify generated archives, notices, build provenance, conformance, the race
   detector and the documented manual cases.
