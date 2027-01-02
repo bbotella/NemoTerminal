@@ -37,10 +37,10 @@ import (
 type Config struct {
 	// Tailscale starts an embedded node. Tailnet uses an existing daemon.
 	// The auth key is consumed at startup and must not enter snapshots.
-	Tailscale                      *proto.TailscaleOptions
-	Tailnet                        mesh.HostOptions
-	PairRelayURL, TailscaleControl string
-	NetworkCommand                 func(string) []string
+	Tailscale                                  *proto.TailscaleOptions
+	Tailnet                                    mesh.HostOptions
+	PairRelayURL, PairHelper, TailscaleControl string
+	NetworkCommand                             func(string) []string
 	// NoFS disables server file transfer and local file blocks.
 	NoFS bool
 	// Listen is the endpoint, "unix://PATH" or a bare path (SRV-LISTEN-002).

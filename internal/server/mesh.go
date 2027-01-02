@@ -24,12 +24,34 @@ func meshPolicy(p devicepolicy.Policy) mesh.Policy {
 	return mesh.Policy{Pair: p.Remote.Allowed && p.Pairing.Allowed, Tail: p.Remote.Allowed && p.Tailscale.Allowed}
 }
 
-func networkCommand(name string) []string {
+// A provider is an operator setting. A pairing link can only select
+// its format. It cannot provide a program name, arguments or relay URL.
+func checkPairHelper(path string) bool {
+	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
+		return false
+	}
+	if filepath.Base(path) != "rex-net-pair"+executableExt {
+		return false
+	}
+	st, e := os.Lstat(path)
+	return e == nil && st.Mode().IsRegular() && installed(filepath.Dir(path), true) && installed(path, false)
+}
+
+func networkCommand(name, provider string) []string {
 	if name == "pair" || name == "pair-rex" {
 		// An owner can install a compatible Rex pairing helper for its own
 		// invitation format. It is never downloaded or selected from PATH.
-		if cmd := helperProgram("pair"); cmd != "" {
-			return []string{cmd}
+		switch provider {
+		case "":
+			if cmd := helperProgram("pair"); cmd != "" {
+				return []string{cmd}
+			}
+		case "native":
+		default:
+			if !checkPairHelper(provider) {
+				return nil
+			}
+			return []string{provider}
 		}
 		if name == "pair-rex" {
 			return nil
@@ -52,7 +74,11 @@ func (s *Server) initMesh() error {
 	}
 	cmd := s.cfg.NetworkCommand
 	if cmd == nil {
-		cmd = networkCommand
+		selector := s.cfg.PairHelper
+		if selector != "" && selector != "native" && !checkPairHelper(selector) {
+			return fmt.Errorf("--pair-helper requires native or the absolute path to an installed, trusted rex-net-pair%s", executableExt)
+		}
+		cmd = func(name string) []string { return networkCommand(name, selector) }
 	}
 	s.mesh = mesh.New(mesh.Config{Dir: dir, Version: s.cfg.Version, HostID: s.hostID, Policy: meshPolicy(s.devicePolicy), RelayURL: s.cfg.PairRelayURL, ControlURL: s.cfg.TailscaleControl, Command: cmd, Notify: s.networkEvent, Revoke: s.revokePeer})
 	return nil

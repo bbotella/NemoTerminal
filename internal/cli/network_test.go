@@ -13,11 +13,11 @@ import (
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
-// covers: NET-TAIL-001, NET-TAIL-003
+// covers: NET-TAIL-001, NET-TAIL-003, NET-PROCESS-001
 func TestNetworkStart(t *testing.T) {
 	n := new(networkFlags)
 	c := newServerStartCmd(&globals{})
-	args := []string{"--tailscale", "--tailscale-hostname=desk", "--tailscale-auth-key-file=-", "--tailscale-allow-tailnet-members", "--tailscale-advertise-tag=tag:first", "--tailscale-advertise-tag=tag:second", "--extra-listen=tailnet://:7297", "--extra-listen=tailnet://:7298"}
+	args := []string{"--tailscale", "--tailscale-hostname=desk", "--tailscale-auth-key-file=-", "--tailscale-allow-tailnet-members", "--tailscale-advertise-tag=tag:first", "--tailscale-advertise-tag=tag:second", "--extra-listen=tailnet://:7297", "--extra-listen=tailnet://:7298", "--pair-helper=native"}
 	if e := c.ParseFlags(args); e != nil {
 		t.Fatal(e)
 	}
@@ -40,7 +40,7 @@ func TestNetworkStart(t *testing.T) {
 		t.Fatal("credential in command arguments")
 	}
 	opts, e := run.settings(stdin)
-	if e != nil || opts.AuthKey != "fake-fixture-only" || len(opts.AdvertiseTags) != 2 || len(run.host.Listen) != 2 || !opts.AllowMembers {
+	if e != nil || opts.AuthKey != "fake-fixture-only" || len(opts.AdvertiseTags) != 2 || len(run.host.Listen) != 2 || !opts.AllowMembers || run.pairHelper != "native" {
 		t.Fatal("lost network startup options")
 	}
 	for _, bad := range []string{"", "first\nsecond\n", strings.Repeat("x", 70000)} {

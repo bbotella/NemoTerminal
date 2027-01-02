@@ -176,7 +176,7 @@ func newServerRunCmd(g *globals) *cobra.Command {
 				return err
 			}
 			srv, err := server.New(server.Config{NoFS: noFS,
-				Tailscale: node, Tailnet: netFlags.host, PairRelayURL: netFlags.relayURL, TailscaleControl: netFlags.options.ControlURL,
+				Tailscale: node, Tailnet: netFlags.host, PairRelayURL: netFlags.relayURL, PairHelper: netFlags.pairHelper, TailscaleControl: netFlags.options.ControlURL,
 				Term:       term.Term,
 				RuntimeDir: defaultRuntimeDir(), AmbientAgent: os.Getenv("SSH_AUTH_SOCK"),
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,

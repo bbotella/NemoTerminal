@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -23,7 +24,7 @@ func newPairCmd(g *globals) *cobra.Command {
 	var name string
 	var noWait, asJSON bool
 	root := &cobra.Command{Use: "pair [LINK|-]", Short: "Invite another device or save an approved pairing", Args: cobra.MaximumNArgs(1),
-		Long: "Run nemo pair on the server and read the link on the other device with nemo pair -. Compare the six digits on both devices before approving. Invitations expire in five minutes.",
+		Long: "Run nemo pair on the server and read the link on the other device with nemo pair -. Compare the six digits on both devices before approving. Invitations expire in five minutes. Native links connect two Nemo installations. To use Rex links, start the server with --pair-helper /path/to/rex-net-pair.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
@@ -60,6 +61,9 @@ func newPairCmd(g *globals) *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			if isTerminal(w) {
+				if u, err := url.Parse(result.Link); err == nil && strings.HasPrefix(u.Query().Get("a"), "tc") {
+					fmt.Fprintln(cmd.ErrOrStderr(), "For another Nemo installation. Rex clients require the separate rex-net-pair helper.")
+				}
 				if e := qr(w, result.Link); e != nil {
 					return e
 				}

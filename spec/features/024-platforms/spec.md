@@ -125,7 +125,11 @@ metadata. A paired device MUST be able to reach control and data channels
 after a restart. Another user or an unpaired device MUST NOT get access.
 The transport MAY use an independently installed compatible helper for the
 vendor's address format. Native links MUST be usable between Nemo installations
-without installing Rex.
+without installing Rex. The server MUST preserve the transport format
+when restoring existing approvals. A local operator MAY select the native
+provider or name an installed `rex-net-pair` executable with `--pair-helper`.
+Only a trusted absolute local executable MAY be selected. A missing helper
+for a saved format MUST produce a diagnostic and leave approvals intact.
 
 As a `nemo-extension` the local CLI starts and finishes enrollment over
 `nemo.pair.join` and `nemo.pair.complete` on the same connection. Closing

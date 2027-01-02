@@ -337,6 +337,9 @@ func (g *Gateway) startWith(ctx context.Context, name, program, dir string, sett
 	}
 	command := g.cfg.Command(program)
 	if len(command) == 0 {
+		if program == "pair-rex" {
+			return nil, proto.Errorf("not_supported", "Rex links need the separate rex-net-pair helper. Start the server with --pair-helper and its absolute path")
+		}
 		return nil, proto.Errorf("not_supported", "install the networking helper for %s", name)
 	}
 	if privatefile.Dir(g.cfg.Dir) != nil || privatefile.Dir(filepath.Join(g.cfg.Dir, dir)) != nil {

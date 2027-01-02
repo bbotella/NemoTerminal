@@ -114,14 +114,22 @@ func TestInvitation(t *testing.T) {
 	}
 	saved := New(g.cfg)
 	defer saved.Close()
+	if saved.pair.provider != "pair-native" {
+		t.Fatal("native device provider not restored")
+	}
 	if dev := saved.PairStatus(true).Devices; len(dev) != 1 || dev[0].ID != other {
 		t.Fatal("approval not restored")
 	}
 	if _, err := saved.Decide("remove", other); err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.PairStatus(true).Devices) != 0 {
-		t.Fatal("grant still active")
+	if len(saved.PairStatus(true).Devices) != 0 || saved.pair.provider != "" {
+		t.Fatal("grant or provider still active")
+	}
+	again := New(g.cfg)
+	defer again.Close()
+	if again.pair.corrupt || len(again.PairStatus(true).Devices) != 0 || again.pair.provider != "" {
+		t.Fatal("removed grant restored after restart")
 	}
 	g.mu.Lock()
 	g.inviteLocked("Test")
@@ -163,5 +171,37 @@ func TestDisconnectOnPolicyChange(t *testing.T) {
 	}
 	if _, ok := c.(*Connection).Identity(); ok {
 		t.Fatal("retained revoked credentials")
+	}
+}
+
+// covers: NET-PAIR-002, NET-PROCESS-001
+func TestProviderRestore(t *testing.T) {
+	origin := testGateway(t)
+	key := "nodekey:" + strings.Repeat("a", 64)
+	origin.pair.address = "rxLocalTest"
+	if err := origin.saveDevices(map[string]proto.PairDevice{key: {ID: key, Name: "Tablet"}}); err != nil {
+		t.Fatal(err)
+	}
+	var selected []string
+	cfg := origin.cfg
+	cfg.Command = func(name string) []string { selected = append(selected, name); return nil }
+	saved := New(cfg)
+	defer saved.Close()
+	saved.Restore(t.Context())
+	status := saved.PairStatus(true)
+	if len(selected) != 1 || selected[0] != "pair-rex" || !strings.Contains(status.Error, "--pair-helper") {
+		t.Fatal("missing Rex provider did not produce the recovery instructions")
+	}
+	if len(status.Devices) != 1 || status.Devices[0].ID != key || saved.PairStatus(false).Error != "" {
+		t.Fatal("lost the original grant or shared a local diagnostic")
+	}
+	if _, e := saved.Decide("remove", key); e != nil {
+		t.Fatal(e)
+	}
+	clean := New(cfg)
+	defer clean.Close()
+	clean.Restore(t.Context())
+	if len(selected) != 1 || clean.pair.provider != "" || clean.PairStatus(true).Error != "" {
+		t.Fatal("started a helper without any grants")
 	}
 }

@@ -21,10 +21,10 @@ import (
 )
 
 type networkFlags struct {
-	enabled           bool
-	keyFile, relayURL string
-	options           proto.TailscaleOptions
-	host              mesh.HostOptions
+	enabled                       bool
+	keyFile, relayURL, pairHelper string
+	options                       proto.TailscaleOptions
+	host                          mesh.HostOptions
 }
 
 func (n *networkFlags) bind(cmd *cobra.Command, start bool) {
@@ -36,6 +36,7 @@ func (n *networkFlags) bind(cmd *cobra.Command, start bool) {
 		f.StringArrayVar(&n.host.Listen, "extra-listen", nil, "listen at tailnet://:PORT or tailnet-serve:///absolute/socket (repeatable)")
 		f.StringVar(&n.host.Socket, "tailscaled-socket", "", "connect to the local daemon at PATH")
 		f.BoolVar(&n.host.AllowIdentified, "tailnet-allow-identified", false, "admit other identified users of the host tailnet")
+		f.StringVar(&n.pairHelper, "pair-helper", "", "use native for Nemo links or the absolute path to a local rex-net-pair executable")
 		f.StringVar(&n.relayURL, "pair-relay-list-url", "", "use a private HTTPS relay map for device pairing")
 	}
 	f.StringVar(&n.options.Hostname, prefix+"hostname", "", "choose the Tailscale DNS label")
@@ -126,6 +127,9 @@ func (n *networkFlags) background(in io.Reader) ([]string, io.Reader, error) {
 	}
 	if n.host.AllowIdentified {
 		args = append(args, "--tailnet-allow-identified")
+	}
+	if n.pairHelper != "" {
+		args = append(args, "--pair-helper="+n.pairHelper)
 	}
 	if n.relayURL != "" {
 		args = append(args, "--pair-relay-list-url="+n.relayURL)

@@ -36,16 +36,16 @@ type pending struct {
 }
 
 type pairState struct {
-	node                    *instance
-	address, problem, token string
-	corrupt                 bool
-	until                   time.Time
-	timer                   *time.Timer
-	request                 *pending
-	refused                 map[string]bool
-	devices                 map[string]proto.PairDevice
-	guests                  map[string]*guestState
-	clients                 clientState
+	node                              *instance
+	address, problem, token, provider string
+	corrupt                           bool
+	until                             time.Time
+	timer                             *time.Timer
+	request                           *pending
+	refused                           map[string]bool
+	devices                           map[string]proto.PairDevice
+	guests                            map[string]*guestState
+	clients                           clientState
 }
 
 func validDevice(id string) bool {
@@ -84,6 +84,35 @@ func machine(name string) string {
 
 func (g *Gateway) deviceFile() string { return filepath.Join(g.cfg.Dir, "pair", "devices.json") }
 
+type deviceList struct {
+	Provider string                      `json:"provider,omitempty"`
+	Devices  map[string]proto.PairDevice `json:"devices"`
+}
+
+// Store the selection with the same atomic rename as the grants. Changing
+// the executable search order later must not replace a paired identity.
+func (g *Gateway) saveDevices(devices map[string]proto.PairDevice) error {
+	provider := g.pair.provider
+	if len(devices) == 0 {
+		provider = ""
+	} else if provider == "" {
+		switch {
+		case strings.HasPrefix(g.pair.address, "tc"):
+			provider = "pair-native"
+		case strings.HasPrefix(g.pair.address, "rx"):
+			provider = "pair-rex"
+		default:
+			return errors.New("unknown pairing address")
+		}
+	}
+	if err := privatefile.Write(g.deviceFile(), deviceList{provider, devices}); err != nil {
+		return err
+	}
+	g.pair.devices = devices
+	g.pair.provider = provider
+	return nil
+}
+
 func (g *Gateway) loadPair() {
 	p := &g.pair
 	p.devices = map[string]proto.PairDevice{}
@@ -92,11 +121,23 @@ func (g *Gateway) loadPair() {
 	if g.cfg.Dir == "" {
 		return
 	}
-	var devices map[string]proto.PairDevice
-	err := privatefile.Read(g.deviceFile(), &devices)
+	var raw json.RawMessage
+	err := privatefile.Read(g.deviceFile(), &raw)
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
+	var saved deviceList
+	if err == nil {
+		err = json.Unmarshal(raw, &saved)
+	}
+	if err == nil && saved.Devices == nil {
+		// Early development builds stored the map on its own.
+		err = json.Unmarshal(raw, &saved.Devices)
+	}
+	if saved.Provider != "" && saved.Provider != "pair-rex" && saved.Provider != "pair-native" {
+		err = errors.New("invalid pairing provider")
+	}
+	devices := saved.Devices
 	for id, d := range devices {
 		if !validDevice(id) || d.ID != id {
 			err = errors.New("invalid pairing state")
@@ -108,6 +149,7 @@ func (g *Gateway) loadPair() {
 		return
 	}
 	p.devices = devices
+	p.provider = saved.Provider
 }
 
 func (g *Gateway) PairStatus(local bool) proto.PairingStatus {
@@ -185,7 +227,10 @@ func (g *Gateway) pairReady(ctx context.Context) *proto.Error {
 		g.mu.Unlock()
 		return nil
 	}
-	node := p.node
+	node, program := p.node, p.provider
+	if program == "" {
+		program = "pair"
+	}
 	g.mu.Unlock()
 	if node == nil {
 		if g.cfg.Dir == "" {
@@ -194,7 +239,7 @@ func (g *Gateway) pairReady(ctx context.Context) *proto.Error {
 		if err := privatefile.Dir(filepath.Join(g.cfg.Dir, "pair")); err != nil {
 			return proto.Errorf("internal", "cannot create private device storage")
 		}
-		child, e := g.start(ctx, "pair", "pair", g.pairSettings(""))
+		child, e := g.startWith(ctx, "pair", program, "pair", g.pairSettings(""))
 		if e != nil {
 			return e
 		}
@@ -232,7 +277,13 @@ func (g *Gateway) Restore(ctx context.Context) {
 	restore := !g.closed && g.policy.Pair && len(g.pair.devices) > 0
 	g.mu.Unlock()
 	if restore {
-		_ = g.pairReady(ctx)
+		if e := g.pairReady(ctx); e != nil {
+			g.mu.Lock()
+			if g.pair.node == nil && len(g.pair.devices) > 0 && g.policy.Pair && !g.closed {
+				g.pair.problem = e.Message
+			}
+			g.mu.Unlock()
+		}
 	}
 }
 
@@ -361,10 +412,9 @@ func (g *Gateway) Decide(op, id string) (proto.PairReply, *proto.Error) {
 		}
 		devices := maps.Clone(p.devices)
 		devices[id] = proto.PairDevice{ID: id, Name: p.request.request.Name, PairedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-		if privatefile.Write(g.deviceFile(), devices) != nil {
+		if g.saveDevices(devices) != nil {
 			return fail("internal", "could not save the approved device")
 		}
-		p.devices = devices
 		g.closeInviteLocked("allowed")
 	case "remove":
 		if _, ok := p.devices[id]; !ok {
@@ -372,10 +422,9 @@ func (g *Gateway) Decide(op, id string) (proto.PairReply, *proto.Error) {
 		}
 		devices := maps.Clone(p.devices)
 		delete(devices, id)
-		if privatefile.Write(g.deviceFile(), devices) != nil {
+		if g.saveDevices(devices) != nil {
 			return fail("internal", "could not remove the device")
 		}
-		p.devices = devices
 		g.disconnectLocked(p.node, id)
 		g.endDeviceLocked(id)
 	default:
