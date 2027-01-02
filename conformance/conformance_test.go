@@ -154,6 +154,9 @@ func TestScenarios(t *testing.T) {
 		// skip the set-ups that cannot run it, such as features only the
 		// reference's documentation describes ([impl:rex] skip).
 		Condition: func(cond string) (bool, error) {
+			if cond == "nemoclient" {
+				return cliBin == nemoBin, nil
+			}
 			if cond == "refserver" {
 				return serverBin == "rex", nil
 			}

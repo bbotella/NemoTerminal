@@ -423,7 +423,7 @@ func newInternalCmd(g *globals) *cobra.Command {
 	}
 	start.Flags().StringVar(&agent, "agent", "", "agent running the hook (claude, codex, ...)")
 	start.Flags().BoolVar(&naming2, "feature-session-naming", true, "include the ask to label the session by task")
-	cmd.AddCommand(skill, start)
+	cmd.AddCommand(skill, start, newStdioCommand(g, false), newStdioCommand(g, true))
 	return cmd
 }
 

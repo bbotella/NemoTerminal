@@ -1,4 +1,4 @@
-# covers: SSH-ADDR-001 SSH-FIND-001 SSH-FIND-002 SSH-FIND-003 SSH-FWD-001 SSH-ERR-001
+# covers: SSH-ADDR-001 SSH-FIND-001 SSH-FIND-002 SSH-FIND-003 SSH-FWD-001 SSH-ERR-001 WIN-SSH-001
 # An ssh:// address reaches the server of another machine through the
 # system's ssh, starting it there when none runs.
 [!sshd] skip 'no sshd can run here'
@@ -19,6 +19,15 @@ stdout '^remote '
 exec $FARBIN/nemo server stop
 cli --timeout 30s -S ssh://$SSHUSER@far ls
 stdout '^remote '
+
+# After a restart a remembered socket can still accept, yet never
+# respond. The client must leave time for one fresh discovery.
+[nemoclient] tcp quiet old $FARRUN/stale.sock
+[nemoclient] exec sh -c 'p="$NEMO_RUNTIME_DIR/ssh/sockets.json"; sed "s@/server.sock@/stale.sock@g" "$p" >cache && cp cache "$p"'
+[nemoclient] grep '/stale.sock' $NEMO_RUNTIME_DIR/ssh/sockets.json
+[nemoclient] cli --timeout 12s -S ssh://$SSHUSER@far ls
+[nemoclient] stdout '^remote '
+[nemoclient] grep '/server.sock' $NEMO_RUNTIME_DIR/ssh/sockets.json
 
 # A nemo client killed while it listens leaves no forward behind. (The
 # reference's leaves its ssh running.)
@@ -43,3 +52,15 @@ stderr 'ssh could not connect to'
 sshd autostart=0
 ! cli --timeout 30s -S ssh://$SSHUSER@other ls
 stderr 'server is running on'
+
+# The Windows shell fallback opens separate SSH streams for control
+# and data, without depending on StreamLocalForwarding on either side.
+[nemoclient] sshd stdio
+[nemoclient] cli --timeout 30s -S ssh://$SSHUSER@desk new studio
+[nemoclient] cli --timeout 30s -S ssh://$SSHUSER@desk cp msg.txt :remote.txt
+[nemoclient] cli --timeout 30s -S ssh://$SSHUSER@desk cp :remote.txt copy.txt
+[nemoclient] cmp msg.txt copy.txt
+[nemoclient] grep 'autostart-status' $FARBIN/used
+[nemoclient] grep -count=5 '^dial-stdio$' $FARBIN/used
+-- msg.txt --
+Windows pipe and Unix socket

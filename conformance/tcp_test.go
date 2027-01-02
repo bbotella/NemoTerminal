@@ -21,6 +21,7 @@ import (
 //
 //	tcp echo NAME [PATH]     listen on 127.0.0.1 (or PATH) and answer each read with "echo:" and the bytes;
 //	                         sets NAME_PORT, or nothing for PATH
+//	tcp quiet NAME PATH    accept and drain, without answering any read
 //	tcp free NAME            sets NAME_PORT to a port nothing listens on
 //	tcp dial NAME ADDR       connect
 //	tcp send NAME TEXT       write TEXT
@@ -45,7 +46,7 @@ var tcpConns = struct {
 
 func tcpCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if len(args) < 2 {
-		ts.Fatalf("usage: tcp echo|free|dial|send|shut|read|close NAME ...")
+		ts.Fatalf("usage: tcp echo|quiet|free|dial|send|shut|read|close NAME ...")
 	}
 	key := ts.Getenv("WORK") + "\x00" + args[1]
 	get := func() *tcpConn {
@@ -58,7 +59,8 @@ func tcpCmd(ts *testscript.TestScript, neg bool, args []string) {
 		return c
 	}
 	switch args[0] {
-	case "echo":
+	case "echo", "quiet":
+		quiet := args[0] == "quiet"
 		var ln net.Listener
 		var err error
 		if len(args) == 3 {
@@ -79,6 +81,10 @@ func tcpCmd(ts *testscript.TestScript, neg bool, args []string) {
 				}
 				go func() {
 					defer c.Close()
+					if quiet {
+						_, _ = io.Copy(io.Discard, c)
+						return
+					}
 					buf := make([]byte, 4096)
 					for {
 						n, err := c.Read(buf)

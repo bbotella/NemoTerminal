@@ -6,7 +6,9 @@ on `PATH` that logs each command line) unless stated.
 
 A client reaches a server on another machine with an `ssh://` address. Nothing new listens on the network:
 the system's own `ssh` logs in with the user's keys, agent and configuration, finds or starts the far
-server, and forwards a local Unix socket to the far one. Everything after that is the ordinary protocol.
+server, and forwards a local Unix socket to the far one. With Windows, the CLI
+uses SSH standard input and output instead (024, WIN-SSH-001). Everything after
+that is the ordinary protocol.
 
 Every server also keeps a host list: other servers, by label, that clients can reach; `nemo hosts` manages
 your home server's list and `-S LABEL` reaches a host by its label. `terminfo host` compiles xterm-rex wherever
@@ -36,7 +38,7 @@ without it, to the far user's own server (SSH-FIND-001).
 
 ## Finding the far server
 
-### SSH-FIND-001: One ssh run finds or starts it
+### SSH-FIND-001: One ssh run finds or starts a Unix server
 Verification: unit, conformance
 Without a SOCKET, and with none remembered (SSH-FIND-003), the client runs ssh in batch mode, with
 forwarding of the agent and of ports turned off, and a command for `sh` on the far side. That command runs
@@ -57,10 +59,14 @@ The far socket found for an address is kept, in `ssh/sockets.json` under the run
 connections to that address go straight to the forward (SSH-FWD-001). When the handshake through a
 remembered socket fails, the client forgets it, finds the server again as SSH-FIND-001 says, and tries
 once more; that also starts the far server again if it stopped and autostart allows.
+When a deadline applies, a silent listener at a cached address MUST leave
+time for rediscovery. Only the speculative WebSocket handshake uses half of
+the remaining time. An explicit path or a fresh address has the full
+remaining time. Source: nemo-choice.
 
 ## The forward
 
-### SSH-FWD-001: A local socket leads to the far one
+### SSH-FWD-001: A local Unix socket leads to the far one
 Verification: unit, conformance
 The client runs ssh forwarding a new socket (mode 0600) to the far socket, with no control master and
 keep-alives every 15 s, waits until the local socket accepts, and then speaks the protocol through it. The

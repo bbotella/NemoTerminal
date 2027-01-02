@@ -4,6 +4,9 @@
   launch, command output, raw input, Unicode, resize, cleanup, restoration and
   normal stop from a separate Windows process. Test both successful and refused
   named pipe operations.
+- Run the SSH discovery commands against both Windows servers, check the
+  terminal and data paths and verify startup and teardown. Check the
+  Windows shell fallback against a private loopback SSH daemon on Unix.
 - Exercise command-line quoting, policy stores, job cleanup and inherited
   handles separately from the end-to-end smoke test.
 - Verify that ordinary local operation starts no networking process. Exercise

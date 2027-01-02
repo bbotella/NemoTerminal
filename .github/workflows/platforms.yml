@@ -68,6 +68,7 @@ jobs:
           $env:TEST_REX_EXE = "$env:RUNNER_TEMP\reference\rex.exe"
           "TEST_REX_EXE=$env:TEST_REX_EXE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           go test -mod=readonly -count=1 -timeout=5m -v -run '^TestInteropWindows$' ./internal/cli
+          go test -mod=readonly -count=1 -timeout=3m -v -run '^Test(PackagedStdio|Stdio)' ./pkg/clientcore ./internal/cli
       - name: Locate pkg-config for native Windows
         run: |
           if (!(Get-Command pkg-config.exe -ErrorAction SilentlyContinue) -and

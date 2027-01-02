@@ -136,11 +136,14 @@ ForceCommand %s
 func sshdCmd(serverBin string) func(ts *testscript.TestScript, neg bool, args []string) {
 	return func(ts *testscript.TestScript, neg bool, args []string) {
 		autostart := ""
+		pipe := false
 		for _, a := range args {
-			if a == "autostart=0" {
+			if a == "stdio" {
+				pipe = true
+			} else if a == "autostart=0" {
 				autostart = "NEMO_AUTOSTART=0 REX_AUTOSTART=0 "
 			} else {
-				ts.Fatalf("usage: sshd [autostart=0]")
+				ts.Fatalf("usage: sshd [autostart=0] [stdio]")
 			}
 		}
 		sshd, keygen, ssh := sshdPaths()
@@ -168,6 +171,21 @@ func sshdCmd(serverBin string) func(ts *testscript.TestScript, neg bool, args []
 		// Every far command, not only the wrappers, uses the far runtime and
 		// state directories, so that cleanup finds any server started there.
 		ts.Check(os.WriteFile(force, []byte(fmt.Sprintf("#!/bin/sh\nexec /usr/bin/env -i %sPATH=%s:/usr/bin:/bin %s LANG=C /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n", autostart, far, farEnv)), 0o700))
+		if pipe {
+			// A real SSH connection, with the two startup verbs available
+			// on a host without a POSIX login shell. Record the stream calls.
+			body := fmt.Sprintf(`#!/bin/sh
+case "$SSH_ORIGINAL_COMMAND" in
+  sh\ *) echo "'sh' is not recognized as an internal or external command" >&2; exit 1 ;;
+  'nemo __internal autostart-status'|'rex __internal autostart-status') verb=autostart-status ;;
+  'nemo __internal dial-stdio'|'rex __internal dial-stdio') verb=dial-stdio ;;
+  *) exit 127 ;;
+esac
+echo "$verb" >>%s/used
+exec /usr/bin/env -i %sPATH=%s:/usr/bin:/bin %s LANG=C %s/nemo __internal "$verb"
+`, far, autostart, far, farEnv, far)
+			ts.Check(os.WriteFile(force, []byte(body), 0o700))
+		}
 		f, err := newSSHD(dir, sshd, keygen, force)
 		ts.Check(err)
 		ts.Defer(func() {

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
@@ -38,6 +39,7 @@ type Endpoint struct {
 	// directory under the system's temporary one), and the file that
 	// remembers far sockets (none by default).
 	SSHDir, SSHCache string
+	stdio            *stdioRoute // private to one authenticated SSH control connection
 }
 
 func (e Endpoint) String() string {
@@ -171,7 +173,7 @@ func dial(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string)
 			if t, ep, cached, err = openSSH(ctx, far, refind); err != nil {
 				return nil, err
 			}
-			if ws, err = dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol); err == nil {
+			if ws, err = dialSSHControl(ctx, ep, cached); err == nil {
 				break
 			}
 			t.stop()
@@ -205,6 +207,18 @@ func dial(ctx context.Context, ep Endpoint, info proto.ClientInfo, token string)
 	}
 	go c.readLoop()
 	return c, nil
+}
+
+// Only the probe of a cached socket is speculative. A retired
+// listener may accept the connection and then never answer. Reserve
+// time within the same request for rediscovery (SSH-FIND-003).
+func dialSSHControl(ctx context.Context, ep Endpoint, cached bool) (*websocket.Conn, error) {
+	if deadline, ok := ctx.Deadline(); cached && ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/2)
+		defer cancel()
+	}
+	return dialWS(ctx, ep, proto.ControlPath, proto.Subprotocol)
 }
 
 // dialWS opens a WebSocket on path over the endpoint's socket.
@@ -246,6 +260,9 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 					}
 				}
 				return (&net.Dialer{}).DialContext(ctx, network, destination)
+			}
+			if ep.stdio != nil {
+				return ep.stdio.dial(ctx, ep.Address)
 			}
 			if ep.Network == "plugin" {
 				return dialNetwork(ctx, ep)

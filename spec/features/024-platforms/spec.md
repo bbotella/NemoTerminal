@@ -16,8 +16,8 @@ The CLI MUST accept `npipe:////./pipe/NAME` and use the same local transport for
 control, data and local network requests. A named pipe on a different host
 MUST be rejected. A client MUST let a local server identify the caller
 without allowing impersonation or delegation. The wire identity MUST be
-`windows_peer` over `named_pipe` with a SID and the local pipe client PID. It MUST NOT carry
-synthetic Unix user or group identifiers.
+`windows_peer` over `named_pipe` with a SID and the local pipe client PID.
+It MUST NOT carry synthetic Unix user or group identifiers.
 
 ### WIN-PTY-001 — Terminal
 
@@ -50,6 +50,24 @@ never under a default machine account. The CLI MUST keep service credentials
 out of arguments, logs, settings and the registry it manages. Background child
 processes MUST NOT pop up console windows. Both startup modes MUST validate network
 options before saving them, without attempting enrollment or reading a key.
+
+### WIN-SSH-001 — SSH with Windows
+
+On Windows or when the remote endpoint is a Windows named pipe, the client
+MUST use an independent noninteractive system SSH channel for control and
+each data connection. Closing the control connection MUST close all its
+channels. The SSH command MUST keep the user's host verification settings
+and disable agent and port forwarding. A Windows client MUST reject an
+explicit Unix socket path. The default local server MUST be reachable
+without creating a network listener or forwarding a pipe name.
+
+Discovery MUST support a Windows command shell without `sh`. A compatible
+CLI on the remote PATH MUST implement `__internal autostart-status` and
+`__internal dial-stdio`. The former reports local status as JSON. The latter
+carries only protocol bytes over standard input and output. Both MUST use
+the account's local endpoint and respect disabled autostart. The client
+MUST select the remote command from fixed programs. The server response
+MUST NOT supply executable names, shell commands or arguments.
 
 ### WIN-POLICY-001 — Administrative configuration
 

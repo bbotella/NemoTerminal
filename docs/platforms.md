@@ -94,6 +94,22 @@ with the matching `nemo-net.exe`. Start a new server from that directory
 to use the new engine. The Windows ZIP remains portable. This branch
 does not ship a Windows GUI or an MSI.
 
+### SSH to or from Windows
+
+Use `nemo -S ssh://USER@HOST ls` after ordinary SSH works without a
+password prompt. Keep host verification enabled. Configure the remote
+account's noninteractive PATH to find `nemo` or `rex`. Install the
+server on the Windows host first. An existing Microsoft OpenSSH service
+can reach the local named pipe through the remote CLI's standard streams.
+The default endpoint works in both directions. An explicit Unix socket
+path in the URL requires Unix on both ends.
+
+A Rex client looks for `rex`. To direct that client to Nemo, the server
+account needs a `rex.exe` alias for `nemo.exe` in its remote PATH. Use a
+separate test directory and avoid replacing an existing Rex installation.
+Set `NEMO_AUTOSTART=0` in that account's environment to require a running
+Nemo server. No control port or network pipe needs to be exposed.
+
 ## Tailscale
 
 Choose a dedicated node or the machine's existing daemon. Review
