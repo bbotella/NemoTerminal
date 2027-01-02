@@ -100,8 +100,14 @@ func (s *Server) startMesh(ctx context.Context) error {
 	return nil
 }
 
+func (p Principal) local() bool {
+	// The local listener already matched the UID or SID to its account.
+	return p.UID == os.Getuid() && (p.Kind == "peer" ||
+		p.Kind == "windows_peer" && p.Transport == "npipe" && p.SID != "")
+}
+
 func localClient(c *conn) bool {
-	return c == nil || c.principal.Kind == "peer" && c.principal.UID == os.Getuid()
+	return c == nil || c.principal.local()
 }
 
 func (s *Server) networkEvent(event string, payload any) {
@@ -211,7 +217,7 @@ func registerNetworkMethods() {
 
 func networkAction(kind, action string) handler {
 	return func(s *Server, c *conn, payload json.RawMessage) (any, *proto.Error) {
-		if s.mesh == nil || c == nil || c.principal.Kind != "peer" || !localClient(c) {
+		if s.mesh == nil || c == nil || !localClient(c) {
 			return nil, proto.Errorf("refused", "a local owner connection is required")
 		}
 		if kind == "tailscale" {

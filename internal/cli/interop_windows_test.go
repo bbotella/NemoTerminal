@@ -74,10 +74,23 @@ func TestInteropWindows(t *testing.T) {
 				t.Helper()
 				return run(client, append([]string{"-S", started.Endpoint}, args...)...)
 			}
-			for _, args := range [][]string{{"server", "status", "--json"}, {"whoami", "--json"}} {
-				if !json.Valid(cli(args...)) {
-					t.Fatal("invalid JSON returned by", args)
+			if !json.Valid(cli("server", "status", "--json")) {
+				t.Fatal("invalid server status")
+			}
+			var who struct {
+				Principal struct {
+					Kind, Transport, SID string
+					PID                  int
+					UID, GID             *int
 				}
+			}
+			if e := json.Unmarshal(cli("whoami", "--json"), &who); e != nil {
+				t.Fatal(e)
+			}
+			p := who.Principal
+			t.Logf("identity kind=%q transport=%q SID=%t PID=%t", p.Kind, p.Transport, p.SID != "", p.PID > 0)
+			if p.Kind != "windows_peer" || p.SID == "" || p.PID <= 0 || p.UID != nil || p.GID != nil {
+				t.Fatal("wrong Windows identity")
 			}
 			cli("new", "studio", "--cwd", work, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")
 			cli("send", "-s", "studio", "--submit", "echo interop-%INTEROP_VALUE%")

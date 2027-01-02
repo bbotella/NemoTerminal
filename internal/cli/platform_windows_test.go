@@ -93,7 +93,7 @@ func TestWindowsLifecycle(t *testing.T) {
 	if !strings.Contains(run("server", "logs"), "terminal type") {
 		t.Error("empty startup log")
 	}
-	if !strings.Contains(run("-S", defaultEndpoint().String(), "whoami", "--json"), "npipe") {
+	if who := run("-S", defaultEndpoint().String(), "whoami", "--json"); !strings.Contains(who, "windows_peer") || !strings.Contains(who, "npipe") {
 		t.Fatal("wrong identity")
 	}
 	run("new", "studio", "--cwd", dir, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")

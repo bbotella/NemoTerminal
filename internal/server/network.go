@@ -208,7 +208,7 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	principal, err := peerPrincipal(nc)
-	if err != nil || principal.Kind != "peer" || principal.UID != os.Getuid() {
+	if err != nil || !principal.local() {
 		reject(403, "refused", "network plugin access denied", "")
 		return
 	}
