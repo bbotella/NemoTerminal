@@ -49,9 +49,9 @@ jobs:
       - name: Run native Windows checks
         run: |
           go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart|NetworkHelperSelection)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
-      - name: Exercise Windows transfers and file blocks
+      - name: Exercise Windows transfers, file blocks, protocol and terminal engine
         if: always()
-        run: go test -mod=readonly -count=1 -timeout=3m ./internal/xfer ./internal/blockui
+        run: go test -mod=readonly -count=1 -timeout=3m ./internal/xfer ./internal/blockui ./internal/vt ./internal/keyenc ./internal/keymatch ./pkg/proto
       - name: Run isolated Windows networking and terminal tests
         if: always()
         run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=1 -timeout=5m -v ./cmd/nemo-net ./internal/mesh
@@ -88,6 +88,52 @@ jobs:
           }
       - name: Test Windows x64 with libghostty-vt
         run: ./tools/ghostty/test-windows.ps1 -Cache "$env:RUNNER_TEMP\vt"
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-latest
+            reference: 8e2377dd4e3383ba83ebea9fdee657ade29bbaf0add306ab7c1254b308bd6f71
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            reference: 82407f411eaaa05e552688e94e474aaba00f3721dd10c80bfc582193646af00f
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      GOMAXPROCS: "4"
+      NEMO_GHOSTTY_CACHE: ${{ github.workspace }}/../ghostty-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NEMO_GHOSTTY_CACHE }}
+          key: libghostty-vt-release-${{ runner.os }}-${{ runner.arch }}-linux-${{ matrix.arch }}-${{ hashFiles('tools/ghostty/build-libghostty-vt.sh') }}
+      - name: Build the native Linux archive
+        run: |
+          test "$(go env GOARCH)" = '${{ matrix.arch }}'
+          tools/release/build.sh 0.11.0-dev.test linux-${{ matrix.arch }} "$RUNNER_TEMP"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/nemo-0.11.0-dev.test-linux-${{ matrix.arch }}.tar.gz"
+      - name: Verify the pinned reference client and server
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o preview.zip 'https://blob.superlogical.com/download/rex/preview/842ee84a0e22f2d38fc63137a473eb2a7d44d7b8/rex-linux-${{ matrix.arch }}.zip'
+          echo '${{ matrix.reference }}  preview.zip' | sha256sum -c -
+          mkdir -m 700 reference
+          unzip -p preview.zip rex >reference/rex
+          chmod 700 reference/rex
+      - name: Test the packaged server and both directions with Rex
+        run: |
+          tools/release/verify-unix.sh "$RUNNER_TEMP/nemo-0.11.0-dev.test-linux-${{ matrix.arch }}" "$RUNNER_TEMP/reference"
 
   network:
     runs-on: ubuntu-latest
