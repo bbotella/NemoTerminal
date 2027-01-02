@@ -37,7 +37,7 @@ jobs:
       - name: Run native Windows checks
         run: |
           $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
-          go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
+          go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart|NetworkHelperSelection)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
       - name: Exercise Windows transfers and file blocks
         if: always()
         run: go test -mod=readonly -count=1 -timeout=3m ./internal/xfer ./internal/blockui

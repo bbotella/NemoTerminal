@@ -18,11 +18,11 @@ static bool fetch(ID obj, UInt32 selector, UInt32 scope, UInt32 size, void *valu
     UInt32 n = size;
     return AudioObjectGetPropertyData(obj, &a, 0, NULL, &n, value) == noErr && n == size;
 }
-static ID translate(UInt32 selector, CFStringRef uid) {
+static ID translate(ID object, UInt32 selector, CFStringRef uid) {
     AudioObjectPropertyAddress a = {selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
     ID id = kAudioObjectUnknown;
     UInt32 size = sizeof(id);
-    OSStatus e = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(uid), &uid, &size, &id);
+    OSStatus e = AudioObjectGetPropertyData(object, &a, sizeof(uid), &uid, &size, &id);
     return e == noErr && size == sizeof(id) ? id : kAudioObjectUnknown;
 }
 static bool matches(ID id, UInt32 selector, CFStringRef expected) {
@@ -34,25 +34,31 @@ static bool matches(ID id, UInt32 selector, CFStringRef expected) {
     return ok;
 }
 
-// Ask the HAL about the device's creator as well as the owner. The
-// underlying driver can live in another process. The UID and model must
-// match independently of how the local HAL represents the plug-in.
-static bool createdByNemo(ID id) {
-    CFStringRef bundle = CFSTR("org.nemoterminal.audio");
-    if (matches(id, kAudioObjectPropertyCreator, bundle)) return true;
-    ID owner;
-    if (!fetch(id, kAudioObjectPropertyOwner, kAudioObjectPropertyScopeGlobal,
-               sizeof(owner), &owner) || !owner) return false;
-    return matches(owner, kAudioPlugInPropertyBundleID, bundle) ||
-           translate(kAudioHardwarePropertyTranslateBundleIDToPlugIn, bundle) == owner;
+// Core Audio owns the system-facing device objects. Resolve the plug-in
+// by bundle ID, then cross-check the system UID against that plug-in's
+// own translation or device list. Hidden endpoints are absent from the
+// global device list.
+static bool provides(ID plugin, ID id, CFStringRef uid) {
+    if (!plugin || !id) return false;
+    ID local = translate(plugin, kAudioPlugInPropertyTranslateUIDToDevice, uid);
+    if (local) return local == id;
+    ID all[DeviceCount];
+    AudioObjectPropertyAddress a = {kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal, 0};
+    UInt32 n = sizeof(all);
+    if (AudioObjectGetPropertyData(plugin, &a, 0, NULL, &n, all) != noErr ||
+        n > sizeof(all) || n % sizeof(ID)) return false;
+    for (unsigned j = 0; j < n/sizeof(ID); ++j) if (all[j] == id) return true;
+    return false;
 }
 static ID resolve(unsigned i) {
-    ID id = translate(kAudioHardwarePropertyTranslateUIDToDevice, uidFor(i)), sid;
+    ID plugin = translate(kAudioObjectSystemObject, kAudioHardwarePropertyTranslateBundleIDToPlugIn,
+                          CFSTR("org.nemoterminal.audio"));
+    ID id = translate(kAudioObjectSystemObject, kAudioHardwarePropertyTranslateUIDToDevice, uidFor(i)), sid;
     UInt32 type;
     UInt32 global = kAudioObjectPropertyScopeGlobal;
     UInt32 scope = inputSide(i) ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
     AudioStreamBasicDescription fmt;
-    if (!id || !createdByNemo(id) ||
+    if (!provides(plugin, id, uidFor(i)) ||
         !matches(id, kAudioDevicePropertyDeviceUID, uidFor(i)) ||
         !matches(id, kAudioDevicePropertyModelUID, CFSTR("org.nemoterminal.audio.v1")) ||
         !fetch(id, kAudioDevicePropertyTransportType, global, sizeof(type), &type) ||

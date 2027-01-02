@@ -35,8 +35,19 @@ static void describe(AudioObjectID id, unsigned i) {
     AudioObjectGetPropertyData(kAudioObjectSystemObject, &q, sizeof(bundle), &bundle, &z, &plugin);
     readProperty(id, kAudioObjectPropertyOwner, sizeof(owner), &owner);
     printf("HAL device %u owner=%u plug-in=%u", i, (unsigned)owner, (unsigned)plugin);
-    describeText(owner, kAudioPlugInPropertyBundleID, "bundle");
-    describeText(id, kAudioObjectPropertyCreator, "creator");
+    describeText(plugin, kAudioPlugInPropertyBundleID, "bundle");
+    q = addr(kAudioPlugInPropertyTranslateUIDToDevice);
+    CFStringRef uid = uidFor(i);
+    AudioObjectID local = 0, all[DeviceCount] = {0};
+    z = sizeof(local);
+    OSStatus status = AudioObjectGetPropertyData(plugin, &q, sizeof(uid), &uid, &z, &local);
+    printf(" systemID=%u resolvedID=%u status=%d", (unsigned)id, (unsigned)local, (int)status);
+    q = addr(kAudioPlugInPropertyDeviceList);
+    z = sizeof(all);
+    if (AudioObjectGetPropertyData(plugin, &q, 0, NULL, &z, all) == noErr && z <= sizeof(all)) {
+        printf(" devices=");
+        for (unsigned j = 0; j < z/sizeof(AudioObjectID); ++j) printf("%u,", (unsigned)all[j]);
+    }
     describeText(id, kAudioDevicePropertyModelUID, "model");
     describeText(id, kAudioDevicePropertyDeviceUID, "uid");
     q = addr(kAudioDevicePropertyStreams);
