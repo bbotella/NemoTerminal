@@ -86,7 +86,13 @@ cp README.md LICENSE NOTICE "$dir/"
 if [ "$GOOS" = windows ]; then
 	# Windows ZIP extractors do not reliably preserve symbolic links.
 	cp "$dir/nemo.exe" "$dir/nemo-open.exe"
-	(cd "$stage" && zip -q -r "$name.zip" "$name")
+	if command -v zip >/dev/null 2>&1; then
+		(cd "$stage" && zip -q -r "$name.zip" "$name")
+	else
+		# Stock Windows runners provide Git Bash and PowerShell.
+		# shellcheck disable=SC2016 # PowerShell expands its own variables.
+		(cd "$stage" && NEMO_PACKAGE="$name" pwsh -NoLogo -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; Compress-Archive -LiteralPath $env:NEMO_PACKAGE -DestinationPath ($env:NEMO_PACKAGE + ".zip")')
+	fi
 	mv "$stage/$name.zip" "$OUT/$name.zip"
 	echo "$OUT/$name.zip"
 else

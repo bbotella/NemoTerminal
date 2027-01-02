@@ -1,2 +1,5 @@
 # Goldens are byte-exact terminal output (CRLF included).
 conformance/testdata/golden/** -text
+
+# Release scripts also run in Git Bash on Windows.
+*.sh text eol=lf

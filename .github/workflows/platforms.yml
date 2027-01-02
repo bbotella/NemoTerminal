@@ -13,7 +13,21 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    name: Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: windows-latest
+            reference: 93ad1d985a1dec3e2454b53eaf35b3d417ca20f41b5616133973315da9f453c9
+          - arch: arm64
+            os: windows-11-arm
+            reference: b6ad5ce3cb653b2a4da040ed521fc2c43734b5ede46897253444082de10d9e74
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
       CGO_ENABLED: "0"
@@ -26,17 +40,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Build the command and server
-        run: |
-          go version
-          go build -mod=readonly -o "$env:RUNNER_TEMP\nemo.exe" ./cmd/nemo
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP\nemo.exe" version
-      - name: Build the standalone Windows network helper
-        run: go build -mod=readonly -tags ts_omit_logtail,ts_omit_netlog -o "$env:RUNNER_TEMP\nemo-net.exe" ./cmd/nemo-net
+      - name: Build the native ZIP with the release script
+        shell: bash
+        run: tools/release/build.sh 0.11.0-dev.windows "windows-${{ matrix.arch }}" ../windows-dist
+      - name: Verify the native ZIP and run the packaged server
+        id: package
+        run: ./tools/release/verify-windows.ps1 -Version 0.11.0-dev.windows -Arch ${{ matrix.arch }} -Directory ../windows-dist
       - name: Run native Windows checks
         run: |
-          $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
           go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart|NetworkHelperSelection)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
       - name: Exercise Windows transfers and file blocks
         if: always()
@@ -45,24 +56,17 @@ jobs:
         if: always()
         run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=1 -timeout=5m -v ./cmd/nemo-net ./internal/mesh
       - name: Check both directions with the pinned Windows preview
-        if: always()
+        if: always() && steps.package.outcome == 'success'
         run: |
-          $uri = 'https://blob.superlogical.com/download/rex/preview/842ee84a0e22f2d38fc63137a473eb2a7d44d7b8/rex-windows-amd64.zip'
-          $sha = '93ad1d985a1dec3e2454b53eaf35b3d417ca20f41b5616133973315da9f453c9'
+          if (!$env:TEST_NEMO_EXE) { throw 'Missing packaged Windows client' }
+          $uri = 'https://blob.superlogical.com/download/rex/preview/842ee84a0e22f2d38fc63137a473eb2a7d44d7b8/rex-windows-${{ matrix.arch }}.zip'
+          $sha = '${{ matrix.reference }}'
           $file = "$env:RUNNER_TEMP\reference.zip"
           Invoke-WebRequest -Uri $uri -OutFile $file -MaximumRetryCount 2
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw 'Unexpected Windows preview' }
           Expand-Archive $file -DestinationPath "$env:RUNNER_TEMP\reference"
           $env:TEST_REX_EXE = "$env:RUNNER_TEMP\reference\rex.exe"
-          $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
           go test -mod=readonly -count=1 -timeout=5m -v -run '^TestInteropWindows$' ./internal/cli
-      - name: Cross-build ARM64
-        if: always()
-        run: |
-          $env:GOARCH = "arm64"
-          go build -mod=readonly -o "$env:RUNNER_TEMP\nemo-arm64.exe" ./cmd/nemo
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go build -mod=readonly -tags ts_omit_logtail,ts_omit_netlog -o "$env:RUNNER_TEMP\nemo-net-arm64.exe" ./cmd/nemo-net
 
   windows-ghostty:
     runs-on: windows-latest
