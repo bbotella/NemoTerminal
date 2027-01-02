@@ -19,7 +19,7 @@ import (
 
 // covers: WIN-PTY-001, WIN-SHELL-001
 func TestWindowsConPTY(t *testing.T) {
-	if os.Getenv("NEMO_TEST_CONSOLE") == "child" {
+	if os.Getenv("TEST_NEMO_CONSOLE") == "child" {
 		var info windows.ConsoleScreenBufferInfo
 		out := windows.Handle(os.Stdout.Fd())
 		if err := windows.GetConsoleScreenBufferInfo(out, &info); err != nil {
@@ -32,7 +32,7 @@ func TestWindowsConPTY(t *testing.T) {
 			panic(err)
 		}
 		dir, _ := os.Getwd()
-		fmt.Printf("ok-%s-%s-%s-%s-%dx%d\n", word, os.Getenv("nEmO_SaMpLe"), os.Args[len(os.Args)-1], filepath.Base(dir), info.Size.X, info.Size.Y)
+		fmt.Printf("ok-%s-%s-%s-%s-%dx%d\n", word, os.Getenv("tEsT_nEmO_SaMpLe"), os.Args[len(os.Args)-1], filepath.Base(dir), info.Size.X, info.Size.Y)
 		os.Exit(7)
 	}
 	dir := filepath.Join(t.TempDir(), "zona 3")
@@ -41,7 +41,7 @@ func TestWindowsConPTY(t *testing.T) {
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestWindowsConPTY$", "--", `a "b" c\`)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "NEMO_TEST_CONSOLE=child", "NEMO_SAMPLE=wrong", "nemo_sample=niño")
+	cmd.Env = append(os.Environ(), "TEST_NEMO_CONSOLE=child", "TEST_NEMO_SAMPLE=wrong", "test_nemo_sample=niño")
 	dev, _, err := startPTY(cmd, winsize(100, 31, 8, 16))
 	if err != nil {
 		t.Fatal(err)

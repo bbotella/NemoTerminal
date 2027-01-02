@@ -5,11 +5,20 @@ package cli
 
 import (
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func testTempRoot() string {
+	if runtime.GOOS == "windows" {
+		return os.TempDir()
+	}
+	return "/tmp"
+}
 
 // TestMain drops every REX_*, NEMO_* and OSC7577_TOKEN variable before any
 // test runs, so no test can reach the server of the terminal it was started
@@ -36,12 +45,18 @@ func TestMain(m *testing.M) {
 		}
 	}
 	// A short path: the default socket lives below it (104-byte limit).
-	home, err := os.MkdirTemp("/tmp", "nemo-cli-")
+	home, err := os.MkdirTemp(testTempRoot(), "nemo-cli-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "isolation:", err)
 		os.Exit(1)
 	}
 	os.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		os.Setenv("USERPROFILE", home)
+		os.Setenv("LOCALAPPDATA", home)
+		os.Setenv("APPDATA", home)
+		os.Setenv("NEMO_RUNTIME_DIR", filepath.Join(home, "run"))
+	}
 	os.Unsetenv("NEMO_CONFIG_DIR") // client.lua comes from the temporary home too
 	for k, d := range map[string]string{"XDG_RUNTIME_DIR": "run", "XDG_STATE_HOME": "state", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache"} {
 		os.Setenv(k, filepath.Join(home, d))
@@ -53,8 +68,14 @@ func TestMain(m *testing.M) {
 
 // covers: SRV-LISTEN-001
 func TestTestsUseTemporaryHome(t *testing.T) {
-	if h, _ := os.UserHomeDir(); !strings.HasPrefix(h, "/tmp/nemo-cli-") {
+	if h, _ := os.UserHomeDir(); !strings.HasPrefix(h, filepath.Join(testTempRoot(), "nemo-cli-")) {
 		t.Fatalf("tests run with HOME=%s", h)
+	}
+	if runtime.GOOS == "windows" {
+		if ep := defaultEndpoint(); ep.Address == localipc.Address("") || ep.Address != localipc.Address(os.Getenv("NEMO_RUNTIME_DIR")) {
+			t.Fatal("shared the account pipe")
+		}
+		return
 	}
 	if ep := defaultEndpoint(); !strings.HasPrefix(ep.Address, "/tmp/nemo-cli-") {
 		t.Fatalf("the default socket is %s", ep.Address)

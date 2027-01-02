@@ -33,7 +33,7 @@ jobs:
           & "$env:RUNNER_TEMP\nemo.exe" version
       - name: Run native Windows checks
         run: |
-          $env:NEMO_TEST_EXE = "$env:RUNNER_TEMP\nemo.exe"
+          $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
           go test -count=1 -timeout=4m -v -run '^TestWindows' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
       - name: Cross-build ARM64
         if: always()

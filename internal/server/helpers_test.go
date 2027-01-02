@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,13 @@ import (
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/coder/websocket"
 )
+
+func testTempRoot() string {
+	if runtime.GOOS == "windows" {
+		return os.TempDir()
+	}
+	return "/tmp"
+}
 
 // TestMain isolates the tests from any real server: REX_* and NEMO_* are
 // cleared (children inherit the test's environment), HOME is a throwaway
@@ -30,12 +39,18 @@ func TestMain(m *testing.M) {
 			os.Unsetenv(k)
 		}
 	}
-	home, err := os.MkdirTemp("/tmp", "ns-home-")
+	home, err := os.MkdirTemp(testTempRoot(), "ns-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	os.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		os.Setenv("USERPROFILE", home)
+		os.Setenv("LOCALAPPDATA", home)
+		os.Setenv("APPDATA", home)
+		os.Setenv("NEMO_RUNTIME_DIR", filepath.Join(home, "run"))
+	}
 	os.Setenv("SHELL", "/bin/sh")
 	code := m.Run()
 	os.RemoveAll(home)
@@ -54,7 +69,7 @@ type testServer struct {
 // (104-byte limit on macOS).
 func shortDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "ns-")
+	dir, err := os.MkdirTemp(testTempRoot(), "ns-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +87,9 @@ func startServer(t *testing.T, mod func(*Config)) *testServer {
 	}
 	if mod != nil {
 		mod(&cfg)
+	}
+	if runtime.GOOS == "windows" {
+		cfg.Listen = localipc.Address(dir)
 	}
 	srv, err := New(cfg)
 	if err != nil {

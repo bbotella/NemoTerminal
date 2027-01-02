@@ -44,7 +44,7 @@ func TestWindowsOptions(t *testing.T) {
 
 // covers: WIN-OPS-001, WIN-PIPE-001, WIN-PTY-001, WIN-SHELL-001
 func TestWindowsLifecycle(t *testing.T) {
-	exe := os.Getenv("NEMO_TEST_EXE")
+	exe := os.Getenv("TEST_NEMO_EXE")
 	if exe == "" {
 		t.Skip("requires a standalone CLI")
 	}
