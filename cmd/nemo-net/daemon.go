@@ -13,13 +13,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/netconfig"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/tsaddr"
@@ -109,26 +108,19 @@ func (d *daemon) report(s *ipnstate.Status) {
 	d.h.send(out)
 }
 func hostAddresses(endpoint string, ips []netip.Addr) ([]string, bool, error) {
-	u, e := url.Parse(endpoint)
-	if e != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	target, serve, e := netconfig.Listener(endpoint)
+	if e != nil {
 		return nil, false, refused
 	}
-	if u.Scheme == "tailnet-serve" && u.Host == "" && strings.HasPrefix(u.Path, "/") && len(u.Path) > 1 {
-		return []string{u.Path}, true, nil
-	}
-	if u.Scheme != "tailnet" || u.Path != "" || u.Hostname() != "" {
-		return nil, false, refused
-	}
-	n, e := strconv.ParseUint(u.Port(), 10, 16)
-	if e != nil || n == 0 {
-		return nil, false, refused
+	if serve {
+		return []string{target}, true, nil
 	}
 	var out []string
 	for _, ip := range ips {
 		if !tsaddr.IsTailscaleIP(ip) || ip.Zone() != "" {
 			return nil, false, refused
 		}
-		out = append(out, net.JoinHostPort(ip.String(), u.Port()))
+		out = append(out, net.JoinHostPort(ip.String(), target))
 	}
 	if len(out) == 0 {
 		return nil, false, refused

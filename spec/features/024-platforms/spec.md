@@ -48,7 +48,8 @@ arguments on updates unless the caller supplies replacements, and removal
 MUST be scoped to this account. Boot services MUST run for a designated user,
 never under a default machine account. The CLI MUST keep service credentials
 out of arguments, logs, settings and the registry it manages. Background child
-processes MUST NOT pop up console windows.
+processes MUST NOT pop up console windows. Both startup modes MUST validate network
+options before saving them, without attempting enrollment or reading a key.
 
 ### WIN-POLICY-001 — Administrative configuration
 

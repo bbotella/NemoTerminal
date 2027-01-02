@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/netconfig"
 	"github.com/bbotella/NemoTerminal/internal/privatefile"
 	"github.com/tailscale/tailcat"
 	"tailscale.com/tailcfg"
@@ -48,8 +48,7 @@ func (p *pair) start(h *hub, m message) error {
 		return refused
 	}
 	if opts.RelayURL != "" {
-		u, e := url.Parse(opts.RelayURL)
-		if e != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" || u.Fragment != "" {
+		if !netconfig.RelayURL(opts.RelayURL) {
 			return refused
 		}
 		p.relays = opts.RelayURL

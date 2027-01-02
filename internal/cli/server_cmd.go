@@ -39,7 +39,10 @@ func newServerCmd(g *globals) *cobra.Command {
 // newServerStartCmd starts a detached server unless one already answers
 // (CLI-START-001).
 func newServerStartCmd(g *globals) *cobra.Command {
-	var netFlags networkFlags
+	return serverStartWithNetwork(g, new(networkFlags))
+}
+
+func serverStartWithNetwork(g *globals, netFlags *networkFlags) *cobra.Command {
 	var asJSON, exitEmpty, restore, noFS bool
 	var extraEnv []string
 	var stateDir, config, logLevel string
@@ -129,7 +132,10 @@ func newServerStartCmd(g *globals) *cobra.Command {
 }
 
 func newServerRunCmd(g *globals) *cobra.Command {
-	var netFlags networkFlags
+	return serverRunWithNetwork(g, new(networkFlags))
+}
+
+func serverRunWithNetwork(g *globals, netFlags *networkFlags) *cobra.Command {
 	var listen, stateDir, config, logLevel, cpuProfile, memProfile string
 	var exitEmpty, restore, noFS bool
 	c := &cobra.Command{

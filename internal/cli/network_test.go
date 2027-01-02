@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bbotella/NemoTerminal/internal/mesh"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
@@ -69,5 +70,24 @@ func TestPairingSelectors(t *testing.T) {
 	}
 	if id, e := deviceID(p, "remove", "22222"); e != nil || id != b {
 		t.Fatal("prefix")
+	}
+}
+
+// covers: NET-TAIL-001, NET-TAIL-003, NET-PROCESS-001
+func TestNetworkStartValidation(t *testing.T) {
+	opts := networkFlags{pairHelper: "native", relayURL: "https://relay.example/map", host: mesh.HostOptions{Listen: []string{"tailnet://:7297", "tailnet://:7298"}}}
+	if e := opts.validate(); e != nil {
+		t.Fatal(e)
+	}
+	for _, bad := range []networkFlags{
+		{enabled: true, options: proto.TailscaleOptions{Hostname: "two labels"}},
+		{pairHelper: "./rex-net-pair"}, {relayURL: "http://relay.example"},
+		{options: proto.TailscaleOptions{ControlURL: "http://controller.example"}},
+		{host: mesh.HostOptions{Listen: []string{"tailnet://:7297", "tailnet://:07297"}}},
+		{host: mesh.HostOptions{Listen: []string{"tailnet://:7297", "tailnet://:99999"}}},
+	} {
+		if _, _, e := bad.background(strings.NewReader("")); e == nil {
+			t.Fatal("invalid options accepted for a background server")
+		}
 	}
 }

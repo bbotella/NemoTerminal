@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/bbotella/NemoTerminal/internal/mesh"
+	"github.com/bbotella/NemoTerminal/internal/netconfig"
+	"github.com/bbotella/NemoTerminal/internal/server"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -72,17 +75,46 @@ func keyInput(input io.Reader, file string) (string, error) {
 	return value, nil
 }
 
-func (n *networkFlags) settings(in io.Reader) (*proto.TailscaleOptions, error) {
-	if !n.enabled {
-		if n.keyFile != "" || n.options.Hostname != "" || len(n.options.AdvertiseTags) > 0 || n.options.AllowMembers || n.options.Outbound {
-			return nil, errors.New("node options require --tailscale")
+// Validation also runs before registering a persistent startup command.
+// Do not open the key file or access the network here.
+func (n *networkFlags) validate() error {
+	if !n.enabled && (n.keyFile != "" || n.options.Hostname != "" || len(n.options.AdvertiseTags) > 0 || n.options.AllowMembers || n.options.Outbound) {
+		return errors.New("node options require --tailscale")
+	}
+	if e := mesh.ValidateTail(n.options); e != nil {
+		return e
+	}
+	if n.relayURL != "" && !netconfig.RelayURL(n.relayURL) {
+		return errors.New("pairing requires an HTTPS relay map URL")
+	}
+	if len(n.host.Listen) > 32 {
+		return errors.New("too many tailnet endpoints")
+	}
+	seen := map[string]bool{}
+	for _, ep := range n.host.Listen {
+		addr, serve, e := netconfig.Listener(ep)
+		if e != nil {
+			return e
 		}
+		if serve && runtime.GOOS == "windows" {
+			return errors.New("tailnet-serve requires a Unix socket")
+		}
+		if seen[addr] {
+			return errors.New("duplicate tailnet endpoint")
+		}
+		seen[addr] = true
+	}
+	return server.ValidatePairHelper(n.pairHelper)
+}
+
+func (n *networkFlags) settings(in io.Reader) (*proto.TailscaleOptions, error) {
+	if e := n.validate(); e != nil {
+		return nil, e
+	}
+	if !n.enabled {
 		return nil, nil
 	}
 	o := n.options
-	if e := mesh.ValidateTail(o); e != nil {
-		return nil, e
-	}
 	k, e := keyInput(in, n.keyFile)
 	if e != nil {
 		return nil, e

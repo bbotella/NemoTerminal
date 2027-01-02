@@ -126,3 +126,30 @@ func TestWindowsServiceHandler(t *testing.T) {
 		t.Fatal("service handler never stopped")
 	}
 }
+
+// covers: WIN-OPS-001, NET-TAIL-001, NET-TAIL-003, NET-PROCESS-001
+func TestWindowsStartupNetworkOptions(t *testing.T) {
+	for _, signIn := range []bool{false, true} {
+		// An auth file may only become available at the next boot. Never
+		// read it during installation or include its value in the registry.
+		args := []string{"--tailscale", "--tailscale-hostname=desk", "--tailscale-auth-key-file", filepath.Join(t.TempDir(), "future.key"), "--extra-listen", "tailnet://:7297", "--pair-helper", "native"}
+		if err := validateWindowsFlags(args, signIn); err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range [][]string{
+			{"--tailscale-hostname", "studio"},
+			{"--tailscale", "--tailscale-hostname", "two words"},
+			{"--tailscale", "--tailscale-auth-key-file", "-"},
+			{"--pair-helper", "rex-net-pair.exe"},
+			{"--pair-relay-list-url", "file:///relays"},
+			{"--tailscale-control-url", "https://user@controller.example"},
+			{"--extra-listen", "tailnet-serve:///var/run/serve.sock"},
+			{"--extra-listen", "tailnet://:7297", "--extra-listen", "tailnet://:07297"},
+			{"--extra-listen", "tailnet://:0"},
+		} {
+			if validateWindowsFlags(bad, signIn) == nil {
+				t.Errorf("accepted %v in sign-in mode %t", bad, signIn)
+			}
+		}
+	}
+}

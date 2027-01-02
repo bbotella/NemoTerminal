@@ -42,10 +42,12 @@ func init() {
 
 func validateWindowsFlags(flags []string, signIn bool) error {
 	g := new(globals)
-	cmd := newServerRunCmd(g)
+	settings := new(networkFlags)
+	build := serverRunWithNetwork
 	if signIn {
-		cmd = newServerStartCmd(g)
+		build = serverStartWithNetwork
 	}
+	cmd := build(g, settings)
 	for _, f := range flags {
 		if strings.ContainsAny(f, "\x00\r\n") {
 			return errors.New("invalid line break in a server option")
@@ -65,6 +67,9 @@ func validateWindowsFlags(flags []string, signIn bool) error {
 	}
 	if f := fs.Lookup("tailscale-auth-key-file"); f != nil && f.Value.String() == "-" {
 		return errors.New("startup cannot read a key from stdin")
+	}
+	if err := settings.validate(); err != nil {
+		return err
 	}
 	if signIn {
 		extra, _ := fs.GetStringArray("env")

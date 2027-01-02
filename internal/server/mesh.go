@@ -64,6 +64,14 @@ func networkCommand(name, provider string) []string {
 	return nil
 }
 
+// ValidatePairHelper also runs before saving a Windows startup command.
+func ValidatePairHelper(selector string) error {
+	if selector != "" && selector != "native" && !checkPairHelper(selector) {
+		return fmt.Errorf("--pair-helper requires native or the absolute path to an installed, trusted rex-net-pair%s", executableExt)
+	}
+	return nil
+}
+
 func (s *Server) initMesh() error {
 	var dir string
 	if s.cfg.StateDir != "" {
@@ -76,8 +84,8 @@ func (s *Server) initMesh() error {
 	cmd := s.cfg.NetworkCommand
 	if cmd == nil {
 		selector := s.cfg.PairHelper
-		if selector != "" && selector != "native" && !checkPairHelper(selector) {
-			return fmt.Errorf("--pair-helper requires native or the absolute path to an installed, trusted rex-net-pair%s", executableExt)
+		if err := ValidatePairHelper(selector); err != nil {
+			return err
 		}
 		cmd = func(name string) []string { return networkCommand(name, selector) }
 	}

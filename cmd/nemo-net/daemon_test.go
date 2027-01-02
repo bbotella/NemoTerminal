@@ -26,7 +26,7 @@ func TestHostDaemonEndpoints(t *testing.T) {
 	if e != nil || serve || strings.Join(addresses, ",") != "100.66.10.11:7297,[fd7a:115c:a1e0::3]:7297" {
 		t.Fatal(addresses, e)
 	}
-	for _, bad := range []string{"tailnet://0.0.0.0:7297", "tailnet://host:7297", "tailnet://:0", "tailnet://:65536", "tailnet://:18/path", "tailnet-serve://host/path", "tailnet-serve:///", "tailnet-serve://relative", "https://:72"} {
+	for _, bad := range []string{"tailnet://0.0.0.0:7297", "tailnet://host:7297", "tailnet://:0", "tailnet://:65536", "tailnet://:18/path", "tailnet-serve://host/path", "tailnet-serve:///", "tailnet-serve://relative", "tailnet-serve:///path/../path", "tailnet-serve:///tmp/a%00b", "https://:72"} {
 		if _, _, e := hostAddresses(bad, ips); e == nil {
 			t.Errorf("accepted %q", bad)
 		}

@@ -77,7 +77,7 @@ showed MUST keep running on the server.
 | Package | Role | May import |
 |---|---|---|
 | `cmd/nemo` | Entry point for the server, CLI, attach and bridge | everything |
-| `cmd/nemo-net` | Network helper, one transport per supervised process | localipc, proto, privatefile, supported transport libraries |
+| `cmd/nemo-net` | Network helper, one transport per supervised process | localipc, proto, netconfig, privatefile, supported transport libraries |
 | `internal/mesh` | Identity, admission, revocation, invitations and managed connections | blockplugin, privatefile, proto |
 | `internal/coreaudio` | Local validation, install and control of the optional macOS audio bundle | OS interfaces |
 | `platform/macos/NemoAudio` | Core Audio plug-in, out-of-process PCM adapter and validation clients | macOS frameworks |
