@@ -103,6 +103,17 @@ func newFSBlock(raw json.RawMessage) (*fsBlock, error) {
 // resolve turns a path the client gave into an absolute one: relative to
 // the block's directory, ~ being the home directory.
 func (f *fsBlock) resolve(p string) string {
+	if filepath.Separator == '\\' {
+		// Rex clients also accept Windows paths in the form used by
+		// file URLs. A rooted path without a drive uses the home volume.
+		p = filepath.ToSlash(p)
+		switch {
+		case strings.HasPrefix(p, "/") && len(p) >= 4 && p[2:4] == ":/" && filepath.IsAbs(p[1:]):
+			p = p[1:]
+		case strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//"):
+			p = filepath.VolumeName(homeDir()) + p
+		}
+	}
 	p = expandHome(p)
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(f.dir, p)
@@ -164,7 +175,7 @@ func (s *Server) fsMethod(c *conn, sessID string, b *Block, method string, raw j
 		case err == nil && st.IsDir():
 			x.into = true
 		case err == nil || errors.Is(err, fs.ErrNotExist):
-			if strings.HasSuffix(a.Path, "/") {
+			if strings.HasSuffix(filepath.ToSlash(a.Path), "/") {
 				return nil, proto.Errorf("bad_request", "%s: is not a directory", x.dest)
 			}
 			if *a.Roots > 1 {

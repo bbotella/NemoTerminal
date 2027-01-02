@@ -6,8 +6,9 @@ on:
 permissions:
   contents: read
 
+# Retain a queued disposable Mac even when Windows is ready for the next run.
 concurrency:
-  group: platform-check-${{ github.ref }}
+  group: platform-check-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -43,6 +44,18 @@ jobs:
       - name: Run isolated Windows networking and terminal tests
         if: always()
         run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=1 -timeout=5m -v ./cmd/nemo-net ./internal/mesh
+      - name: Check both directions with the pinned Windows preview
+        if: always()
+        run: |
+          $uri = 'https://blob.superlogical.com/download/rex/preview/842ee84a0e22f2d38fc63137a473eb2a7d44d7b8/rex-windows-amd64.zip'
+          $sha = '93ad1d985a1dec3e2454b53eaf35b3d417ca20f41b5616133973315da9f453c9'
+          $file = "$env:RUNNER_TEMP\reference.zip"
+          Invoke-WebRequest -Uri $uri -OutFile $file -MaximumRetryCount 2
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw 'Unexpected Windows preview' }
+          Expand-Archive $file -DestinationPath "$env:RUNNER_TEMP\reference"
+          $env:TEST_REX_EXE = "$env:RUNNER_TEMP\reference\rex.exe"
+          $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
+          go test -mod=readonly -count=1 -timeout=5m -v -run '^TestInteropWindows$' ./internal/cli
       - name: Cross-build ARM64
         if: always()
         run: |

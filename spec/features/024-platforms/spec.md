@@ -32,7 +32,10 @@ PowerShell and command-shell invocations MUST preserve argument boundaries and
 recognize Windows executable extensions. The server MUST recognize Windows
 paths, preserve Unicode in state and reload saved sessions. A path containing
 a drive letter MUST NOT be interpreted as a host specifier. Environment names
-on Windows MUST be treated case-insensitively.
+on Windows MUST be treated case-insensitively. A Windows server MUST accept both
+drive-qualified paths and file URL style paths such as `:/D:/data` for
+transfers. A single leading slash or backslash MUST be relative to the
+root of the volume containing the home directory.
 
 ### WIN-OPS-001 — Personal server lifecycle
 

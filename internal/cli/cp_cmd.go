@@ -91,7 +91,8 @@ func newCpCmd(g *globals) *cobra.Command {
 (":notes.txt"), or with a host's label and a colon ("build:src/") to reach that host instead of
 the one -S names. Either every source is on the server or the destination is. A server path that is
 not absolute starts from your home there, as does one beginning with ~. A server path may
-hold the patterns *, ? and [...], which the server expands: quote them for your shell.
+hold the patterns *, ? and [...]. Quote them for your shell. On a Windows server
+:/D:/data names the data folder on D. A single leading slash uses your home drive.
 
 As with cp, sources go inside a destination that is a directory; otherwise the single source
 takes the destination's name. Files replace files and directories merge; a file meeting a
@@ -371,7 +372,7 @@ func (cp *copier) download(ctx context.Context, label, session string, srcs []cp
 	}
 	st, statErr := os.Stat(dest)
 	isDir := statErr == nil && st.IsDir()
-	if !isDir && (strings.HasSuffix(dst.path, "/") || dst.path == "." || dst.path == "..") {
+	if !isDir && (strings.HasSuffix(filepath.ToSlash(dst.path), "/") || dst.path == "." || dst.path == "..") {
 		return exitErr(exitUsage, fmt.Errorf("%s: is not a directory", dest))
 	}
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
