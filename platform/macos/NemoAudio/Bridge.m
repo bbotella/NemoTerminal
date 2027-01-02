@@ -25,15 +25,36 @@ static ID translate(UInt32 selector, CFStringRef uid) {
     OSStatus e = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(uid), &uid, &size, &id);
     return e == noErr && size == sizeof(id) ? id : kAudioObjectUnknown;
 }
+static bool matches(ID id, UInt32 selector, CFStringRef expected) {
+    CFStringRef value = NULL;
+    if (!fetch(id, selector, kAudioObjectPropertyScopeGlobal, sizeof(value), &value) || !value)
+        return false;
+    bool ok = CFEqual(value, expected);
+    CFRelease(value);
+    return ok;
+}
+
+// Ask the HAL about the device's creator as well as the owner. The
+// underlying driver can live in another process. The UID and model must
+// match independently of how the local HAL represents the plug-in.
+static bool createdByNemo(ID id) {
+    CFStringRef bundle = CFSTR("org.nemoterminal.audio");
+    if (matches(id, kAudioObjectPropertyCreator, bundle)) return true;
+    ID owner;
+    if (!fetch(id, kAudioObjectPropertyOwner, kAudioObjectPropertyScopeGlobal,
+               sizeof(owner), &owner) || !owner) return false;
+    return matches(owner, kAudioPlugInPropertyBundleID, bundle) ||
+           translate(kAudioHardwarePropertyTranslateBundleIDToPlugIn, bundle) == owner;
+}
 static ID resolve(unsigned i) {
-    ID plugin = translate(kAudioHardwarePropertyTranslateBundleIDToPlugIn, CFSTR("org.nemoterminal.audio"));
-    ID id = translate(kAudioHardwarePropertyTranslateUIDToDevice, uidFor(i)), owner, sid;
+    ID id = translate(kAudioHardwarePropertyTranslateUIDToDevice, uidFor(i)), sid;
     UInt32 type;
     UInt32 global = kAudioObjectPropertyScopeGlobal;
     UInt32 scope = inputSide(i) ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
     AudioStreamBasicDescription fmt;
-    if (!plugin || !id ||
-        !fetch(id, kAudioObjectPropertyOwner, global, sizeof(owner), &owner) || owner != plugin ||
+    if (!id || !createdByNemo(id) ||
+        !matches(id, kAudioDevicePropertyDeviceUID, uidFor(i)) ||
+        !matches(id, kAudioDevicePropertyModelUID, CFSTR("org.nemoterminal.audio.v1")) ||
         !fetch(id, kAudioDevicePropertyTransportType, global, sizeof(type), &type) ||
         type != kAudioDeviceTransportTypeVirtual ||
         !fetch(id, kAudioDevicePropertyStreams, scope, sizeof(sid), &sid) ||

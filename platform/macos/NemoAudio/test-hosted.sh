@@ -40,10 +40,20 @@ for _ in {1..30}; do
 	sleep 1
 done
 cat devices reason
-./verify
+./verify details
 ./verify default > after
 if [[ -s before ]]; then cmp before after; fi
-"$driver/Contents/Helpers/nemo-audio" probe mic
+adapter="$driver/Contents/Helpers/nemo-audio"
+"$adapter" probe mic
+if speaker=$("$adapter" probe speaker); then
+    [[ "$speaker" = ready || "$speaker" = active ]]
+else
+    [[ "$speaker" = permission_required ]]
+fi
+echo "Speaker probe $speaker"
+# Feed the private virtual sink for long enough to require real I/O
+# callbacks, even when no application consumes its microphone output.
+dd if=/dev/zero bs=640 count=70 2>/dev/null | "$adapter" stream mic
 ./nemo new audio -- /bin/sleep 120
 # Send only synthetic samples to the hidden output of the virtual mic.
 dd if=/dev/zero bs=640 count=15 2>/dev/null | ./nemo microphone send -s audio -

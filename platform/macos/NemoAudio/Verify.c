@@ -17,6 +17,40 @@ static bool readProperty(AudioObjectID id, UInt32 sel, UInt32 bytes, void *out) 
     return AudioObjectGetPropertyData(id, &a, 0, NULL, &n, out) == noErr && n == bytes;
 }
 
+static void describeText(AudioObjectID id, UInt32 prop, const char *name) {
+    CFStringRef s = NULL;
+    char value[192] = "(missing)";
+    if (id && readProperty(id, prop, sizeof(s), &s) && s) {
+        CFStringGetCString(s, value, sizeof(value), kCFStringEncodingUTF8);
+        CFRelease(s);
+    }
+    printf(" %s=%s", name, value);
+}
+
+static void describe(AudioObjectID id, unsigned i) {
+    AudioObjectID owner = 0, plugin = 0, stream = 0;
+    UInt32 z = sizeof(plugin);
+    AudioObjectPropertyAddress q = addr(kAudioHardwarePropertyTranslateBundleIDToPlugIn);
+    CFStringRef bundle = CFSTR("org.nemoterminal.audio");
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &q, sizeof(bundle), &bundle, &z, &plugin);
+    readProperty(id, kAudioObjectPropertyOwner, sizeof(owner), &owner);
+    printf("HAL device %u owner=%u plug-in=%u", i, (unsigned)owner, (unsigned)plugin);
+    describeText(owner, kAudioPlugInPropertyBundleID, "bundle");
+    describeText(id, kAudioObjectPropertyCreator, "creator");
+    describeText(id, kAudioDevicePropertyModelUID, "model");
+    describeText(id, kAudioDevicePropertyDeviceUID, "uid");
+    q = addr(kAudioDevicePropertyStreams);
+    q.mScope = inputSide(i) ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
+    AudioStreamBasicDescription fmt = {0};
+    z = sizeof(stream);
+    OSStatus e = AudioObjectGetPropertyData(id, &q, 0, NULL, &z, &stream);
+    if (!e && stream) readProperty(stream, kAudioStreamPropertyVirtualFormat, sizeof(fmt), &fmt);
+    printf(" stream=%u status=%d type=%x flags=%x channels=%u rate=%.0f bits=%u stride=%u\n",
+           (unsigned)stream, (int)e, (unsigned)fmt.mFormatID, (unsigned)fmt.mFormatFlags,
+           (unsigned)fmt.mChannelsPerFrame, fmt.mSampleRate, (unsigned)fmt.mBitsPerChannel,
+           (unsigned)fmt.mBytesPerFrame);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "default")) {
         AudioObjectID id = 0;
@@ -42,6 +76,7 @@ int main(int argc, char **argv) {
         a = addr(kAudioHardwarePropertyTranslateUIDToDevice);
         OSStatus e = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(uid), &uid, &size, &id);
         if (e || !id) { fprintf(stderr, "Device %u absent (status %d)\n", i, (int)e); return 1; }
+        if (argc == 2 && !strcmp(argv[1], "details")) describe(id, i);
         bool listed = false;
         for (UInt32 j = 0; j < n/sizeof(*all); ++j) listed |= all[j] == id;
         if (listed == hiddenSide(i)) { fprintf(stderr, "Visibility mismatch for device %u\n", i); return 1; }
