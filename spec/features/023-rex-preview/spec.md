@@ -489,3 +489,12 @@ The CLI MUST display that default for preview servers even when it
 connects to a different implementation. Respect explicit policy and
 leave older status replies alone. Do not infer access from this
 presentation default.
+
+### SRV-UNIX-001 — Unix endpoint and program names
+
+On a Unix socket, report the nonempty peer address supplied by the
+kernel in the principal. This descriptive value does not participate
+in authorisation. An unnamed Linux peer appears as `@`. On Linux,
+identify a program status owner by the executable name when available,
+including when reached through a symlink. Retain the process name fallback
+when procfs restricts access.

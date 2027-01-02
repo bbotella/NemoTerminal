@@ -10,6 +10,7 @@ cli split -s lay -b b --split=below --label c
 # c leaves the stack and takes 30% to the left of a.
 cli move -s lay c left a --ratio 30
 cli session inspect lay --json
+[linux] stdout '"remote_addr": *"@"'
 golden move
 
 # b swaps places with a; the focused block stays focused.

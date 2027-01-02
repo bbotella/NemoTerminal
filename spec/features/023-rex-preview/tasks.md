@@ -124,3 +124,6 @@
 
 - CLI-POLICY-001 — Run status and policy scenarios in both directions. Check unmanaged,
 explicit and pre-preview responses.
+
+- SRV-UNIX-001 — Check server.whoami and layout snapshots against both servers on
+Linux. Run a process through a symlink and check its owner name.

@@ -234,11 +234,18 @@ func TestScenarios(t *testing.T) {
 			for _, p := range []string{"macos", "linux"} {
 				st.norm.Replace[`"platform": "`+p+`"`] = `"platform": "$PLATFORM"`
 			}
-			// A process started as sh is named after the file run: sh on
-			// Linux, bash on macOS, whose /bin/sh runs bash.
+			// Normalize the executable behind /bin/sh. Linux may point
+			// it at dash or a different interpreter.
 			shNames := []string{"sh"}
 			if runtime.GOOS == "darwin" {
 				shNames = []string{"bash"}
+			} else if runtime.GOOS == "linux" {
+				if sh, e := filepath.EvalSymlinks("/bin/sh"); e == nil {
+					shNames = []string{filepath.Base(sh)}
+				}
+				// An unnamed peer has address "@" on Linux. Check it in
+				// the scenario before comparing a portable session layout.
+				st.norm.Replace["        \"remote_addr\": \"@\",\n"] = ""
 			}
 			for _, sh := range shNames {
 				st.norm.Replace[`"name":"`+sh+`"}`] = `"name":"$SH"}`

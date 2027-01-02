@@ -29,6 +29,7 @@ For each Unix-socket connection, the server MUST read the peer's uid, gid and pi
 LOCAL_PEERPID on macOS, SO_PEERCRED on Linux). It MUST refuse peers whose uid differs from the server's
 own uid (personal server mode) by closing the connection before the upgrade.
 The principal is reported as `{"kind":"peer","transport":"unix","display":"uid N","uid":N,"gid":G,"pid":P}`.
+When the peer address is nonempty it also includes `remote_addr` (SRV-UNIX-001).
 
 ### SRV-HS-001: Hello and welcome
 Verification: diff

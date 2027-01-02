@@ -1,7 +1,10 @@
-# covers: SRV-STATUS-001 SRV-WHOAMI-001
+# covers: SRV-STATUS-001 SRV-WHOAMI-001 SRV-UNIX-001
 # Text output of whoami and server status outside a pane.
 
 cli whoami
 golden whoami
 cli server status
 golden status
+cli api call server.whoami
+[linux] stdout '"remote_addr": *"@"'
+[darwin] ! stdout '"remote_addr":'

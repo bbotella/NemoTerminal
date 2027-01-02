@@ -15,12 +15,13 @@ type peerKey struct{}
 
 // Principal is who is on the other end of a connection (SRV-LISTEN-003).
 type Principal struct {
-	Kind      string `json:"kind"`
-	Transport string `json:"transport"`
-	Display   string `json:"display"`
-	UID       int    `json:"uid"`
-	GID       int    `json:"gid"`
-	PID       int    `json:"pid"`
+	Kind       string `json:"kind"`
+	Transport  string `json:"transport"`
+	Display    string `json:"display"`
+	RemoteAddr string `json:"remote_addr,omitempty"`
+	UID        int    `json:"uid"`
+	GID        int    `json:"gid"`
+	PID        int    `json:"pid"`
 }
 
 func peerPrincipal(c net.Conn) (Principal, error) {
@@ -32,7 +33,11 @@ func peerPrincipal(c net.Conn) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	return Principal{Kind: "peer", Transport: "unix", Display: fmt.Sprintf("uid %d", uid), UID: uid, GID: gid, PID: pid}, nil
+	p := Principal{Kind: "peer", Transport: "unix", Display: fmt.Sprintf("uid %d", uid), UID: uid, GID: gid, PID: pid}
+	if addr := uc.RemoteAddr(); addr != nil {
+		p.RemoteAddr = addr.String()
+	}
+	return p, nil
 }
 
 // peerListener refuses connections from other users before any byte is read

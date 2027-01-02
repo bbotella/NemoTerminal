@@ -69,6 +69,10 @@ The normaliser is itself specified and unit-tested. It:
 - Compares JSON structurally: key order is ignored, while array order and value types are checked.
 - Leaves exit codes, error `code`, `status`, event names and event order exactly as they are.
 
+The Unix socket scenarios check the kernel's unnamed peer address on Linux before
+removing that exact platform marker from the portable layout text. A shell owner is
+compared with the executable behind `/bin/sh` on Linux.
+
 A difference that is accepted on purpose is recorded in `spec/deviations.md` (ID, reason, scenario).
 A scenario then avoids the difference or masks it in the normaliser (`internal/difftest`); the row names
 the scenarios concerned. No tool reads the file.

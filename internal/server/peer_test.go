@@ -103,6 +103,9 @@ func TestPeerListenerAdmitsOwnUIDWithPrincipal(t *testing.T) {
 		"kind": "peer", "transport": "unix", "display": "uid " + strconv.Itoa(os.Getuid()),
 		"uid": float64(os.Getuid()), "gid": float64(os.Getgid()), "pid": float64(os.Getpid()),
 	}
+	if addr := sc.RemoteAddr().String(); addr != "" {
+		want["remote_addr"] = addr
+	}
 	if len(got) != len(want) {
 		t.Errorf("principal JSON = %s, want exactly the keys %v", b, want)
 	}

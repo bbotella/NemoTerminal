@@ -6,6 +6,7 @@ package server
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,13 +34,20 @@ func fillProc(p *ProcInfo) {
 
 // procName is a process's name alone (see the darwin version).
 func procName(pid int) string {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
+	dir := "/proc/" + strconv.Itoa(pid)
+	// The program behind a symlink can have a different name from
+	// comm, which also truncates long file names. Zombies have no
+	// executable. Keep the comm fallback for restricted procfs mounts.
+	if path, err := os.Readlink(dir + "/exe"); err == nil && path != "" {
+		return filepath.Base(strings.TrimSuffix(path, " (deleted)"))
+	}
+	b, err := os.ReadFile(dir + "/comm")
 	if err != nil {
 		return ""
 	}
 	// A process that has already exited (a zombie) has no name: it is no
 	// longer anyone's owner (STATUS-EVT-001).
-	if st, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+	if st, err := os.ReadFile(dir + "/stat"); err == nil {
 		if i := strings.LastIndexByte(string(st), ')'); i >= 0 && i+2 < len(st) && st[i+2] == 'Z' {
 			return ""
 		}
