@@ -25,6 +25,7 @@ var methodDescriptions = map[string]string{
 	"focus_history.reverse":         "Walk the focus history backwards to an earlier pane.",
 	"help.all":                      "Describe every method, block type and schema this server offers.",
 	"server.config_reload":          "Read the config file again and apply it.",
+	"server.pairing.admit":          "Ask a remote block host for a direct data connection for this client.",
 	"server.plugin_restart":         "Reload one registered block plugin.",
 	"session.prompt":                "Ask the client that invoked this block for text or choices.",
 	"session.cancel_prompt":         "Withdraw a question from the block that asked it.",

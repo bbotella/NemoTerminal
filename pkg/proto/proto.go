@@ -125,18 +125,19 @@ func Errorf(code, format string, args ...any) *Error {
 
 // statuses pairs each error code with the HTTP-style status Rex uses.
 var statuses = map[string]int{
-	"bad_request":        400,
-	"refused":            403,
-	"not_found":          404,
-	"session_not_found":  404,
-	"method_not_found":   404,
-	"conflict":           409,
-	"too_large":          413,
-	"timeout":            504,
-	"not_supported":      501,
-	"client_unavailable": 503,
-	"block_unavailable":  503,
-	"internal":           500,
+	"bad_request":              400,
+	"refused":                  403,
+	"blocked_by_device_policy": 403,
+	"not_found":                404,
+	"session_not_found":        404,
+	"method_not_found":         404,
+	"conflict":                 409,
+	"too_large":                413,
+	"timeout":                  504,
+	"not_supported":            501,
+	"client_unavailable":       503,
+	"block_unavailable":        503,
+	"internal":                 500,
 }
 
 // StatusOf returns the status paired with an error code (500 when unknown).

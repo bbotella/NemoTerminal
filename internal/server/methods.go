@@ -25,6 +25,7 @@ var methods map[string]handler
 func init() {
 	methods = map[string]handler{
 		"session.prompt": blockPromptOnly("session.prompt"), "session.cancel_prompt": blockPromptOnly("session.cancel_prompt"),
+		"server.pairing.admit":     (*Server).mGuest,
 		"server.plugin_restart":    (*Server).mPluginRestart,
 		"server.diagnostics":       (*Server).mDiagnostics,
 		"server.status":            (*Server).mStatus,
@@ -256,6 +257,11 @@ func (s *Server) detachLocked(c *conn) {
 // Releasing a detached block changes no view (TREE-DETACHED-002). Called
 // with s.mu held.
 func (s *Server) releaseOwned(sess *Session, c *conn, reason string) {
+	for _, g := range s.remotes {
+		if g.key.local == sess.ID {
+			delete(g.guests, c)
+		}
+	}
 	released := false
 	for _, b := range sess.allBlocks() {
 		if reason != "lost" {

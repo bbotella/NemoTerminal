@@ -43,7 +43,13 @@ func (c *Conn) OpenData(ctx context.Context, sessionID, blockID, ref, sub string
 	if err := c.Call(ctx, "data.connect", map[string]string{"session_id": sessionID, "block_id": blockID, "data_ref_id": ref, "subprotocol": sub}, &tk); err != nil {
 		return nil, err
 	}
-	return DialData(ctx, c.endpoint, tk.Ticket, sub)
+	return c.OpenTicket(ctx, tk.Ticket, sub)
+}
+
+// OpenTicket uses a grant on the transport that issued it, including
+// the same local forward when the remote endpoint is reached over SSH.
+func (c *Conn) OpenTicket(ctx context.Context, ticket, sub string) (*DataConn, error) {
+	return DialData(ctx, c.endpoint, ticket, sub)
 }
 
 // DialData opens /api/data and performs the ticket handshake.
@@ -129,7 +135,7 @@ func (d *DataConn) Close() error { return d.ws.Close(websocket.StatusNormalClosu
 // OpenBytes opens the rex.data.bytes.v1 connection a ticket from an fs
 // block's upload_begin or download_begin grants (FS-DATA-001).
 func (c *Conn) OpenBytes(ctx context.Context, ticket string) (*DataConn, error) {
-	return DialData(ctx, c.endpoint, ticket, proto.DataBytes)
+	return c.OpenTicket(ctx, ticket, proto.DataBytes)
 }
 
 // WS is the connection's WebSocket, for subprotocols that frame their own

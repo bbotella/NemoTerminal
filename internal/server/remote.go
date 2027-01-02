@@ -31,6 +31,7 @@ type remoteSession struct {
 	client     *clientcore.Conn
 	id, hostID string
 	blocks     map[string]*Block
+	guests     map[*conn]*guestRoute
 	pending    int
 }
 
@@ -414,6 +415,7 @@ func (g *remoteSession) listen(c *clientcore.Conn, sid string) {
 	s.mu.Lock()
 	if g.client == c {
 		g.client = nil
+		g.guests = nil
 		for _, b := range g.blocks {
 			b.remote.dropStreams(nil)
 		}

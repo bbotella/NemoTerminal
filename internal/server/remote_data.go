@@ -23,9 +23,9 @@ func (r *remoteBlock) dropStreams(c *conn) {
 	}
 }
 
-// A data ticket belongs to a single hop. Open a second stream on the
-// existing authenticated control connection and carry the far snapshot
-// and its in-band event nonce unchanged. Use bounded writes and no queue.
+// Normally each hop has its own ticket. For a guest, present the very
+// same grant that the host issued for that client. In both cases carry
+// the far snapshot and its in-band event nonce unchanged.
 func (r *remoteBlock) serve(parent context.Context, ws *websocket.Conn, tk *ticket, sub string) {
 	ctx, cancel := context.WithCancel(parent)
 	stream := &relayStream{cancel}
@@ -37,6 +37,9 @@ func (r *remoteBlock) serve(parent context.Context, ws *websocket.Conn, tk *tick
 	valid := sess != nil && sess.clients[tk.client] && !r.gone && !r.closing.Load() && r.group.blocks[r.id] != nil
 	if tk.remote != nil {
 		valid = valid && sub == proto.DataBytes && tk.remote.peer == r.group.client && !s.cfg.NoFS
+	}
+	if tk.direct != nil {
+		valid = valid && r.guestFor(tk.client) == tk.direct && (tk.remote != nil || tk.dataRef == proto.DataRefTerminal || r.group.blocks[r.id].owner == tk.client)
 	}
 	if !valid || s.stopping || !s.devicePolicy.Remote.Allowed {
 		s.mu.Unlock()
@@ -53,8 +56,12 @@ func (r *remoteBlock) serve(parent context.Context, ws *websocket.Conn, tk *tick
 	defer done()
 	var far *clientcore.DataConn
 	var err error
-	if x := tk.remote; x != nil {
+	if tk.remote != nil {
 		ws.SetReadLimit(proto.MaxMessageBytes * 16)
+	}
+	if tk.direct != nil {
+		far, err = tk.direct.peer.OpenTicket(handshake, tk.value, sub)
+	} else if x := tk.remote; x != nil {
 		if x.ticket != "" {
 			far, err = x.peer.OpenBytes(handshake, x.ticket)
 		} else {
@@ -74,8 +81,12 @@ func (r *remoteBlock) serve(parent context.Context, ws *websocket.Conn, tk *tick
 		return
 	}
 	defer far.WS().CloseNow()
-	if tk.remote != nil {
-		// Byte transfers use a distinct ticket on each hop.
+	if tk.direct != nil && far.Accept.Nonce != tk.nonce {
+		_ = ws.Write(ctx, websocket.MessageBinary, []byte{proto.DataReject, proto.RejectTicket})
+		return
+	}
+	if tk.remote != nil && tk.direct == nil {
+		// Ordinary byte transfers use a distinct ticket on each hop.
 		far.Accept.Nonce = tk.nonce
 	}
 	if err := ws.Write(ctx, websocket.MessageBinary, far.Accept.Marshal()); err != nil {

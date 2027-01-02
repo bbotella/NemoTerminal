@@ -414,6 +414,11 @@ func (s *Server) applyDevicePolicy(policy devicepolicy.Policy) {
 	var closePeers []*clientcore.Conn
 	s.mu.Lock()
 	s.devicePolicy = policy
+	if !policy.Remote.Allowed || !policy.Pairing.Allowed {
+		for _, g := range s.remotes {
+			g.guests = nil
+		}
+	}
 	if !policy.Remote.Allowed {
 		for _, g := range s.remotes {
 			if g.client != nil {

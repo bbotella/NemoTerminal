@@ -75,6 +75,7 @@ type ticket struct {
 	nonce       uint64
 	report      bool
 	remote      *remoteTransfer
+	direct      *guestRoute
 	uid         int
 	sessionID   string
 	blockID     string
@@ -122,6 +123,11 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	b, _ := findAnyBlock(sess, req.BlockID)
 	if x := s.items[req.DataRefID]; x != nil && b != nil && x.uid == c.principal.UID && x.sid == sess.ID && x.bid == b.ID && time.Now().Before(x.until) {
 		delete(s.items, req.DataRefID)
+		if x.remote != nil && b.remote != nil {
+			if route := b.remote.guestFor(c); route != nil {
+				return b.remote.directTicket(c, sess, b, route, req.DataRefID, proto.DataBytes, x.remote), nil
+			}
+		}
 		tk := s.newTicket(c, sess, b.ID, req.DataRefID, proto.DataBytes)
 		if x.remote != nil {
 			tk.remote = x.remote
@@ -142,6 +148,9 @@ func (s *Server) mDataConnect(c *conn, payload json.RawMessage) (any, *proto.Err
 	if b != nil && b.remote != nil {
 		if req.DataRefID != proto.DataRefTerminal && b.owner != c {
 			return nil, proto.Errorf("refused", "own the remote block to open data streams")
+		}
+		if route := b.remote.guestFor(c); route != nil {
+			return b.remote.directTicket(c, sess, b, route, req.DataRefID, req.Subprotocol, nil), nil
 		}
 		// A terminal relay must preserve the far stream's in-band
 		// nonce, which isn't known until the data connection opens.
@@ -180,20 +189,24 @@ func (s *Server) stillAttached(tk *ticket) bool {
 	return s.conns[tk.client] && sess != nil && sess.clients[tk.client]
 }
 
-// newTicket grants c one data connection to a block of sess and returns
-// the ticket (DATA-TICKET-001/002). Called with s.mu held.
-func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol string) *ticket {
-	raw := make([]byte, proto.TicketBytes)
-	_, _ = rand.Read(raw)
+func (s *Server) pruneTickets(now time.Time) {
 	if s.tickets == nil {
 		s.tickets = map[string]*ticket{}
 	}
-	now := time.Now()
 	for k, t := range s.tickets {
 		if now.After(t.expires) {
 			delete(s.tickets, k)
 		}
 	}
+}
+
+// newTicket grants c one data connection to a block of sess and returns
+// the ticket (DATA-TICKET-001/002). Called with s.mu held.
+func (s *Server) newTicket(c *conn, sess *Session, blockID, dataRef, subprotocol string) *ticket {
+	raw := make([]byte, proto.TicketBytes)
+	_, _ = rand.Read(raw)
+	now := time.Now()
+	s.pruneTickets(now)
 	var nonce [8]byte
 	_, _ = rand.Read(nonce[:])
 	tk := &ticket{

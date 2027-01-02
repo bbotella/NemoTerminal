@@ -512,3 +512,36 @@ A quiet stream can produce a 44-byte WAV file with no sample data.
 Accept an empty binary message from the owner as an orderly end to a
 speaker subscription, including before the first sample. Close normally
 and stop the device reader. A positive payload is not speaker input.
+
+### DATA-GUEST-001 — Ask the remote host for a direct data path
+
+On an explicit `server.pairing.admit` request for a remote block, the
+session server MUST check attachment, the device identifier, the target
+and the remote-access and pairing policies. It MUST send only the
+device identifier to the host running that block, over its authenticated
+control connection, with the session server's own client ID for the caller
+in `forwarded_for`. A value from an incoming frame MUST NOT select this
+identity. Admission uses a bounded wait. The address in a successful
+reply is for the calling client alone. Never save it or include it in
+a log or an error. The only persisted host configuration is the one
+the user supplied separately.
+
+A local block or an incoming request on a host without a pairing service
+MUST return `not_supported`. Refuse an incomplete target, an invalid device
+ID or an untargeted request without forwarding metadata with `bad_request`.
+A disabled policy takes precedence over contacting any host.
+Keep the existing relay available when the host declines.
+
+### DATA-GUEST-002 — Direct stream and relay fallback
+
+After a successful admission, `data.connect` for that client and host
+session MUST obtain the grant from the same peer with the same client ID.
+Keep the attachment, ownership, file access and block checks of the
+ordinary path. Check the returned issued-ticket metadata against the
+request and the reply, including the reference, protocol, expiration
+and channel nonce. Support either a direct connection at that host or
+a relay of that same one-use grant. Never substitute another grant on
+a retry or allow a peer to replace an existing ticket. Method-issued
+file transfers keep the separate per-hop tickets of TREE-HOSTFILES-001.
+Clear direct routing on detach, peer replacement or policy revocation.
+The host owns guest authentication, idle expiry and direct streams.

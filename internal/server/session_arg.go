@@ -58,7 +58,7 @@ var sessionArgRules = func() map[string]sessionArgRule {
 	// report in their own way.
 	for _, m := range []string{
 		"session.attach", "session.destroy", "session.move", "block.close", "block.method", "block.event",
-		"data.connect", "client.list", "client.perform", "focus_history.reverse", "server.focus_history.reverse",
+		"server.pairing.admit", "data.connect", "client.list", "client.perform", "focus_history.reverse", "server.focus_history.reverse",
 	} {
 		r[m] = sessionArgRule{prefix: netapi(m)}
 	}

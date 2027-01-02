@@ -1,4 +1,4 @@
-# covers: OPS-PREVIEW-001 CLI-PREVIEW-001 CLI-POLICY-001
+# covers: OPS-PREVIEW-001 CLI-PREVIEW-001 CLI-POLICY-001 DATA-GUEST-001
 # A read never starts an instance. An explicit check uses the test socket.
 exec $NEMO_TEST_CLI server device-policy --json
 stdout '"remote_access"'
@@ -9,3 +9,7 @@ stdout '"applies_policy": true'
 cli server status --json
 stdout '"device_policy"'
 stdout '"you"'
+# Ask for the shape of the method without opening a pairing service.
+cli api describe server.pairing.admit --json
+stdout '"device_id"'
+stdout '"address"'

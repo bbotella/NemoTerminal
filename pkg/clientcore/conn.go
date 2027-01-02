@@ -303,45 +303,64 @@ func (c *Conn) Call(ctx context.Context, method string, payload, out any) error 
 
 // CallRaw is Call without decoding.
 func (c *Conn) CallRaw(ctx context.Context, method string, payload any) (json.RawMessage, error) {
-	c.mu.Lock()
-	if c.closed != nil {
-		err := c.closed
-		c.mu.Unlock()
-		return nil, err
-	}
-	c.nextID++
-	id := fmt.Sprintf("control-%d", c.nextID)
-	ch := make(chan proto.Message, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
+	m, err := c.callFrame(ctx, method, payload, "")
+	return m.Payload, err
+}
 
-	m := proto.Message{Type: "request", ID: id, Method: method}
+// CallForClient sends a control request on behalf of an attached client.
+// The caller supplies its locally assigned ID, never a user-provided one.
+// Stream issuers may include the corresponding one-use grants in the reply.
+func (c *Conn) CallForClient(ctx context.Context, id, method string, payload any) (json.RawMessage, []proto.IssuedTicket, error) {
+	if id == "" {
+		return nil, nil, errors.New("missing client ID")
+	}
+	r, err := c.callFrame(ctx, method, payload, id)
+	return r.Payload, r.IssuedTickets, err
+}
+
+func (c *Conn) callFrame(ctx context.Context, method string, payload any, forClient string) (proto.Message, error) {
+	m := proto.Message{Type: "request", Method: method, ForwardedFor: forClient}
 	if payload != nil {
 		b, err := json.Marshal(payload)
 		if err != nil {
-			return nil, err
+			return proto.Message{}, err
 		}
 		if string(b) != "null" {
 			m.Payload = b
 		}
 	}
+	c.mu.Lock()
+	if c.closed != nil {
+		err := c.closed
+		c.mu.Unlock()
+		return proto.Message{}, err
+	}
+	c.nextID++
+	m.ID = fmt.Sprintf("control-%d", c.nextID)
+	ch := make(chan proto.Message, 1)
+	c.pending[m.ID] = ch
+	c.mu.Unlock()
+	forget := func() {
+		c.mu.Lock()
+		delete(c.pending, m.ID)
+		c.mu.Unlock()
+	}
 	if err := c.write(ctx, m); err != nil {
-		return nil, err
+		forget()
+		return proto.Message{}, err
 	}
 	select {
 	case r, ok := <-ch:
 		if !ok {
-			return nil, errors.New("connection closed")
+			return proto.Message{}, errors.New("connection closed")
 		}
 		if r.Error != nil {
-			return nil, r.Error
+			return proto.Message{}, r.Error
 		}
-		return r.Payload, nil
+		return r, nil
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return nil, ctx.Err()
+		forget()
+		return proto.Message{}, ctx.Err()
 	}
 }
 

@@ -11,6 +11,7 @@ Each release's section is also its notes on GitHub.
   Resume, and handling of terminal colors, images and mouse gestures.
 - Place blocks on registered hosts with `-H`. Add the file browser and viewer, file
   and text drops, MIME-based open handlers, a live tunnel monitor, and audio streams.
+  Delegate guest data access to hosts with a pairing service on explicit request.
 - Run custom Lua and process blocks with terminal views, action keys, menus and prompts.
   Add Lua libraries, state persistence and timer support. `nemo attach` displays
   terminal-backed blocks and handles questions from the server.

@@ -340,7 +340,7 @@ func (c *conn) readLoop(ctx context.Context, ws *websocket.Conn) (dropped bool) 
 			}
 			continue
 		}
-		payload, perr := c.srv.dispatch(c, m.Method, m.Payload)
+		payload, perr := c.controlRequest(m)
 		if f, ok := payload.(deferred); ok && perr == nil {
 			// The request answers later, without holding up the next
 			// ones (CFG-PERFORM-002).

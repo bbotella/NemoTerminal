@@ -134,3 +134,8 @@ Use both CLI/server combinations against isolated synthetic Linux pipes.
 
 - MEDIA-END-001 — Check normal WebSocket status after a zero-length packet and repeat
 an idle recording with the reference CLI on a virtual Linux sink.
+
+- DATA-GUEST-001, DATA-GUEST-002 — Use private sockets and a synthetic host.
+  Check local and remote refusal, routing, policy changes, a second client,
+  a delayed reply, direct and relayed use of a grant and cleanup on detach.
+  Confirm the synthetic address stays out of stored session data.

@@ -77,7 +77,14 @@ server or in the `nemo/net` or `rex/net` folder under the user's configuration
 directory. Install only trusted helpers. The helper and its directory must be
 owned by the current user or root and protected from group and other writes.
 The current implementation handles outbound connections. Inbound helper
-admission, pairing and Tailscale services remain separate work.
+admission and local pairing and Tailscale services remain separate work.
+
+A client can request `server.pairing.admit` for a remote block. The server
+running the block must support guest access. An explicit request can start
+that host's pairing service. Keep the returned address private. The host
+handles the device connection, authentication and expiry. If that path is
+unavailable, clients can keep using the normal relay. A nemo host can
+delegate this request but does not run its own pairing service.
 
 ## Add a Lua block
 

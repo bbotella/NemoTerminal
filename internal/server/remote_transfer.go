@@ -11,9 +11,9 @@ import (
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
-// Never expose a host's stream grant as a local one. The local capability
-// is scoped and consumed by the ordinary ticket and drag/drop machinery.
-// Its far half is valid only on the hop that returned it.
+// Method-issued grants stay on their original hop. Item references
+// go through data.connect, which can explicitly request a guest grant
+// when the client has been admitted by this particular host.
 type remoteTransfer struct {
 	peer   *clientcore.Conn
 	ticket string
