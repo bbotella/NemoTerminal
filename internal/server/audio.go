@@ -264,12 +264,27 @@ func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block
 			}
 		}
 	}
-	drained := ws.CloseRead(ctx)
-	done := context.AfterFunc(drained, cancel)
-	defer done()
+	go func() {
+		defer cancel()
+		waitForSpeakerEnd(ctx, ws)
+	}()
 	_ = relaySpeaker(f, func(samples []byte) error {
 		return ws.Write(ctx, websocket.MessageBinary, samples)
 	})
+}
+
+// An empty binary message is the recorder's end marker. CloseRead
+// would reject it as unexpected input, even on an entirely idle stream.
+func waitForSpeakerEnd(ctx context.Context, ws *websocket.Conn) {
+	kind, data, err := ws.Read(ctx)
+	if err != nil {
+		return
+	}
+	if kind != websocket.MessageBinary || len(data) != 0 {
+		_ = ws.Close(websocket.StatusInvalidFramePayloadData, "expected end of speaker stream")
+		return
+	}
+	_ = ws.Close(websocket.StatusNormalClosure, "")
 }
 
 // A virtual output can supply continuous silence even when no program is

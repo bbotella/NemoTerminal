@@ -131,3 +131,6 @@ Linux. Run a process through a symlink and check its owner name.
 - MEDIA-SILENT-001 — Exercise short and split samples, silence between packets and a mixed
 packet. Check lengths, no replacement of existing files and cleanup on error.
 Use both CLI/server combinations against isolated synthetic Linux pipes.
+
+- MEDIA-END-001 — Check normal WebSocket status after a zero-length packet and repeat
+an idle recording with the reference CLI on a virtual Linux sink.

@@ -506,3 +506,9 @@ silence within a nonempty audio buffer and relay short stereo buffers
 without waiting for 20 ms of data. Recording time is a wall-clock limit.
 Finalize the WAV header and displayed duration from received stereo samples.
 A quiet stream can produce a 44-byte WAV file with no sample data.
+
+### MEDIA-END-001 — Ending an idle speaker stream
+
+Accept an empty binary message from the owner as an orderly end to a
+speaker subscription, including before the first sample. Close normally
+and stop the device reader. A positive payload is not speaker input.
