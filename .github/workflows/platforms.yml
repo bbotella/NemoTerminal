@@ -31,12 +31,38 @@ jobs:
           go build -mod=readonly -o "$env:RUNNER_TEMP\nemo.exe" ./cmd/nemo
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP\nemo.exe" version
+      - name: Build the standalone Windows network helper
+        run: go build -mod=readonly -tags ts_omit_logtail,ts_omit_netlog -o "$env:RUNNER_TEMP\nemo-net.exe" ./cmd/nemo-net
       - name: Run native Windows checks
         run: |
           $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
-          go test -count=1 -timeout=4m -v -run '^TestWindows' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
+          go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
+      - name: Run isolated Windows networking and terminal tests
+        if: always()
+        run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=1 -timeout=5m -v ./cmd/nemo-net ./internal/mesh
       - name: Cross-build ARM64
         if: always()
         run: |
           $env:GOARCH = "arm64"
           go build -mod=readonly -o "$env:RUNNER_TEMP\nemo-arm64.exe" ./cmd/nemo
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -mod=readonly -tags ts_omit_logtail,ts_omit_netlog -o "$env:RUNNER_TEMP\nemo-net-arm64.exe" ./cmd/nemo-net
+
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GORACE: atexit_sleep_ms=0
+      GOMAXPROCS: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Loopback relay and control server, two real nodes
+        run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=2 -timeout=6m -race -v ./cmd/nemo-net ./internal/mesh
+      - name: Verify the file transfer lifecycle
+        run: go test -mod=readonly -race -count=5 ./internal/xfer

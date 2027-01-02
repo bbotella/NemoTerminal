@@ -7,10 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"os"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 )
 
 func (s *Server) Listen() error {
@@ -36,5 +37,5 @@ func localPrincipal(c net.Conn) (Principal, error) {
 	if sid == "" {
 		return Principal{}, errors.New("missing named pipe identity")
 	}
-	return Principal{Kind: "peer", Transport: "npipe", Display: sid, UID: os.Getuid(), GID: os.Getgid(), PID: pid}, nil
+	return Principal{Kind: "peer", Transport: "npipe", Display: sid, SID: sid, UID: os.Getuid(), GID: os.Getgid(), PID: pid}, nil
 }

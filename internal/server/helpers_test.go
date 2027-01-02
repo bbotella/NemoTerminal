@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"

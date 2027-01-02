@@ -6,11 +6,12 @@ package server
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 func (a *audioBlock) loadDevice() (pipe *os.File, device string, cleanup func(), err error) {

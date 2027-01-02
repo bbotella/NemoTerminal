@@ -69,6 +69,7 @@ func init() {
 		"target.complete":          (*Server).mComplete,
 		"client.undo_close":        (*Server).mUndoClose, // undo.go
 	}
+	registerNetworkMethods()
 	maps.Copy(methods, layoutMethods) // layout_ops.go
 }
 
@@ -80,6 +81,9 @@ func (s *Server) dispatch(c *conn, method string, payload json.RawMessage) (any,
 // session without subscribing the invoking connection (LUA-SCOPE-001).
 // Keep the real caller for ownership checks, routing and attribution.
 func (s *Server) dispatchFrom(c *conn, method string, payload json.RawMessage, configCall bool) (any, *proto.Error) {
+	if localMethods[method] && c != nil && !localClient(c) {
+		return nil, proto.Errorf("refused", "%s is restricted to local clients", method)
+	}
 	// TREE-ID-002: the router reads session_id before it looks the method
 	// up; the method reads it strictly once it is known.
 	payload, f := canonicalSession(method, payload, readFields(payload))
@@ -235,7 +239,13 @@ func (s *Server) detach(c *conn) {
 
 // detachLocked is detach with s.mu held.
 func (s *Server) detachLocked(c *conn) {
+	if !s.conns[c] {
+		return
+	}
 	delete(s.conns, c)
+	if s.mesh != nil {
+		s.mesh.Detach(c.id)
+	}
 	c.cancelQuestions("")
 	s.freeAllUndo(c, nil)            // TREE-UNDO-003
 	s.failCalls(c)                   // CFG-PERFORM-003
@@ -302,6 +312,9 @@ func (s *Server) loseClient(c *conn) bool {
 	}
 	if !keep {
 		return false
+	}
+	if s.mesh != nil {
+		s.mesh.Detach(c.id)
 	}
 	c.lostAt = time.Now()
 	c.lostGen++
@@ -388,12 +401,26 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	policy := s.devicePolicy
 	preview := c != nil && c.revision > 31
 	s.mu.Unlock()
-	out := o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", s.endpoint.Network, "admission", "peer_credentials", "primary", true)})
+	local := localClient(c)
+	tail := proto.TailscaleStatus{State: "disabled"}
+	pair := proto.PairingStatus{State: "off"}
+	listeners := []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", s.endpoint.Network, "admission", "peer_credentials", "primary", true)}
+	if s.mesh != nil {
+		tail = s.mesh.TailStatus(local)
+		pair = s.mesh.PairStatus(local)
+		for _, l := range s.mesh.Listeners() {
+			listeners = append(listeners, l)
+		}
+	}
+	out := o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", tail, "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", listeners)
+	if local {
+		out = append(out, kv{"pairing", pair})
+	}
 	if preview {
 		if policy.Managed {
 			out = append(out, kv{"device_policy", policy})
 		}
-		if active := s.networkStatus(); len(active) > 0 {
+		if active := s.networkStatus(); local && len(active) > 0 {
 			out = append(out, kv{"network_plugins", active})
 		}
 		if plugins := s.programIndex().status; len(plugins) > 0 {

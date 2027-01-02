@@ -7,11 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"

@@ -5,10 +5,11 @@ package blockplugin
 
 import (
 	"fmt"
-	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 // Go does not implement ExtraFiles on Windows. The two dedicated copies

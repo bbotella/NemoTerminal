@@ -26,7 +26,7 @@ var requiredFields = func() map[string][]string {
 	entries, _ := fs.ReadDir(apispec.FS, "methods")
 	for _, e := range entries {
 		name := strings.TrimSuffix(e.Name(), ".json")
-		if !strings.HasPrefix(name, "session.") || own[name] {
+		if (!strings.HasPrefix(name, "session.") && !strings.HasPrefix(name, "server.tailscale.") && !strings.HasPrefix(name, "server.pairing.")) || own[name] {
 			continue
 		}
 		b, _ := fs.ReadFile(apispec.FS, path.Join("methods", e.Name()))

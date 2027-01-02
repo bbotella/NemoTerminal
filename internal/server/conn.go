@@ -79,7 +79,7 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		Subprotocols:       []string{proto.Subprotocol},
 		CompressionMode:    websocket.CompressionNoContextTakeover,
-		InsecureSkipVerify: true, // local socket: no browser origin to check (PROTO-WS-002)
+		InsecureSkipVerify: true, // accessGate checks mesh origins before the upgrade
 	})
 	if err != nil {
 		return

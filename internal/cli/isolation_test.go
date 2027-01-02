@@ -5,12 +5,13 @@ package cli
 
 import (
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 )
 
 func testTempRoot() string {

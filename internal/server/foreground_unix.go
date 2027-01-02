@@ -6,8 +6,9 @@
 package server
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 // foregroundPgrp returns the foreground process group of the PTY, or 0.

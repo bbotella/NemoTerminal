@@ -693,6 +693,30 @@ func (s *Server) mHostsRemove(c *conn, payload json.RawMessage) (any, *proto.Err
 	if perr := s.writeHosts(f); perr != nil {
 		return nil, perr
 	}
+	if s.mesh != nil && localClient(c) {
+		var endpoints []string
+		_ = json.Unmarshal(list[slicesIndex(list, id)].obj.get("endpoints"), &endpoints)
+		for _, endpoint := range endpoints {
+			if !strings.HasPrefix(endpoint, "pair://") {
+				continue
+			}
+			used := false
+			for _, other := range list {
+				if other.id != id {
+					var eps []string
+					_ = json.Unmarshal(other.obj.get("endpoints"), &eps)
+					for _, ep := range eps {
+						if ep == endpoint {
+							used = true
+						}
+					}
+				}
+			}
+			if !used && s.mesh.PairedHere(endpoint) && s.mesh.Forget(endpoint) != nil {
+				return nil, proto.Errorf("internal", "cannot remove pairing state")
+			}
+		}
+	}
 	return o("removed", true, "hash", s.announceHosts(hs)), nil
 }
 

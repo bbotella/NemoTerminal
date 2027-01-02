@@ -5,8 +5,9 @@ package wintrust
 
 import (
 	"errors"
-	"golang.org/x/sys/windows"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func adminSID(sid *windows.SID) bool {
@@ -20,6 +21,15 @@ func adminSID(sid *windows.SID) bool {
 // Check accepts only administrators and, for personal helper files, the
 // optional account. Reject even an unfamiliar allow entry.
 func Check(sd *windows.SECURITY_DESCRIPTOR, typ windows.SE_OBJECT_TYPE, account *windows.SID) error {
+	return checkAccess(sd, typ, account, false)
+}
+
+// Private also rejects read permissions for anyone outside the account
+// and system administrators. Use this for durable enrollment credentials.
+func Private(sd *windows.SECURITY_DESCRIPTOR, account *windows.SID) error {
+	return checkAccess(sd, windows.SE_FILE_OBJECT, account, true)
+}
+func checkAccess(sd *windows.SECURITY_DESCRIPTOR, typ windows.SE_OBJECT_TYPE, account *windows.SID, private bool) error {
 	trusted := func(s *windows.SID) bool { return adminSID(s) || account != nil && s != nil && account.Equals(s) }
 	owner, _, err := sd.Owner()
 	if err != nil || !trusted(owner) {
@@ -47,7 +57,7 @@ func Check(sd *windows.SECURITY_DESCRIPTOR, typ windows.SE_OBJECT_TYPE, account 
 			return errors.New("unsupported object ACL")
 		}
 		// GetAce supplies the variable-length SID inline, starting at SidStart.
-		if a.Mask&write != 0 && !trusted((*windows.SID)(unsafe.Pointer(&a.SidStart))) {
+		if (a.Mask&write != 0 || private) && !trusted((*windows.SID)(unsafe.Pointer(&a.SidStart))) {
 			return errors.New("object may be written by a non-administrator")
 		}
 	}

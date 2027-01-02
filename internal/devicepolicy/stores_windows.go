@@ -6,11 +6,12 @@ package devicepolicy
 import (
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/wintrust"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/bbotella/NemoTerminal/internal/wintrust"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"

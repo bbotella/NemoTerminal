@@ -5,7 +5,6 @@ package server
 
 import (
 	"bytes"
-	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/internal/osc/resume"

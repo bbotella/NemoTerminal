@@ -8,11 +8,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/Microsoft/go-winio"
-	"golang.org/x/sys/windows"
 	"net"
 	"path/filepath"
 	"strings"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 )
 
 const Network = "npipe"

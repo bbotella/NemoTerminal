@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"os"
 	"os/exec"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -265,15 +266,23 @@ func (p *Process) readLoop() {
 			p.hello <- append(json.RawMessage(nil), data...)
 			continue
 		}
-		var msg message
-		if json.Unmarshal(data, &msg) != nil {
+		// Events have their own payload types, including a textual error
+		// on a network status. Only a reply carries a structured RPC error.
+		var envelope struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(data, &envelope) != nil {
 			return
 		}
-		if msg.Type != "reply" {
+		if envelope.Type != "reply" {
 			if p.onMessage != nil {
 				p.onMessage(append(json.RawMessage(nil), data...))
 			}
 			continue
+		}
+		var msg message
+		if json.Unmarshal(data, &msg) != nil {
+			return
 		}
 		p.mu.Lock()
 		ch := p.pending[msg.ID]

@@ -9,7 +9,7 @@
 //
 //	go run ./tools/licenses [-tags ghostty -ghostty-cache DIR] [-o FILE]
 //
-// Go modules are those `go list -deps` finds for ./cmd/nemo on darwin and
+// Go modules are those `go list -deps` finds for the command and network helper on darwin and
 // linux, plus the packages vendored under third_party/. With the ghostty
 // tag, libghostty-vt and the code built into it are read from the cache
 // tools/ghostty/build-libghostty-vt.sh fills. Without -o it only checks.
@@ -117,6 +117,11 @@ func collect(tags, cache, libc string) ([]component, error) {
 			return nil, err
 		}
 		for _, m := range mods {
+			// Tailscale also ships a Go source file named license_test.go,
+			// which is not a license document.
+			if m.Name == "tailscale.com" {
+				m.Only = []string{"LICENSE", "PATENTS"}
+			}
 			comps[m.Name] = m
 		}
 	}
@@ -179,9 +184,9 @@ func collect(tags, cache, libc string) ([]component, error) {
 	return list, nil
 }
 
-// goModules lists the modules ./cmd/nemo links on goos.
+// goModules lists the modules in both release binaries on goos.
 func goModules(tags, goos string) ([]component, error) {
-	cmd := exec.Command("go", "list", "-deps", "-tags", tags, "-json=Module,Standard", "./cmd/nemo")
+	cmd := exec.Command("go", "list", "-deps", "-tags", strings.Trim(tags+",ts_omit_logtail,ts_omit_netlog", ","), "-json=Module,Standard", "./cmd/nemo", "./cmd/nemo-net")
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOFLAGS=-mod=readonly")
 	if slices.Contains(strings.Split(tags, ","), "ghostty") {
 		// The ghostty build is a cgo build; go list leaves cgo off when

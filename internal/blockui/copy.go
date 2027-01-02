@@ -5,11 +5,12 @@ package blockui
 
 import (
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 )
 
 // CopyExclusive stages a local drop next to its target. It never follows

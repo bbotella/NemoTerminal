@@ -6,11 +6,12 @@ package server
 import (
 	"context"
 	"errors"
-	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )

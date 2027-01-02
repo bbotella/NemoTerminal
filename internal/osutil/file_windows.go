@@ -4,8 +4,9 @@
 package osutil
 
 import (
-	"golang.org/x/sys/windows"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 func OpenNoFollow(path string) (*os.File, error) {

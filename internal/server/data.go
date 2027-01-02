@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/mesh"
+
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 	"github.com/coder/websocket"
 )
@@ -71,6 +73,7 @@ var reDataName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // ticket is a one-time data connection grant (DATA-TICKET-001/002).
 type ticket struct {
+	guest       *mesh.Guest
 	value       string
 	nonce       uint64
 	report      bool
@@ -229,7 +232,7 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		Subprotocols:       []string{proto.DataTerminalNemo, proto.DataTerminalRex, proto.DataBytes, proto.MicrophonePCM, proto.SpeakerPCM},
-		InsecureSkipVerify: true, // local socket (PROTO-WS-002)
+		InsecureSkipVerify: true, // accessGate checks mesh origins before the upgrade
 	})
 	if err != nil {
 		return
@@ -256,14 +259,18 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	tk := s.tickets[key]
 	delete(s.tickets, key) // used up, whatever happens next
 	var b *Block
+	allowed := tk != nil && time.Now().Before(tk.expires) && principal.UID == tk.uid
 	if tk != nil {
 		if sess, perr := s.session(tk.sessionID); perr == nil {
 			b, _ = findAnyBlock(sess, tk.blockID)
+			if peer, ok := nc.(*mesh.Connection); ok && principal.Kind == "guest" {
+				allowed = b != nil && tk.guest != nil && tk.client != nil && tk.guest.Issuer == tk.client.id && time.Now().Before(tk.expires) && sess.clients[tk.client] && s.guestIssuerLocked(tk.client) && s.guestPolicy() == nil && peer.BindGuest(tk.guest)
+			}
 		}
 	}
 	s.mu.Unlock()
 	sp := ws.Subprotocol()
-	if tk == nil || time.Now().After(tk.expires) || tk.uid != principal.UID {
+	if !allowed {
 		reject(proto.RejectTicket, websocket.StatusPolicyViolation)
 		return
 	}

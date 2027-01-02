@@ -9,13 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/google/uuid"
@@ -58,7 +59,7 @@ func (g *globals) home() (homeInfo, error) {
 // parseAddress reads an address and fills in where ssh forwards go.
 func parseAddress(s string) (clientcore.Endpoint, error) {
 	ep, err := clientcore.ParseEndpoint(s)
-	if ep.Network == "plugin" {
+	if ep.Network == "plugin" || ep.Network == "web" {
 		ep.NetworkSocket = defaultEndpoint().Address
 	}
 	if ep.Network == "ssh" {
@@ -85,6 +86,7 @@ func (g *globals) dialHome(ctx context.Context) (*clientcore.Conn, homeInfo, err
 // ---- the list ---------------------------------------------------------------
 
 type hostEntry struct {
+	paired []string
 	raw    json.RawMessage
 	ID     string   `json:"id"`
 	Label  string   `json:"label"`
@@ -187,6 +189,21 @@ func newHostsCmd(g *globals) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if h.thisMachine {
+			for i, entry := range l.Hosts {
+				for _, ep := range entry.Eps {
+					if clientcore.BrokerName(ep) != "pair" {
+						continue
+					}
+					var check struct {
+						Here bool `json:"here"`
+					}
+					if c.Call(ctx, "nemo.pair.here", map[string]string{"endpoint": ep}, &check) == nil && check.Here {
+						l.Hosts[i].paired = append(l.Hosts[i].paired, ep)
+					}
+				}
+			}
+		}
 		return printHosts(cmd, h, l, asJSON)
 	}
 	cmd := &cobra.Command{
@@ -212,13 +229,14 @@ func printHosts(cmd *cobra.Command, h homeInfo, l *hostList, asJSON bool) error 
 	}
 	if asJSON {
 		type item struct {
-			Host json.RawMessage `json:"host"`
-			From string          `json:"from"`
-			Held bool            `json:"held"`
+			Host   json.RawMessage `json:"host"`
+			From   string          `json:"from"`
+			Held   bool            `json:"held"`
+			Paired []string        `json:"paired_here,omitempty"`
 		}
 		items := []item{}
 		for _, e := range l.Hosts {
-			items = append(items, item{Host: e.raw, From: "home", Held: false})
+			items = append(items, item{Host: e.raw, From: "home", Held: false, Paired: e.paired})
 		}
 		return printJSON(cmd.OutOrStdout(), map[string]any{
 			"home":     map[string]any{"label": h.label, "endpoint": h.ep.String(), "this_machine": h.thisMachine, "reached": true},

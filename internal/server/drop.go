@@ -10,7 +10,6 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,6 +18,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 
 	"github.com/bbotella/NemoTerminal/internal/blockui"
 	"github.com/bbotella/NemoTerminal/internal/xfer"

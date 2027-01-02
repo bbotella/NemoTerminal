@@ -12,12 +12,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/internal/sockbuf"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -41,7 +44,7 @@ func (e Endpoint) String() string {
 	if e.Network == "npipe" {
 		return localipc.Scheme + strings.TrimPrefix(e.Address, localipc.PipePrefix)
 	}
-	if e.Network == "plugin" {
+	if e.Network == "web" || e.Network == "plugin" {
 		return e.Address
 	}
 	if e.Network == "ssh" {
@@ -82,7 +85,10 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, ".") {
 		return Endpoint{Network: "unix", Address: s}, nil
 	}
-	if NetworkName(s) != "" {
+	if _, ok := WebEndpoint(s); ok {
+		return Endpoint{Network: "web", Address: s}, nil
+	}
+	if BrokerName(s) != "" {
 		return Endpoint{Network: "plugin", Address: s}, nil
 	}
 	return Endpoint{}, fmt.Errorf("unsupported endpoint %q (unix sockets and ssh:// are supported)", s)
@@ -208,8 +214,39 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 			return nil, err
 		}
 	}
-	hc := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	target := "ws://rex" + path
+	var web *url.URL
+	embedded := false
+	if ep.Network == "web" {
+		var ok bool
+		web, ok = WebEndpoint(ep.Address)
+		if !ok {
+			return nil, fmt.Errorf("invalid web endpoint")
+		}
+		embedded = web.Scheme == "tailscale"
+		if web.Scheme == "http" {
+			web.Scheme = "ws"
+		} else {
+			web.Scheme = "wss"
+		}
+		web.Path = strings.TrimRight(web.Path, "/") + path
+		target = web.String()
+	}
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, destination string) (net.Conn, error) {
+			if web != nil {
+				if embedded || strings.HasSuffix(strings.ToLower(web.Hostname()), ".ts.net") && ep.NetworkSocket != "" {
+					broker := ep
+					broker.Address = "tailscale://" + destination
+					c, err := dialNetwork(ctx, broker)
+					// Fall through to the system daemon for ordinary URLs when the
+					// embedded node is absent. Never retry a failed node dial in clear.
+					if embedded || err == nil || !errors.As(err, new(disabledNode)) && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
+						return c, err
+					}
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, destination)
+			}
 			if ep.Network == "plugin" {
 				return dialNetwork(ctx, ep)
 			}
@@ -231,7 +268,7 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 	if path == proto.ControlPath {
 		opts.CompressionMode = websocket.CompressionNoContextTakeover
 	}
-	ws, _, err := websocket.Dial(ctx, "ws://rex"+path, opts)
+	ws, _, err := websocket.Dial(ctx, target, opts)
 	if err != nil {
 		return nil, &UnreachableError{Endpoint: ep, Err: err}
 	}

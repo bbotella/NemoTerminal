@@ -200,7 +200,8 @@ func printStatusStarted(ctx context.Context, cmd *cobra.Command, c *clientcore.C
 		fmt.Fprintf(w, "version: %v\n", version["rex_version"])
 	}
 	fmt.Fprintf(w, "api: revision %v (supports 0 to %d)\n", num(status["api_revision"]), proto.APIRevision)
-	fmt.Fprintf(w, "exit-empty: %v\nsessions: %v\ntailscale: disabled\n", status["exit_empty"], num(status["session_count"]))
+	fmt.Fprintf(w, "exit-empty: %v\nsessions: %v\n", status["exit_empty"], num(status["session_count"]))
+	showNetwork(w, status)
 	for _, kind := range []string{"plugins", "network_plugins"} {
 		entries, _ := status[kind].([]any)
 		for _, raw := range entries {

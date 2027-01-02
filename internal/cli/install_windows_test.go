@@ -5,12 +5,13 @@ package cli
 
 import (
 	"fmt"
-	"golang.org/x/sys/windows/svc"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows/svc"
 
 	"golang.org/x/sys/windows/registry"
 )

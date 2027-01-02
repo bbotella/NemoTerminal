@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,6 +22,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/mesh"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
+
 	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 	"github.com/bbotella/NemoTerminal/internal/persist"
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
@@ -33,6 +35,12 @@ import (
 
 // Config configures a Server.
 type Config struct {
+	// Tailscale starts an embedded node. Tailnet uses an existing daemon.
+	// The auth key is consumed at startup and must not enter snapshots.
+	Tailscale                      *proto.TailscaleOptions
+	Tailnet                        mesh.HostOptions
+	PairRelayURL, TailscaleControl string
+	NetworkCommand                 func(string) []string
 	// NoFS disables server file transfer and local file blocks.
 	NoFS bool
 	// Listen is the endpoint, "unix://PATH" or a bare path (SRV-LISTEN-002).
@@ -72,6 +80,7 @@ type Config struct {
 
 // Server is a running nemo server.
 type Server struct {
+	mesh          *mesh.Gateway
 	configuration configState
 	pluginConns   sync.Map       // name -> *conn, in-process callbacks only
 	pluginBusy    map[string]int // active calls per plugin, under mu
@@ -160,6 +169,9 @@ func New(cfg Config) (*Server, error) {
 		s.snapDir = persist.Dir(cfg.StateDir, s.endpoint.String())
 		s.saveCh = make(chan struct{}, 1)
 	}
+	if err := s.initMesh(); err != nil {
+		return nil, err
+	}
 	var conf []byte
 	if cfg.ConfigPath != "" {
 		conf, _ = os.ReadFile(cfg.ConfigPath)
@@ -209,7 +221,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	mux.HandleFunc(proto.DataPath, s.handleData)
 	mux.HandleFunc(proto.NetworkPath, s.handleNetwork)
 	srv := &http.Server{
-		Handler:           mux,
+		Handler:           s.accessGate(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, peerKey{}, c)
@@ -233,6 +245,12 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.loadPrograms(s.configState().current.Load())
 	s.restoreSessions()
 	s.restorePrograms()
+	if err := s.startMesh(ctx); err != nil {
+		s.Stop()
+		return err
+	}
+	go func() { _ = srv.Serve(s.mesh) }()
+	go s.mesh.Restore(ctx)
 	go s.pollPolicy()
 	s.configState().current.Load().ActivateTimers(s.pluginCaller)
 	s.log.Info("nemo server ready", "endpoint", s.endpoint.String(), "instance_id", s.instanceID)
@@ -276,6 +294,9 @@ func (s *Server) Stop() {
 			// The server is going, not the block (DATA-TERM-007).
 			b.term.endRexStreams(websocket.StatusGoingAway, reasonCanceled)
 			b.end()
+		}
+		if s.mesh != nil {
+			_ = s.mesh.Close()
 		}
 		s.stopNetworks()
 		s.stopPrograms()
@@ -383,6 +404,9 @@ func (s *Server) applyDevicePolicy(policy devicepolicy.Policy) {
 		}
 	}
 	s.mu.Unlock()
+	if s.mesh != nil {
+		s.mesh.SetPolicy(meshPolicy(policy))
+	}
 	if !policy.Remote.Allowed || !policy.NetworkPlugins.Allowed {
 		s.stopNetworks()
 	}

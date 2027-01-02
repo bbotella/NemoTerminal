@@ -6,10 +6,11 @@ package cli
 import (
 	"context"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/spf13/cobra"

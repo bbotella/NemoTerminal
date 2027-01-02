@@ -18,11 +18,24 @@ import (
 
 // knownMethods are the methods the reference API defines. Those nemo has not
 // implemented answer not_supported instead of method_not_found (SRV-API-001).
+var localMethods = map[string]bool{"nemo.pair.join": true, "nemo.pair.complete": true, "nemo.pair.here": true}
+
 var knownMethods = func() map[string]bool {
 	m := map[string]bool{}
 	entries, _ := fs.ReadDir(apispec.FS, "methods")
 	for _, e := range entries {
-		m[strings.TrimSuffix(e.Name(), ".json")] = true
+		name := strings.TrimSuffix(e.Name(), ".json")
+		m[name] = true
+		var spec struct {
+			Local bool `json:"local"`
+		}
+		b, err := fs.ReadFile(apispec.FS, path.Join("methods", e.Name()))
+		if err != nil || json.Unmarshal(b, &spec) != nil {
+			panic("invalid embedded method schema: " + name)
+		}
+		if spec.Local {
+			localMethods[name] = true
+		}
 	}
 	return m
 }()

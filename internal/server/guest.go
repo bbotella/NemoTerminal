@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/mesh"
+
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -27,20 +29,101 @@ type guestRoute struct {
 }
 
 func (c *conn) controlRequest(m proto.Message) (any, *proto.Error) {
-	if m.Method == "server.pairing.admit" && m.ForwardedFor != "" {
-		// This hop has no local guest listener. Never act as a second relay
-		// or let an incoming identity take the place of an attached client.
-		if _, e := readGuest(m.Payload, true); e != nil {
-			return nil, e
-		}
-		c.srv.mu.Lock()
-		defer c.srv.mu.Unlock()
-		if e := c.srv.guestPolicy(); e != nil {
-			return nil, e
-		}
-		return nil, proto.Errorf("not_supported", "no pairing service on this host")
+	s := c.srv
+	if m.ForwardedFor == "" {
+		return s.dispatch(c, m.Method, m.Payload)
 	}
-	return c.srv.dispatch(c, m.Method, m.Payload)
+	if localMethods[m.Method] {
+		return nil, proto.Errorf("refused", "local methods cannot be forwarded")
+	}
+	binding := mesh.Guest{Issuer: c.id, Client: m.ForwardedFor}
+	switch m.Method {
+	case "server.pairing.admit":
+		x, e := readGuest(m.Payload, true)
+		if e != nil {
+			return nil, e
+		}
+		s.mu.Lock()
+		e = s.guestPolicy()
+		live := s.guestIssuerLocked(c)
+		s.mu.Unlock()
+		if e != nil {
+			return nil, e
+		}
+		if !live || s.mesh == nil || len(binding.Client) > 256 {
+			return nil, proto.Errorf("not_supported", "no active pairing relay on this host")
+		}
+		return deferred(func() (any, *proto.Error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+			defer cancel()
+			address, e := s.mesh.AdmitGuest(ctx, x.DeviceID, binding)
+			if e != nil {
+				return nil, e
+			}
+			s.mu.Lock()
+			live := s.guestIssuerLocked(c) && s.guestPolicy() == nil
+			s.mu.Unlock()
+			if !live {
+				s.mesh.Detach(c.id)
+				return nil, guestGone()
+			}
+			return o("address", address), nil
+		}), nil
+	case "data.connect":
+		if s.mesh != nil {
+			if grant := s.mesh.GuestReference(binding); grant != nil {
+				return s.forwardGuestTicket(c, m, grant)
+			}
+		}
+	}
+	return s.dispatch(c, m.Method, m.Payload)
+}
+
+func (s *Server) guestIssuerLocked(c *conn) bool {
+	if !s.conns[c] || !c.lostAt.IsZero() || s.stopping || c.revision <= 31 {
+		return false
+	}
+	for _, session := range s.sessions {
+		if session.clients[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// Only the issuer of a fresh local ticket can authorize a guest to use
+// it. A remote host's tickets are never rebound by an intermediate hop.
+func (s *Server) forwardGuestTicket(c *conn, m proto.Message, guest *mesh.Guest) (any, *proto.Error) {
+	out, e := s.dispatch(c, m.Method, m.Payload)
+	if e != nil {
+		return nil, e
+	}
+	bind := func(v any, err *proto.Error) (any, *proto.Error) {
+		res, ok := v.(ticketResponse)
+		if !ok || err != nil {
+			return v, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.guestIssuerLocked(c) || s.mesh.GuestReference(*guest) != guest {
+			return nil, guestGone()
+		}
+		for _, grant := range res.grants {
+			raw, err := base64.RawURLEncoding.DecodeString(grant.Ticket)
+			if err != nil {
+				continue
+			}
+			t := s.tickets[string(raw)]
+			if t != nil && t.client == c && t.direct == nil && t.remote == nil {
+				t.guest = guest
+			}
+		}
+		return v, nil
+	}
+	if f, ok := out.(deferred); ok {
+		return deferred(func() (any, *proto.Error) { return bind(f()) }), nil
+	}
+	return bind(out, nil)
 }
 
 type guestRequestArgs struct {

@@ -137,6 +137,9 @@ func (s *Server) mSessionDetach(c *conn, payload json.RawMessage) (any, *proto.E
 			b.term.dropClient(c) // its rex.data.terminal.v1 streams end (DATA-TERM-007)
 		}
 		delete(sess.clients, c)
+		if s.mesh != nil && !s.guestIssuerLocked(c) {
+			s.mesh.Detach(c.id)
+		}
 		s.releaseOwned(sess, c, "disconnect")
 		s.freeUndoIn(c, sess) // TREE-UNDO-003
 		s.emit(sess, "client_disconnected", o("client_id", c.id, "principal", c.principal))

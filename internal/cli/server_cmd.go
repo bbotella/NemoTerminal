@@ -29,7 +29,7 @@ var platformCommands func(*cobra.Command)
 func newServerCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "server", Short: "Run and manage the nemo server"}
 	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g),
-		newServerInstallCmd(g), newServerUninstallCmd(g), newDevicePolicyCmd(g))
+		newServerInstallCmd(g), newServerUninstallCmd(g), newDevicePolicyCmd(g), newTailscaleCmd(g))
 	if platformCommands != nil {
 		platformCommands(cmd)
 	}
@@ -39,6 +39,7 @@ func newServerCmd(g *globals) *cobra.Command {
 // newServerStartCmd starts a detached server unless one already answers
 // (CLI-START-001).
 func newServerStartCmd(g *globals) *cobra.Command {
+	var netFlags networkFlags
 	var asJSON, exitEmpty, restore, noFS bool
 	var extraEnv []string
 	var stateDir, config, logLevel string
@@ -77,7 +78,11 @@ func newServerStartCmd(g *globals) *cobra.Command {
 				if envErr != nil {
 					return envErr
 				}
-				child, launchErr := startDetachedEnv(extra, args...)
+				netArgs, stdin, netErr := netFlags.background(cmd.InOrStdin())
+				if netErr != nil {
+					return netErr
+				}
+				child, launchErr := startDetachedInput(stdin, extra, append(args, netArgs...)...)
 				if launchErr != nil {
 					return exitErr(1, fmt.Errorf("starting server: %w", launchErr))
 				}
@@ -113,6 +118,7 @@ func newServerStartCmd(g *globals) *cobra.Command {
 		f.StringArrayVar(&extraEnv, "env", nil, "pass NAME or NAME=value to a new background server")
 	}
 	f.BoolVar(&asJSON, "json", false, "write the server's status as JSON, with \"started\" saying whether this command started it")
+	netFlags.bind(c, true)
 	f.StringVar(&stateDir, "state-dir", "", "for a new server: keep saved sessions and other server files under DIR")
 	f.StringVar(&config, "config", "", "for a new server: load init.lua from PATH")
 	f.BoolVar(&noFS, "no-fs", false, "for a new server: disable file access")
@@ -123,6 +129,7 @@ func newServerStartCmd(g *globals) *cobra.Command {
 }
 
 func newServerRunCmd(g *globals) *cobra.Command {
+	var netFlags networkFlags
 	var listen, stateDir, config, logLevel, cpuProfile, memProfile string
 	var exitEmpty, restore, noFS bool
 	c := &cobra.Command{
@@ -164,7 +171,12 @@ func newServerRunCmd(g *globals) *cobra.Command {
 			} else {
 				logger.Info("terminal type for new panes", "term", term.Term, "reason", term.Reason)
 			}
+			node, err := netFlags.settings(cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
 			srv, err := server.New(server.Config{NoFS: noFS,
+				Tailscale: node, Tailnet: netFlags.host, PairRelayURL: netFlags.relayURL, TailscaleControl: netFlags.options.ControlURL,
 				Term:       term.Term,
 				RuntimeDir: defaultRuntimeDir(), AmbientAgent: os.Getenv("SSH_AUTH_SOCK"),
 				Listen: listen, StateDir: stateDir, ConfigPath: config, ExitEmpty: exitEmpty, Restore: restore,
@@ -192,6 +204,7 @@ func newServerRunCmd(g *globals) *cobra.Command {
 		},
 	}
 	f := c.Flags()
+	netFlags.bind(c, true)
 	f.StringVar(&listen, "listen", "", "accept connections at ENDPOINT instead of the usual local socket")
 	f.StringVar(&stateDir, "state-dir", "", "keep saved sessions and other server files under DIR")
 	f.StringVar(&config, "config", "", "load init.lua from PATH instead of the usual location")

@@ -6,8 +6,9 @@ package clientcore
 import (
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"runtime"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 )
 
 // platform names the OS the way the hello's client.platform does.

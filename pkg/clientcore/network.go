@@ -6,16 +6,19 @@ package clientcore
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
@@ -39,11 +42,49 @@ func NetworkName(addr string) string {
 	return name
 }
 
+// BrokerName identifies an address carried by a trusted local server.
+// A built-in address never selects a third-party plugin.
+func BrokerName(s string) string {
+	if ref, ok := strings.CutPrefix(s, "pair://"); ok {
+		if b, e := base64.RawURLEncoding.Strict().DecodeString(ref); e == nil && len(ref) == 32 && len(b) == 24 {
+			return "pair"
+		}
+		return ""
+	}
+	if web, ok := WebEndpoint(s); ok && web.Scheme == "tailscale" {
+		return "tailscale"
+	}
+	return NetworkName(s)
+}
+
+func WebEndpoint(s string) (*url.URL, bool) {
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || strings.ContainsAny(s, "\x00\r\n\t ") {
+		return nil, false
+	}
+	if u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "tailscale" {
+		return nil, false
+	}
+	if u.Scheme == "tailscale" && u.Path != "" && u.Path != "/" {
+		return nil, false
+	}
+	if p := u.Port(); p != "" {
+		if n, e := strconv.Atoi(p); e != nil || n < 1 || n > 65535 {
+			return nil, false
+		}
+	}
+	return u, true
+}
+
+type disabledNode struct{}
+
+func (disabledNode) Error() string { return "enable outbound Tailscale access on the local server" }
+
 // The local server, rather than a program on the CLI's PATH, manages
 // helper startup and policy. The upgraded byte pipe carries an ordinary
 // control or data WebSocket handshake.
 func dialNetwork(ctx context.Context, ep Endpoint) (net.Conn, error) {
-	if ep.NetworkSocket == "" || NetworkName(ep.Address) == "" {
+	if ep.NetworkSocket == "" || BrokerName(ep.Address) == "" {
 		return nil, fmt.Errorf("custom networks require a local server")
 	}
 	if err := CheckSocketPath(ep.NetworkSocket); err != nil {
@@ -80,10 +121,14 @@ func dialNetwork(ctx context.Context, ep Endpoint) (net.Conn, error) {
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols || !strings.EqualFold(resp.Header.Get("Upgrade"), proto.BytesUpgrade) {
 		var fail struct {
+			Code    string `json:"code"`
 			Message string `json:"error"`
 			Link    string `json:"auth_url"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&fail)
+		if fail.Code == "tailscale_disabled" {
+			return nil, disabledNode{}
+		}
 		if fail.Message == "" {
 			fail.Message = "network request: " + resp.Status
 		}

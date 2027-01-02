@@ -4,9 +4,10 @@
 package server
 
 import (
+	"os"
+
 	"github.com/bbotella/NemoTerminal/internal/wintrust"
 	"golang.org/x/sys/windows"
-	"os"
 )
 
 const executableExt = ".exe"

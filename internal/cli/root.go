@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"os"
 	"os/exec"
@@ -19,6 +18,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -159,7 +160,7 @@ func newRoot(g *globals) *cobra.Command {
 	pf.Var(&g.color, "color", "use color `WHEN`: auto, always or never")
 	pf.CountVarP(&g.verbose, "verbose", "v", "say more about what happens (repeatable)")
 	root.AddCommand(
-		newServerCmd(g), newVersionCmd(g), newWhoamiCmd(g), newAppCmd(g), newOpenCmd(g), newAudioCmd(g, true), newAudioCmd(g, false),
+		newServerCmd(g), newPairCmd(g), newVersionCmd(g), newWhoamiCmd(g), newAppCmd(g), newOpenCmd(g), newAudioCmd(g, true), newAudioCmd(g, false),
 		newLsCmd(g), newNewCmd(g), newKillCmd(g), newSessionCmd(g), newWindowCmd(g), newBlockCmd(g),
 		newRunCmd(g), newSplitCmd(g), newSendCmd(g), newSendKeyCmd(g), newCaptureCmd(g),
 		newFocusCmd(g), newZoomCmd(g), newMoveCmd(g), newSwapCmd(g), newResizeCmd(g), newWaitCmd(g), newEventsCmd(g), newAPICmd(g), newAttachCmd(g),
@@ -288,7 +289,7 @@ func (g *globals) dialEndpoint(ctx context.Context, ep clientcore.Endpoint, isDe
 		return conn, nil
 	}
 	var sshErr *clientcore.SSHError
-	if errors.As(err, &sshErr) || ep.Network == "ssh" || ep.Network == "plugin" {
+	if errors.As(err, &sshErr) || ep.Network == "ssh" || ep.Network == "plugin" || ep.Network == "web" {
 		return nil, &unreachable{fmt.Errorf("connecting to %s: %w", ep, err)}
 	}
 	if errors.Is(err, clientcore.ErrSocketPathTooLong) {
@@ -365,13 +366,19 @@ func startDetachedServer(runArgs ...string) (*serverLaunch, error) {
 	return startDetachedEnv(nil, runArgs...)
 }
 func startDetachedEnv(extra []string, runArgs ...string) (*serverLaunch, error) {
+	return startDetachedInput(nil, extra, runArgs...)
+}
+func startDetachedInput(input io.Reader, extra []string, runArgs ...string) (*serverLaunch, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	return launchServerProcess(self, append(serverLaunchEnv(), extra...), runArgs)
+	return launchServerInput(self, append(serverLaunchEnv(), extra...), runArgs, input)
 }
 func launchServerProcess(self string, env, runArgs []string) (*serverLaunch, error) {
+	return launchServerInput(self, env, runArgs, nil)
+}
+func launchServerInput(self string, env, runArgs []string, input io.Reader) (*serverLaunch, error) {
 	logDir := serverLogDir()
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return nil, err
@@ -390,6 +397,7 @@ func launchServerProcess(self string, env, runArgs []string) (*serverLaunch, err
 	defer logf.Close()
 	cmd := exec.Command(self, append([]string{"server", "run"}, runArgs...)...)
 	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.Stdin = input
 
 	// A relative --cwd is taken from the server's working directory
 	// (TERM-SPAWN-001): start it in the home directory, not wherever this

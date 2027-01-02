@@ -123,6 +123,13 @@ The transport MAY use an independently installed compatible helper for the
 vendor's address format. Native links MUST be usable between Nemo installations
 without installing Rex.
 
+As a `nemo-extension` the local CLI starts and finishes enrollment over
+`nemo.pair.join` and `nemo.pair.complete` on the same connection. Closing
+that connection MUST abandon unfinished enrollment. The CLI MUST store
+only the approved server's reference in the ordinary host registry.
+Invitations MUST also be accepted from stdin to avoid shell history.
+The server MAY use an explicitly configured private relay list.
+
 ### NET-PAIR-003 — Guests
 
 Direct access for a guest MUST be confined to data for the corresponding
@@ -130,6 +137,17 @@ forwarded client, block and authenticated issuer. A guest MUST NOT open
 a control session. Duplicate admission MUST preserve the correct identity
 binding and end old streams if the client changes. An idle guest MUST expire
 after five minutes. The relay path from feature 023 remains available.
+
+### NET-TAIL-003 — Host daemon
+
+An explicit `tailnet://` listener MUST use addresses and identity from
+the local Tailscale daemon. The owner restriction applies unless the operator
+requests other identified users. `tailnet-serve://` MUST use a private backend
+at the configured Unix socket and remove only this socket at shutdown.
+The operator manages the Serve route in the local daemon. Only a verified
+privileged proxy may assert a source address. The daemon MUST confirm its identity.
+No listener MAY use a public wildcard interface. A custom daemon socket MAY
+be selected at startup. These options MUST respect network device policy.
 
 ## macOS audio
 

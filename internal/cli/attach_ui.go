@@ -7,10 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"

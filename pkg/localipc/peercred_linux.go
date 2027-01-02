@@ -1,7 +1,7 @@
 // Copyright 2026 The nemo Authors
 // SPDX-License-Identifier: Apache-2.0
 
-package server
+package localipc
 
 import (
 	"net"
@@ -9,7 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func peerCred(c *net.UnixConn) (uid, gid, pid int, err error) {
+// PeerCred returns the credentials supplied by the kernel for the peer.
+func PeerCred(c *net.UnixConn) (uid, gid, pid int, err error) {
 	raw, err := c.SyscallConn()
 	if err != nil {
 		return 0, 0, 0, err

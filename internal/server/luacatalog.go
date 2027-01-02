@@ -5,9 +5,10 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"slices"
 	"strings"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
 	"github.com/bbotella/NemoTerminal/pkg/proto"

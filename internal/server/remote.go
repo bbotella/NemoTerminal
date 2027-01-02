@@ -7,10 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -151,7 +152,7 @@ func (g *remoteSession) connect(ctx context.Context) (*clientcore.Conn, *proto.E
 			last = err
 			continue
 		}
-		if ep.Network == "plugin" {
+		if ep.Network == "plugin" || ep.Network == "web" {
 			ep.NetworkSocket = s.endpoint.Address
 		}
 		if ep.Network == localipc.Network && ep.Address == s.endpoint.Address {

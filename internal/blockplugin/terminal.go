@@ -111,9 +111,36 @@ func (p *Process) OpenTerminal(ctx context.Context, b string, size any, term str
 }
 
 func (p *Process) openStream(ctx context.Context, req map[string]any) (net.Conn, *proto.Error) {
+	return p.stream(ctx, func(token string) *proto.Error {
+		req["token"] = token
+		_, err := p.Call(ctx, req)
+		return err
+	})
+}
+
+// Accept responds to a helper's net.accept only after reserving the
+// one-use token. An early connection can therefore never miss the waiter.
+func (p *Process) Accept(ctx context.Context, id uint64) (net.Conn, error) {
+	c, e := p.stream(ctx, func(token string) *proto.Error {
+		if !p.Send(map[string]any{"type": "reply", "id": id, "result": map[string]string{"token": token}}) {
+			return proto.Errorf("block_unavailable", "network process stopped")
+		}
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	return &connection{Conn: c, p: p}, nil
+}
+
+func (p *Process) stream(ctx context.Context, initiate func(string) *proto.Error) (net.Conn, *proto.Error) {
 	token := proto.NewToken()
 	wait := make(chan net.Conn, 1)
 	p.mu.Lock()
+	if len(p.streams) >= 256 {
+		p.mu.Unlock()
+		return nil, proto.Errorf("block_unavailable", "too many pending streams")
+	}
 	p.streams[token] = wait
 	p.mu.Unlock()
 	defer func() {
@@ -127,8 +154,7 @@ func (p *Process) openStream(ctx context.Context, req map[string]any) (net.Conn,
 		}
 		p.mu.Unlock()
 	}()
-	req["token"] = token
-	if _, err := p.Call(ctx, req); err != nil {
+	if err := initiate(token); err != nil {
 		return nil, err
 	}
 	select {

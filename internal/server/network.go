@@ -107,7 +107,8 @@ func (s *Server) networksAllowed() bool {
 // Require a local executable installed for this account or by the
 // machine administrator. The address supplies only its scheme, never
 // an executable path or an argument.
-func helperProgram(name string) string {
+func helperProgram(name string) string { return helperExecutable("rex-net-" + name) }
+func helperExecutable(filename string) string {
 	var dirs []string
 	if p, err := os.Executable(); err == nil {
 		dirs = append(dirs, filepath.Dir(p))
@@ -120,7 +121,7 @@ func helperProgram(name string) string {
 		dirs = append(dirs, filepath.Join(base, "nemo", "net"), filepath.Join(base, "rex", "net"))
 	}
 	for _, dir := range dirs {
-		candidate := filepath.Join(dir, "rex-net-"+name+executableExt)
+		candidate := filepath.Join(dir, filename+executableExt)
 		if installed(dir, true) && installed(candidate, false) {
 			return candidate
 		}
@@ -207,39 +208,59 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	principal, err := peerPrincipal(nc)
-	if err != nil || principal.UID != os.Getuid() || !s.networksAllowed() {
+	if err != nil || principal.Kind != "peer" || principal.UID != os.Getuid() {
 		reject(403, "refused", "network plugin access denied", "")
 		return
 	}
 	address := r.URL.Query().Get("address")
-	name := clientcore.NetworkName(address)
+	name := clientcore.BrokerName(address)
 	if name == "" || len(address) > 4096 {
 		reject(400, "bad_request", "invalid network address", "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	n, err := s.networkFor(ctx, name)
-	if err != nil {
-		reject(409, "network_plugin_unavailable", err.Error(), "")
-		return
-	}
-	state, link := n.ready(ctx)
-	if state != "running" {
-		code := "network_plugin_unavailable"
-		if state == "needs_login" {
-			code = state
+	var pipe net.Conn
+	custom := name != "pair" && name != "tailscale"
+	switch name {
+	case "pair":
+		pipe, err = s.mesh.DialPair(ctx, address)
+	case "tailscale":
+		st := s.mesh.TailStatus(true)
+		if !st.Outbound || st.State != "running" {
+			reject(409, "tailscale_disabled", "Tailscale outbound is disabled", "")
+			return
 		}
-		reject(409, code, "rex-net-"+name+": "+state, link)
-		return
+		u, _ := clientcore.WebEndpoint(address)
+		pipe, err = s.mesh.DialTail(ctx, u.Host)
+	default:
+		if !s.networksAllowed() {
+			reject(403, "refused", "network plugin access denied", "")
+			return
+		}
+		n, e := s.networkFor(ctx, name)
+		err = e
+		if err != nil {
+			reject(409, "network_plugin_unavailable", err.Error(), "")
+			return
+		}
+		state, link := n.ready(ctx)
+		if state != "running" {
+			code := "network_plugin_unavailable"
+			if state == "needs_login" {
+				code = state
+			}
+			reject(409, code, "rex-net-"+name+": "+state, link)
+			return
+		}
+		pipe, err = n.process.Dial(ctx, address)
 	}
-	pipe, err := n.process.Dial(ctx, address)
 	if err != nil {
 		reject(502, "network_dial_failed", err.Error(), "")
 		return
 	}
 	defer pipe.Close()
-	if !s.networksAllowed() {
+	if custom && !s.networksAllowed() {
 		reject(403, "refused", "network plugin access denied", "")
 		return
 	}

@@ -8,6 +8,8 @@ package server
 import (
 	"fmt"
 	"net"
+
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 )
 
 func localPrincipal(c net.Conn) (Principal, error) {
@@ -15,7 +17,7 @@ func localPrincipal(c net.Conn) (Principal, error) {
 	if !ok {
 		return Principal{}, fmt.Errorf("not a unix connection")
 	}
-	uid, gid, pid, err := peerCred(uc)
+	uid, gid, pid, err := localipc.PeerCred(uc)
 	if err != nil {
 		return Principal{}, err
 	}

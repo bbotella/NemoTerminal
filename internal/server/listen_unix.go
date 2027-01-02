@@ -7,12 +7,13 @@ package server
 
 import (
 	"fmt"
-	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 )
 
 // Listen binds the socket (SRV-LISTEN-002). It is separate from Serve so the

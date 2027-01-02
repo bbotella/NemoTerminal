@@ -4,8 +4,9 @@
 package devicepolicy
 
 import (
-	"golang.org/x/sys/windows"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // covers: WIN-POLICY-001
