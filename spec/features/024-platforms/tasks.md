@@ -1,0 +1,19 @@
+# Verification checklist
+
+- Run the personal server under a unique runtime directory. Exercise concurrent
+  launch, command output, raw input, Unicode, resize, cleanup, restoration and
+  normal stop from a separate Windows process. Test both successful and refused
+  named pipe operations.
+- Exercise command-line quoting, policy stores, job cleanup and inherited
+  handles separately from the end-to-end smoke test.
+- Verify that ordinary local operation starts no networking process. Exercise
+  transitions, access control, ownership changes, disable, logout and failed
+  startup with injected peers. Run the transport libraries against loopback
+  test services. Keep management local and reject reuse of device grants.
+- Verify private storage, expiration, refusal and revocation. Test both
+  ends with synthetic devices and keep all invitation data out of reports.
+- Build the native audio bundle, check its identity and load it with the test
+  host. Exercise both directions and their inactive, underrun and overload
+  paths. Check the command-line installer against temporary directories.
+- Verify generated archives, notices, build provenance, conformance, the race
+  detector and the documented manual cases.
