@@ -6,6 +6,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,4 +120,37 @@ func TestWindowsLifecycle(t *testing.T) {
 		t.Fatalf("restore: %.600s", out)
 	}
 	run("server", "stop", "--discard")
+}
+
+// covers: WIN-OPS-001
+func TestWindowsBackgroundAccount(t *testing.T) {
+	if os.Getenv("TEST_CHILD_ACCOUNT") == "yes" {
+		admin, e := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if e != nil {
+			t.Fatal(e)
+		}
+		enabled, e := windows.Token(0).IsMember(admin)
+		if e != nil || enabled {
+			t.Fatal("background process has administrator group")
+		}
+		f, e := os.CreateTemp("", "nemo-restricted-")
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.Close()
+		if e := os.Remove(f.Name()); e != nil {
+			t.Fatal(e)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWindowsBackgroundAccount$")
+	cmd.Env = append(os.Environ(), "TEST_CHILD_ACCOUNT=yes")
+	cmd.Dir = t.TempDir()
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if e := launchDetached(cmd); e != nil {
+		t.Fatal(e)
+	}
+	if e := cmd.Wait(); e != nil {
+		t.Fatal(e)
+	}
 }

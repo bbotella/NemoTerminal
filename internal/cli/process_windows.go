@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -85,7 +86,42 @@ func backgroundToken() (windows.Token, error) {
 		restricted.Close()
 		return 0, fmt.Errorf("setting medium integrity: %w", err)
 	}
+	// Service logons can have Administrators as the default owner and
+	// sole non-system ACL entry. That group is deny-only in the child.
+	// Give newly created objects a private owner and default DACL.
+	if err := accountDefaults(restricted); err != nil {
+		restricted.Close()
+		return 0, fmt.Errorf("setting account defaults: %w", err)
+	}
 	return restricted, nil
+}
+
+func accountDescriptor(token windows.Token) (*windows.SECURITY_DESCRIPTOR, error) {
+	u, e := token.GetTokenUser()
+	if e != nil {
+		return nil, e
+	}
+	sid := u.User.Sid.String()
+	return windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;GA;;;SY)(A;;GA;;;" + sid + ")")
+}
+func accountDefaults(token windows.Token) error {
+	sd, err := accountDescriptor(token)
+	if err != nil {
+		return err
+	}
+	defer runtime.KeepAlive(sd)
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	if err = windows.SetTokenInformation(token, windows.TokenOwner, (*byte)(unsafe.Pointer(&owner)), uint32(unsafe.Sizeof(owner))); err != nil {
+		return err
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetTokenInformation(token, windows.TokenDefaultDacl, (*byte)(unsafe.Pointer(&acl)), uint32(unsafe.Sizeof(acl)))
 }
 
 func launchDetached(cmd *exec.Cmd) error {
@@ -97,5 +133,16 @@ func launchDetached(cmd *exec.Cmd) error {
 		defer token.Close()
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW, Token: syscall.Token(token)}
+	if token != 0 {
+		sd, e := accountDescriptor(token)
+		if e != nil {
+			return e
+		}
+		defer runtime.KeepAlive(sd)
+		attr := &syscall.SecurityAttributes{SecurityDescriptor: uintptr(unsafe.Pointer(sd))}
+		attr.Length = uint32(unsafe.Sizeof(*attr))
+		cmd.SysProcAttr.ProcessAttributes = attr
+		cmd.SysProcAttr.ThreadAttributes = attr
+	}
 	return cmd.Start()
 }
