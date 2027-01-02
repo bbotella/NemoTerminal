@@ -68,6 +68,7 @@ type hub struct {
 	incoming map[uint64]context.CancelFunc
 	pending  map[uint64]chan message
 	slots    chan struct{}
+	relays   sync.WaitGroup
 }
 
 func main() {
@@ -118,7 +119,7 @@ func serve(r io.Reader, w io.Writer, factory func(string) service) error {
 	ctx, stop := context.WithCancel(context.Background())
 	h := &hub{ctx: ctx, stop: stop, endpoint: hello.Endpoint, output: json.NewEncoder(w), pending: make(map[uint64]chan message), incoming: make(map[uint64]context.CancelFunc), slots: make(chan struct{}, 1024)}
 	defer backend.close()
-	defer stop()
+	defer h.shutdown()
 	h.send(object{"type": "welcome", "api_revision": min(proto.APIRevision, hello.Max), "version": "1"})
 	// The backend starts listeners asynchronously, so the control reader is
 	// available before the first callback or connection.
@@ -270,23 +271,58 @@ func (h *hub) accept(c net.Conn, who any) {
 	h.bridge(c, local)
 }
 
-// Either direction completing ends the stream, including an owner
-// revocation. No locks are held while either peer can block.
-func (h *hub) bridge(a, b net.Conn) {
+// Keep the userspace network alive while streams send their close
+// notifications. Closing the network first can strand the remote client
+// in a read even though it has already lost access on the server.
+func (h *hub) shutdown() {
+	h.mu.Lock()
+	h.stop()
+	h.mu.Unlock()
+	done := make(chan struct{})
+	go func() { h.relays.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+func (h *hub) bridge(peer, local net.Conn) {
 	select {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
 	default:
 		return
 	}
-	done := make(chan struct{}, 2)
-	pump := func(dst, src net.Conn) { _, _ = io.Copy(dst, src); done <- struct{}{} }
-	go pump(a, b)
-	go pump(b, a)
+	h.mu.Lock()
+	if h.ctx.Err() != nil {
+		h.mu.Unlock()
+		return
+	}
+	h.relays.Add(1)
+	h.mu.Unlock()
+	defer h.relays.Done()
+	defer peer.Close()
+	fromPeer, fromLocal := make(chan struct{}), make(chan struct{})
+	go func() { _, _ = io.Copy(local, peer); close(fromPeer) }()
+	go func() { _, _ = io.Copy(peer, local); close(fromLocal) }()
 	select {
 	case <-h.ctx.Done():
-	case <-done:
+	case <-fromLocal:
+	case <-fromPeer:
+		local.Close()
+		return
 	}
-	a.Close()
-	b.Close()
+
+	// Revoke the local path immediately. Let TCP or TLS deliver EOF in
+	// the opposite direction and receive a reply before closing the stack.
+	local.Close()
+	if half, ok := peer.(interface{ CloseWrite() error }); ok {
+		_ = peer.SetDeadline(time.Now().Add(300 * time.Millisecond))
+		if half.CloseWrite() == nil {
+			select {
+			case <-fromPeer:
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+	}
 }

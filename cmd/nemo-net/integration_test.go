@@ -240,6 +240,10 @@ func TestTailnetTraffic(t *testing.T) {
 	if _, e := g.Tailscale(ctx, "disable", s); e != nil {
 		t.Fatal(e)
 	}
+	// Logout while disabled has no active node and preserves its login.
+	if _, e := g.Tailscale(ctx, "logout", proto.TailscaleOptions{}); e != nil || g.TailStatus(true).State != "disabled" {
+		t.Fatal("logout while disabled", e)
+	}
 	if _, e := g.Tailscale(ctx, "enable", proto.TailscaleOptions{}); e != nil {
 		t.Fatal(e)
 	}
