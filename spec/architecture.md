@@ -17,7 +17,7 @@ The native apps follow the Tailscale model: a shared Go **client core** compiled
 native UI per platform (Swift on macOS and iOS, GTK4 on Linux, our own renderer on Windows). Phases:
 0 server and CLI → 1 client core → 2 macOS → 3 iOS → 4 Linux → 5 Windows.
 
-## Phase 0 scope (current)
+## Original phase 0 scope
 In scope:
 - The server: PTYs, VT state, sessions/windows/blocks/layout, control API, events, data stream,
   persistence and restore, OSC 7501/7577, Lua config (`init.lua`), and the local Unix socket transport.
@@ -27,8 +27,11 @@ In scope:
   - `nemo ghostty` is a macOS bridge that mirrors server layout changes into Ghostty windows, tabs and
     splits through Ghostty's AppleScript dictionary (Ghostty ≥ 1.3).
 
-Out of scope for phase 0: Tailscale, login server, shared server, Windows, device policy, forwards, `cp`,
-audio, pairing, and a compositor TUI (Option A).
+Later features include the full-session terminal UI, file transfers,
+forwarding, device policy and audio blocks. [Feature 024](features/024-platforms/spec.md)
+adds the Windows server and CLI, a supervised network helper for Tailscale
+and pairing, and an optional macOS HAL bundle. The account login server,
+multi-user hosting and native graphical clients are separate work.
 
 ## Option B data flow
 ```
@@ -73,7 +76,11 @@ showed MUST keep running on the server.
 ## Go module layout (proposed)
 | Package | Role | May import |
 |---|---|---|
-| `cmd/nemo` | Entry point; routes to the server, CLI, attach or bridge | everything |
+| `cmd/nemo` | Entry point for the server, CLI, attach and bridge | everything |
+| `cmd/nemo-net` | Network helper, one transport per supervised process | localipc, proto, privatefile, supported transport libraries |
+| `internal/mesh` | Identity, admission, revocation, invitations and managed connections | blockplugin, privatefile, proto |
+| `internal/coreaudio` | Local validation, install and control of the optional macOS audio bundle | OS interfaces |
+| `platform/macos/NemoAudio` | Core Audio plug-in, out-of-process PCM adapter and validation clients | macOS frameworks |
 | `internal/server` | Session tree, RPC dispatch, events, limits; Unix PTY and Windows ConPTY management | vt, keyenc, persist, osc, lua, proto, clientcore (for `Endpoint` only) |
 | `internal/keyenc` | Key events to terminal input bytes | — |
 | `internal/terminfo` | The `xterm-rex` entry, the pane TERM decision, `terminfo setup`/`remove`/`status` | — |

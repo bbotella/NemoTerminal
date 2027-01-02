@@ -19,7 +19,7 @@ $name = "nemo-$Version-windows-$Arch"
 $lab = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 Expand-Archive -LiteralPath (Join-Path $Directory "$name.zip") -DestinationPath $lab
 $root = Join-Path $lab $name
-foreach ($file in 'nemo.exe','nemo-open.exe','nemo-net.exe','README.md','LICENSE','NOTICE','THIRD_PARTY_LICENSES') {
+foreach ($file in 'nemo.exe','nemo-open.exe','nemo-net.exe','README.md','docs/platforms.md','LICENSE','NOTICE','THIRD_PARTY_LICENSES') {
     if ((Get-Item -LiteralPath (Join-Path $root $file)).Length -eq 0) { throw "Empty file $file" }
 }
 $exe = Join-Path $root 'nemo.exe'

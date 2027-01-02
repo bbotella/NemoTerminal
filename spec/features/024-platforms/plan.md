@@ -2,7 +2,7 @@
 
 1. Keep the release tag separate. Build the Windows CLI and personal server
    around ConPTY, job objects and named pipes. Verify x64 on a Windows runner
-   and cross-compile ARM64.
+   and run the same packaged checks on a native ARM64 Windows runner.
 2. Keep the HTTP and WebSocket protocols common. Carry local or remote identity
    on the accepted connection. Keep the broker and management methods local.
 3. Manage networking as optional child processes. Keep transport libraries

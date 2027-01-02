@@ -2,6 +2,31 @@
 
 Each release's section is also its notes on GitHub.
 
+## Unreleased
+
+- Support a personal Windows server and CLI on x64 and ARM64, including
+  ConPTY, named pipes, local account identity, startup and machine policy.
+- Add a separate, optional network helper. Use a dedicated Tailscale node,
+  the local Tailscale daemon or an approved device. Support direct guest
+  data streams for forwarded blocks. Mixed pairing with Rex requires a
+  separately installed `rex-net-pair` executable.
+- Add an optional macOS HAL driver for the virtual microphone and speaker,
+  explicit installation and audio input permission checks.
+- Wait for a complete upload stream before acknowledging a tar transfer.
+  This fixes an intermittent `rex cp` failure in both release candidates.
+
+See [platform setup and limitations](docs/platforms.md).
+
+## 0.11.0-rc.1
+
+The published candidate uses commit `c09364c`. The initial CI run stopped
+before packaging. The tag moved to a test isolation fix, and all packages
+were rebuilt. The earlier published [rc.2](https://github.com/bbotella/NemoTerminal/releases/tag/v0.11.0-rc.2)
+has the same application source and is retained for existing downloads.
+The two builds have different version strings and checksums. See
+[the release notes](https://github.com/bbotella/NemoTerminal/releases/tag/v0.11.0-rc.1)
+for compatibility and the known upload issue.
+
 ## 0.11.0-rc.2
 
 This release candidate targets [Rex Server 1.1.0-preview.5](https://www.superlogical.com/rex/changelog?platform=server).

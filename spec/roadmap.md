@@ -63,7 +63,13 @@ The validation infrastructure is built first, so every later feature starts by w
   remote placement and reconnect, Lua and process blocks, device policy, outbound network
   helpers, audio streams and new CLI and TUI behavior.
 
-## Remote hosts (019, 020, 023)
+## M7 — Platforms
+- [x] **[024-platforms](features/024-platforms/spec.md)** adds the Windows
+  personal server and CLI, dedicated and host Tailscale nodes, pairing and
+  guest admission, and the optional macOS HAL bundle. See
+  [setup and limitations](../docs/platforms.md).
+
+## Remote hosts (019, 020, 023, 024)
 The SSH transport supports host labels, `-S`, `terminfo host`, `server install`, `cp`,
 and `forward`. A block can use `-H` independently of the connection to the session.
 Clients can browse and move files through a browser pane or a terminal. See
@@ -71,5 +77,5 @@ Clients can browse and move files through a browser pane or a terminal. See
 
 ## Later
 See [deviations.md](deviations.md) for platform and protocol differences. Outstanding
-work includes machine-wide terminfo management, built-in Tailscale and pairing services,
-inbound custom network helpers, native Apple audio, Windows and the other native apps.
+work includes machine-wide terminfo management, inbound custom network helpers,
+an Apple file access broker and the native graphical clients.

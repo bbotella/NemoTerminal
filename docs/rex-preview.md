@@ -76,15 +76,17 @@ The local server can also dial a custom scheme via `rex-net-SCHEME` beside the
 server or in the `nemo/net` or `rex/net` folder under the user's configuration
 directory. Install only trusted helpers. The helper and its directory must be
 owned by the current user or root and protected from group and other writes.
-The current implementation handles outbound connections. Inbound helper
-admission and local pairing and Tailscale services remain separate work.
+Custom schemes support outgoing connections. For built-in inbound
+connections, [enable Tailscale or pair a device](platforms.md). Both
+features require the optional helper in this development build.
 
 A client can request `server.pairing.admit` for a remote block. The server
 running the block must support guest access. An explicit request can start
 that host's pairing service. Keep the returned address private. The host
 handles the device connection, authentication and expiry. If that path is
-unavailable, clients can keep using the normal relay. A nemo host can
-delegate this request but does not run its own pairing service.
+unavailable, clients can keep using the normal relay. A Nemo host can
+both delegate a request and admit a guest for that block. A paired Rex
+device needs the matching Rex transport helper on the host.
 
 ## Add a Lua block
 
@@ -165,8 +167,8 @@ under the server account. Only install code you trust.
 - `nemo app` launches a graphical client on the local machine. `nemo open` asks
   an attached app to open a URL or file. Set `NEMO_APP` to select an executable.
 - A tunnel in a pane displays its endpoints and live traffic. Audio streaming
-  on Linux needs a PulseAudio-compatible server and `pactl`. The macOS virtual
-  audio driver is unavailable in nemo.
+  on Linux needs a PulseAudio-compatible server and `pactl`. The macOS
+  package includes the optional [Nemo Audio driver](platforms.md#macos-audio).
 
 For a session with an audio block, check `nemo speaker status -s lab` before
 recording. The duration in `nemo speaker record -s lab --duration 5s lab.wav`

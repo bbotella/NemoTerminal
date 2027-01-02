@@ -83,6 +83,8 @@ CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -mod=readonly -trimpath \
 	-tags ts_omit_logtail,ts_omit_netlog -ldflags "-s -w" -o "$dir/nemo-net$ext" ./cmd/nemo-net
 go run ./tools/licenses -tags "$tags" -libc "$libc" -o "$dir/THIRD_PARTY_LICENSES"
 cp README.md LICENSE NOTICE "$dir/"
+mkdir -p "$dir/docs"
+cp docs/platforms.md docs/rex-preview.md "$dir/docs/"
 if [ "$GOOS" = windows ]; then
 	# Windows ZIP extractors do not reliably preserve symbolic links.
 	cp "$dir/nemo.exe" "$dir/nemo-open.exe"

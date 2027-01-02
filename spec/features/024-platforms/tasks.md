@@ -15,5 +15,11 @@
 - Build the native audio bundle, check its identity and load it with the test
   host. Exercise both directions and their inactive, underrun and overload
   paths. Check the command-line installer against temporary directories.
+- Check Windows pipe identity, server status, command submission, capture,
+  resize and binary transfers with the four combinations of Nemo and
+  the pinned Rex preview CLI and server on both Windows architectures.
+- On a disposable hosted Mac, verify the installed virtual device graph and
+  ensure a pre-existing default output stays unchanged. Use synthetic
+  samples on both routes when the host already grants input permission.
 - Verify generated archives, notices, build provenance, conformance, the race
   detector and the documented manual cases.

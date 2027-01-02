@@ -135,3 +135,31 @@ go run ./tools/spectrace -check -strict     # also fail on every uncovered requi
 ## 8. Definition of done for a requirement
 `draft` → `approved` (reviewed, with its tests written and failing) → `implemented` (tests pass locally) →
 `verified` (passes in CI, and either the differential golden matches or a deviation is recorded).
+
+## 9. Platform checks
+
+The [platform workflow](../.github/workflows/platforms.yml) runs on pushes
+to `feature/platforms`. Windows x64 and ARM64 each build and extract the ZIP,
+verify the executable metadata and run `TestWindowsLifecycle`. The pinned
+Rex archive is used only for `TestInteropWindows`. The separate Windows x64
+Ghostty job leaves its build on the disposable machine. Windows startup
+coverage uses a temporary registry key, a test of the service handler and
+a real child process. It does not install a boot service.
+
+Run the additional network tests with the logging features disabled.
+
+```sh
+go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -race -count=2 -timeout=6m ./cmd/nemo-net ./internal/mesh
+```
+
+Control, relay and TLS fixtures use temporary identities and local endpoints.
+No live tailnet account or public certificate is required. On Linux,
+`TestHostDaemonTraffic` checks rejection of unprivileged proxy clients.
+It also covers the privileged proxy path when run as container UID 0 in a
+disposable rootless container with no external network.
+
+The standard Darwin tests build and load the HAL bundle in a test process.
+Only the gated hosted runner checks installation and Core Audio reload.
+Its peer opens the two named virtual devices and checks known samples in
+each direction twice when permission is available. The separate physical
+host acceptance procedure remains in [feature 024](features/024-platforms/spec.md).

@@ -12,7 +12,11 @@ nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
 ## Status
 
-The **0.11.0-rc.2** release candidate targets **Rex Server 1.1.0-preview.5** (API revision 77).
+This development branch targets **Rex Server 1.1.0-preview.5** (API revision 77).
+It adds the Windows server and CLI, optional networking with Tailscale or
+device pairing, and the macOS audio driver. Use the
+[platform guide](docs/platforms.md) to build them and configure access.
+These features are newer than [0.11.0-rc.1](https://github.com/bbotella/NemoTerminal/releases/tag/v0.11.0-rc.1).
 Server and client negotiate a common revision. The test suite also exercises older clients
 at revision 31. See the [preview guide](docs/rex-preview.md) for examples and the
 [compatibility notes](spec/deviations.md) for remaining differences. See the
@@ -76,20 +80,21 @@ client configuration, templates and plugins; it uses
 
 ## Install
 
-nemo runs on macOS and Linux. [Homebrew](https://brew.sh) installs the stable version
-and its shell completions. For this release candidate, use the archives below.
+[Homebrew](https://brew.sh) installs the stable version and its shell
+completions on macOS and Linux. For Windows or the latest development features,
+follow the [source build instructions](docs/platforms.md).
 
 ```sh
 brew install bbotella/tap/nemo
 ```
 
-Otherwise, each [release](https://github.com/bbotella/NemoTerminal/releases) has
+The [published candidates](https://github.com/bbotella/NemoTerminal/releases) have
 archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and arm64 (`linux-amd64`,
 `linux-arm64`, static binaries that need no libraries), built with the libghostty-vt engine. Unpack one
 and put `nemo` on your `PATH`, for example:
 
 ```sh
-v=0.11.0-rc.2 t=darwin-arm64
+v=0.11.0-rc.1 t=darwin-arm64
 curl -fsSLO https://github.com/bbotella/NemoTerminal/releases/download/v$v/nemo-$v-$t.tar.gz
 tar -xzf nemo-$v-$t.tar.gz
 install nemo-$v-$t/nemo ~/.local/bin/
@@ -100,16 +105,16 @@ ln -s nemo ~/.local/bin/nemo-open
 `SHA256SUMS` in the release lists the archives' checksums. The macOS binary
 has an ad hoc signature and is not notarized. macOS may block a downloaded binary.
 
-To build it from source you need Go 1.27 or later:
+To build the release candidate from source, use Go 1.27 or later.
 
 ```sh
-go install github.com/bbotella/NemoTerminal/cmd/nemo@v0.11.0-rc.2
+go install github.com/bbotella/NemoTerminal/cmd/nemo@v0.11.0-rc.1
 ```
 
 or, from a checkout:
 
 ```sh
-git clone --branch v0.11.0-rc.2 https://github.com/bbotella/NemoTerminal.git
+git clone --branch v0.11.0-rc.1 https://github.com/bbotella/NemoTerminal.git
 cd NemoTerminal
 go build -o nemo ./cmd/nemo
 ```
@@ -234,9 +239,10 @@ write one.
   (`REX_*` as well as `NEMO_*`), block types and on-screen protocols.
 - nemo keeps its own state: its socket is `~/Library/Application Support/nemo/server.sock` on macOS and
   `$XDG_RUNTIME_DIR/nemo/server.sock` on Linux, so it can run alongside Rex.
-- Remote hosts work over SSH. You can also use a local helper for outbound connections
-  through a custom address scheme. Tailscale, device pairing and the native Apple audio
-  driver are still outside this build. See [the full list](spec/deviations.md).
+- Remote hosts can use SSH, a local helper, Tailscale or a paired device. Native
+  invitations work between Nemo installations. Mixed pairing with Rex needs
+  an installed `rex-net-pair` helper. The Windows ZIP uses cvt. See the
+  [platform guide](docs/platforms.md) and [full list of differences](spec/deviations.md).
 - The Rex Mac app (1.0.1) works with a nemo server built with the libghostty-vt engine, as the release
   binaries are (see [Terminal engines](#terminal-engines)): add it as a remote host by its socket path (File → Add Remote
   Host…, or `rex hosts add LABEL unix:///path/to/server.sock`), and its sessions show up in the sidebar,
@@ -318,6 +324,9 @@ make ghostty-test   # the same tests with the libghostty-vt engine (needs make g
 
 CI (`.github/workflows/ci.yml`) runs `make check`, a build without cgo, and `make ghostty-test` on Linux
 (x86-64 and arm64) and macOS for every push to `main` and every pull request.
+On `feature/platforms` the [platform checks](.github/workflows/platforms.yml)
+also test the extracted Windows packages on x64 and ARM64, the optional
+Windows x64 Ghostty engine, private network fixtures and macOS audio.
 
 Releases are made by pushing a tag `vX.Y.Z` (`vX.Y.Z-rc.N` for a pre-release): the release workflow
 (`.github/workflows/release.yml`) builds each archive with `tools/release/build.sh`, smoke-tests it and
