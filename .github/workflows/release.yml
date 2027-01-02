@@ -1,7 +1,7 @@
 name: Release
 
-# A tag vX.Y.Z (or vX.Y.Z-pre) is tested, then builds the release archives with the
-# libghostty-vt engine (tools/release/build.sh) and publishes them, with
+# After testing a version tag, build native archives with libghostty-vt
+# on macOS and Linux and cvt on Windows, then publish them with
 # their SHA-256 sums, as a GitHub release. A tag with a pre-release part is
 # published as a pre-release. The notes are the tag's section of
 # CHANGELOG.md (a pre-release falls back to its version's section).
@@ -47,6 +47,8 @@ jobs:
           - { target: linux-amd64, os: ubuntu-latest }
           - { target: linux-arm64, os: ubuntu-24.04-arm }
           - { target: darwin-arm64, os: macos-latest }
+          - { target: windows-amd64, os: windows-latest, arch: amd64 }
+          - { target: windows-arm64, os: windows-11-arm, arch: arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -58,16 +60,26 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - name: cache libghostty-vt
+        if: runner.os != 'Windows'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.NEMO_GHOSTTY_CACHE }}
           key: libghostty-vt-release-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('tools/ghostty/build-libghostty-vt.sh') }}
       - name: build the archive
+        shell: bash
         run: tools/release/build.sh "$GITHUB_REF_NAME" ${{ matrix.target }} dist
+      - name: smoke test the native Windows ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/release/verify-windows.ps1 -Version $env:GITHUB_REF_NAME -Arch ${{ matrix.arch }} -Directory dist
       - name: smoke test
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           dir=dist/nemo-${GITHUB_REF_NAME#v}-${{ matrix.target }}
           tar -C dist -xzf "$dir.tar.gz"
+          test -x "$dir/nemo-net"
+          if [ "$RUNNER_OS" = macOS ]; then "$dir/nemo" microphone install --check; fi
           test "$("$dir/nemo" version | head -n 1)" = "nemo ${GITHUB_REF_NAME#v}"
           # A short HOME: macOS caps a socket path at 104 bytes, and the
           # runner's temporary directory is long.
@@ -85,7 +97,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nemo-${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   release:
@@ -101,7 +115,12 @@ jobs:
           path: dist
           merge-multiple: true
       - name: checksums
-        run: cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS
+        run: |
+          cd dist
+          archives=(*.tar.gz *.zip)
+          test "${#archives[@]}" = 5
+          sha256sum -- "${archives[@]}" > SHA256SUMS
+          cat SHA256SUMS
       - name: notes
         run: |
           # A pre-release without a section of its own uses its version's.
@@ -117,5 +136,5 @@ jobs:
         run: |
           pre=
           case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
             --verify-tag $pre --title "nemo ${GITHUB_REF_NAME#v}" --notes-file notes.md

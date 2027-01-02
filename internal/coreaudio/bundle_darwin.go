@@ -254,7 +254,24 @@ func sourcePath(src string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	return filepath.Join(filepath.Dir(exe), BundleName), nil
+	return bundledPath(exe), nil
+}
+
+// An unpacked archive keeps the bundle alongside the program. Homebrew
+// links the program into bin and stores the bundle under its own keg.
+func bundledPath(exe string) string {
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	dir := filepath.Dir(exe)
+	next := filepath.Join(dir, BundleName)
+	if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) && filepath.Base(dir) == "bin" {
+		libexec := filepath.Join(filepath.Dir(dir), "libexec", BundleName)
+		if _, err := os.Lstat(libexec); err == nil {
+			return libexec
+		}
+	}
+	return next
 }
 
 func Check(ctx context.Context, src string) error {

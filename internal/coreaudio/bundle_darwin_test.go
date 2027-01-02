@@ -189,3 +189,40 @@ func TestHALStream(t *testing.T) {
 		t.Fatal("unobserved adapter exit")
 	}
 }
+
+// covers: MEDIA-HAL-002
+func TestHALBundleLocations(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keg := filepath.Join(dir, "package")
+	bin := filepath.Join(keg, "bin")
+	exe := filepath.Join(bin, "nemo")
+	link := filepath.Join(dir, "nemo")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(bin, BundleName)
+	brew := filepath.Join(keg, "libexec", BundleName)
+	if bundledPath(link) != next {
+		t.Fatal("missing default path")
+	}
+	for _, want := range []string{brew, next} {
+		if err := os.MkdirAll(want, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if bundledPath(link) != want || bundledPath(exe) != want {
+			t.Fatal("wrong packaged location")
+		}
+	}
+	if got, err := sourcePath("explicit"); err != nil || got != "explicit" {
+		t.Fatal("ignored explicit path")
+	}
+}
