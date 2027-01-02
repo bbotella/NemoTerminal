@@ -44,7 +44,9 @@ func (d *daemon) start(h *hub, m message) error {
 		return refused
 	}
 	d.h = h
-	d.api = &local.Client{Socket: opts.Socket, UseSocketOnly: opts.Socket != ""}
+	// An explicit Unix socket or named pipe never needs credentials
+	// from an unrelated GUI daemon on the same host.
+	d.api = &local.Client{Socket: opts.Socket, UseSocketOnly: opts.Socket != "", OmitAuth: opts.Socket != ""}
 	d.endpoints = opts.Listen
 	state, e := status(h.ctx, d.api)
 	if e != nil || !running(state) || !d.bind(state) {

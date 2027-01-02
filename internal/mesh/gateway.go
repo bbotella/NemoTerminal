@@ -302,6 +302,7 @@ func (g *Gateway) Close() error {
 	stop := []*instance{g.disableTailLocked(""), g.host}
 	g.disconnectLocked(g.host, "")
 	g.host = nil
+	g.hostListen = nil
 	stop = append(stop, g.disablePairLocked()...)
 	g.mu.Unlock()
 	closeAll(stop)
