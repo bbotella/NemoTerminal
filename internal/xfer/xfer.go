@@ -167,6 +167,42 @@ func (r *FrameReader) Read(p []byte) (int, error) {
 	}
 }
 
+// A tar archive terminates inside a WebSocket stream. Its final zero
+// blocks can arrive before the sender has even written the empty message
+// ending the stream. Closing at that point can make a successful upload
+// look like a lost data connection to the sender.
+func (r *FrameReader) finishUpload() error {
+	if r.done {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	original := r.ctx
+	r.ctx = ctx
+	defer func() { r.ctx = original }()
+	// POSIX tar writers may pad their last record with zeros. Bound the
+	// padding and do not accept a disconnected sender as a valid marker.
+	var buf [4096]byte
+	for total := 0; ; {
+		n, err := r.Read(buf[:])
+		total += n
+		if total > 1<<20 {
+			return errors.New("excessive archive padding")
+		}
+		for _, v := range buf[:n] {
+			if v != 0 {
+				return errors.New("data after the archive")
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
 // NewFrameWriter and NewFrameReader wrap ws.
 func NewFrameWriter(ctx context.Context, ws MsgConn) *FrameWriter {
 	return &FrameWriter{ctx: ctx, ws: ws}
@@ -353,6 +389,11 @@ func receive(r io.Reader, x Plan, drop *dropPlan) error {
 		}
 	} else if int64(len(roots)) != x.Roots || entries != x.Entries || size != x.Size {
 		return fmt.Errorf("got %d roots, %d entries and %d bytes, not the %d, %d and %d announced", len(roots), entries, size, x.Roots, x.Entries, x.Size)
+	}
+	if frames, ok := r.(*FrameReader); ok && drop == nil {
+		if err := frames.finishUpload(); err != nil {
+			return err
+		}
 	}
 	// Modes and times, deepest first so that a directory's time survives
 	// what goes into it.
