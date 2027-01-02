@@ -22,6 +22,7 @@ func TestAudioStatusAndOwnership(t *testing.T) {
 			ID string `json:"block_id"`
 		}
 		a.call("session.new_block", o("session_id", sid, "flavor", v.flavor), &cr)
+		useAudio(t, ts, sid, cr.ID, testAudio{})
 		var st proto.AudioStatus
 		a.call("block.method", o("session_id", sid, "block_id", cr.ID, "method", "status"), &st)
 		if st.Ready || st.Flavor != v.role || st.Backend == "" || len(st.Problems) == 0 || st.Source == nil || st.Source.Streaming {
