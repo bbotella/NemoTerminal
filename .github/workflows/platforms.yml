@@ -28,7 +28,7 @@ jobs:
             os: windows-11-arm
             reference: b6ad5ce3cb653b2a4da040ed521fc2c43734b5ede46897253444082de10d9e74
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       CGO_ENABLED: "0"
       GOMAXPROCS: "4"
@@ -66,27 +66,17 @@ jobs:
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw 'Unexpected Windows preview' }
           Expand-Archive $file -DestinationPath "$env:RUNNER_TEMP\reference"
           $env:TEST_REX_EXE = "$env:RUNNER_TEMP\reference\rex.exe"
+          "TEST_REX_EXE=$env:TEST_REX_EXE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           go test -mod=readonly -count=1 -timeout=5m -v -run '^TestInteropWindows$' ./internal/cli
-
-  windows-ghostty:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
       - name: Locate pkg-config for native Windows
         run: |
           if (!(Get-Command pkg-config.exe -ErrorAction SilentlyContinue) -and
               !(Test-Path C:\msys64\mingw64\bin\pkg-config.exe) -and
+              !(Test-Path C:\msys64\clangarm64\bin\pkg-config.exe) -and
               !(Test-Path C:\msys64\ucrt64\bin\pkg-config.exe)) {
             C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pkgconf"
           }
-      - name: Test Windows x64 with libghostty-vt
+      - name: Test native Windows snapshots on both servers with libghostty-vt
         run: ./tools/ghostty/test-windows.ps1 -Cache "$env:RUNNER_TEMP\vt"
 
   linux:
@@ -155,7 +145,7 @@ jobs:
         run: go test -mod=readonly -race -count=5 ./internal/xfer
 
   mac-audio:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

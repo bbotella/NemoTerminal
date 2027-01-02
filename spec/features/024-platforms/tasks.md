@@ -18,6 +18,12 @@
 - Check Windows pipe identity, server status, command submission, capture,
   resize and binary transfers with the four combinations of Nemo and
   the pinned Rex preview CLI and server on both Windows architectures.
+- Start the packaged daemon from the command recorded in a temporary,
+  inactive sign-in key and confirm it is reachable on the expected pipe.
+- In Windows development builds with Ghostty, attach the same pane widget
+  to both servers over `rex.data.terminal.v1`. Check the initial screen,
+  live input, output and grid size. Repeat with the Nemo protocol against the
+  portable Windows ZIP.
 - On a disposable hosted Mac, verify the installed virtual device graph and
   ensure a pre-existing default output stays unchanged. Use synthetic
   samples on both routes when the host already grants input permission.

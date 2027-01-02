@@ -79,9 +79,20 @@ machine before deploying it.
 
 The portable build supports the control API, ConPTY, file transfers
 and Nemo's terminal stream. A graphical client that requires
-`rex.data.terminal.v1` needs libghostty-vt. Windows x64 developers can
-exercise that engine with `tools/ghostty/test-windows.ps1` and pkg-config.
-This branch does not ship a Windows GUI or an MSI.
+`rex.data.terminal.v1` needs libghostty-vt. To build it locally on
+Windows x64 or ARM64, use native Go, PowerShell 7, `tar.exe` and
+`pkg-config.exe` (e.g. from MSYS2). The script downloads the pinned
+Zig toolchain, library and dependencies and verifies their checksums.
+
+```powershell
+.\tools\ghostty\test-windows.ps1 -Cache "$env:LOCALAPPDATA\NemoVT"
+```
+
+The script tests and prints the path to the resulting `nemo.exe`.
+For local use, put it and a copy named `nemo-open.exe` in a new directory
+with the matching `nemo-net.exe`. Start a new server from that directory
+to use the new engine. The Windows ZIP remains portable. This branch
+does not ship a Windows GUI or an MSI.
 
 ## Tailscale
 

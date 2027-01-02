@@ -11,21 +11,30 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/windows/svc"
-
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
 )
 
-// covers: WIN-OPS-001
-func TestWindowsRegistry(t *testing.T) {
+func inactiveStartupKey(t *testing.T) registry.Key {
+	t.Helper()
 	// Use an inert test key. No real Run or service entry is changed.
 	key := fmt.Sprintf(`Software\NemoTerminal-Test-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	k, existing, err := registry.CreateKey(registry.CURRENT_USER, key, registry.ALL_ACCESS)
 	if err != nil || existing {
 		t.Fatalf("new test key: %v", err)
 	}
-	defer registry.DeleteKey(registry.CURRENT_USER, key)
-	defer k.Close()
+	t.Cleanup(func() {
+		k.Close()
+		if err := registry.DeleteKey(registry.CURRENT_USER, key); err != nil {
+			t.Error(err)
+		}
+	})
+	return k
+}
+
+// covers: WIN-OPS-001
+func TestWindowsRegistry(t *testing.T) {
+	k := inactiveStartupKey(t)
 	exe := filepath.Join(t.TempDir(), "folder A", "nemo.exe")
 	flags := []string{"--state-dir", `C:\test café\state A\`, "--no-fs", "--env", "SAMPLE"}
 	first, err := registerSignIn(k, exe, flags, false)

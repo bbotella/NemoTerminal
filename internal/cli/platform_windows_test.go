@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -97,12 +98,12 @@ func TestWindowsLifecycle(t *testing.T) {
 		t.Fatal("wrong identity")
 	}
 	run("new", "studio", "--cwd", dir, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")
-	capture := func(want string) {
+	capture := func(session, want string) {
 		t.Helper()
 		end := time.Now().Add(8 * time.Second)
 		var out string
 		for time.Now().Before(end) {
-			out = run("capture", "-s", "studio", "--trim")
+			out = run("capture", "-s", session, "--trim")
 			if strings.Contains(out, want) {
 				return
 			}
@@ -111,15 +112,40 @@ func TestWindowsLifecycle(t *testing.T) {
 		t.Fatalf("no %q in %.600s", want, out)
 	}
 	run("send", "-s", "studio", "--submit", "echo TEST-%SAMPLE%")
-	capture("TEST-approved")
+	capture("studio", "TEST-approved")
 	run("block", "call", "-s", "studio", "resize", `{"columns":95,"rows":33,"cell_width_px":11,"cell_height_px":21}`)
 	run("new", "default-shell")
 	run("server", "stop")
-	run("server", "start")
+	// Round-trip a real startup command line. The key is inert. Run
+	// exactly what would start at sign-in, using our test executable.
+	key := inactiveStartupKey(t)
+	t.Setenv("SAMPLE", "after-signin")
+	if _, err := registerSignIn(key, exe, []string{"--env", "SAMPLE"}, false); err != nil {
+		t.Fatal(err)
+	}
+	line, _, err := signInEntry(key)
+	if err != nil || line == "" {
+		t.Fatal("reading startup entry", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	startup := exec.CommandContext(ctx, exe)
+	startup.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
+	startup.WaitDelay = 2 * time.Second
+	if err := startup.Run(); err != nil {
+		t.Fatal("launching saved command", err)
+	}
+	if err := removeSignIn(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("started the server through its recorded sign-in command")
 	out := run("ls", "--json")
 	if !strings.Contains(out, "studio") || !strings.Contains(out, "default-shell") {
 		t.Fatalf("restore: %.600s", out)
 	}
+	run("new", "after", "--cwd", dir, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")
+	run("send", "-s", "after", "--submit", "echo TEST-%SAMPLE%")
+	capture("after", "TEST-after-signin")
 	run("server", "stop", "--discard")
 }
 

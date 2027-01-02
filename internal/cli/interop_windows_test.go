@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/internal/tui/pane"
+	"github.com/bbotella/NemoTerminal/internal/vt"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"github.com/bbotella/NemoTerminal/pkg/localipc"
 )
 
@@ -87,6 +90,9 @@ func TestInteropWindows(t *testing.T) {
 			}
 			l := status.Listeners[0]
 			t.Logf("listener transport=%q admission=%q primary=%v addresses=%d pairing=%q tailscale=%q", l.Transport, l.Admission, l.Primary, len(l.Addresses), status.Pairing.State, status.Tailscale.State)
+			if l.Transport != "named_pipe" || l.Admission != "peer_credentials" || !l.Primary || len(l.Addresses) != 1 || status.Pairing.State != "off" || status.Tailscale.State != "disabled" {
+				t.Fatal("unexpected default Windows listener or network status")
+			}
 			var who struct {
 				Principal struct {
 					Kind, Transport, SID string
@@ -111,6 +117,11 @@ func TestInteropWindows(t *testing.T) {
 				}
 				time.Sleep(80 * time.Millisecond)
 			}
+			if vt.Available("libghostty-vt") {
+				checkWindowsPane(t, started.Endpoint, pane.ProtocolRex)
+			} else if server == "nemo" {
+				checkWindowsPane(t, started.Endpoint, pane.ProtocolNemo)
+			}
 			cli("block", "call", "-s", "studio", "resize", `{"columns":92,"rows":27,"cell_height_px":18,"cell_width_px":9}`)
 			data := bytes.Repeat([]byte{0, 255, 1, 2, 47, 10, 255, 0}, 16409)
 			src, remote, dst := filepath.Join(work, "muestra.txt"), filepath.Join(work, "en servidor.dat"), filepath.Join(work, "vuelta.dat")
@@ -132,4 +143,78 @@ func TestInteropWindows(t *testing.T) {
 			t.Logf("control, terminal, submit, capture, resize, %d-byte upload and download", len(data))
 		})
 	}
+}
+
+// Drive the same pane that the attach UI uses. Reading the CLI's capture
+// alone would not test a client restoring its own snapshot over a data pipe.
+//
+// covers: WIN-PTY-001, WIN-PIPE-001, DATA-TERM-001, DATA-TERM-002, TUI-RENDER-004
+func checkWindowsPane(t *testing.T, address, protocol string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	ep, err := clientcore.ParseEndpoint(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo("interop"))
+	if err != nil {
+		t.Fatal("terminal client", err)
+	}
+	defer c.Close()
+	target, err := resolveBlock(ctx, c, "studio", "")
+	if err != nil {
+		t.Fatal("resolve terminal", err)
+	}
+	if err := attach(ctx, c, target.SessionID); err != nil {
+		t.Fatal("attach terminal", err)
+	}
+	p := pane.New(c, pane.Options{
+		SessionID: target.SessionID, BlockID: target.BlockID,
+		Protocol: protocol, Unsized: true,
+	})
+	defer p.Close()
+	waitFor := func(want string) {
+		t.Helper()
+		for {
+			state, _, err := p.State()
+			if state == pane.Lost || state == pane.Exited {
+				t.Fatalf("%s pane %s before %q: %v", protocol, state, want, err)
+			}
+			var screen strings.Builder
+			p.View(true, func(_ int, row []vt.Cell) {
+				for _, cell := range row {
+					if cell.Width > 0 {
+						screen.WriteString(cell.Content)
+					}
+				}
+			})
+			if state == pane.Live && strings.Contains(screen.String(), want) {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("%s pane missing %q in state %v", protocol, want, state)
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+	}
+	waitFor("interop-confirmed")
+	p.Resize(97, 31)
+	for {
+		var size struct{ Columns, Rows int }
+		query := map[string]string{"session_id": target.SessionID, "block_id": target.BlockID, "method": "size"}
+		if err := c.Call(ctx, "block.method", query, &size); err != nil {
+			t.Fatal("terminal size", err)
+		}
+		if size.Columns == 97 && size.Rows == 31 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err := p.Input([]byte("echo live-%INTEROP_VALUE%\r")); err != nil {
+		t.Fatal("pane input", err)
+	}
+	waitFor("live-confirmed")
+	t.Logf("%s.data.terminal.v1 initial snapshot, resize, input and live output OK", protocol)
 }
