@@ -88,6 +88,9 @@ func TestWindowsLifecycle(t *testing.T) {
 	if !strings.Contains(run("server", "status", "--json", "--diagnostics"), localipc.Scheme) {
 		t.Fatal("missing pipe")
 	}
+	if !strings.Contains(run("server", "logs"), "terminal type") {
+		t.Error("empty startup log")
+	}
 	if !strings.Contains(run("-S", defaultEndpoint().String(), "whoami", "--json"), "npipe") {
 		t.Fatal("wrong identity")
 	}

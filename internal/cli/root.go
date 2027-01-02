@@ -87,8 +87,17 @@ func env(name string) string {
 	return os.Getenv("REX_" + name)
 }
 
+var serviceEntry func([]string) error
+
 // Main runs the CLI and returns the process exit code.
 func Main(args []string) int {
+	if serviceEntry != nil && len(args) >= 3 && args[0] == "server" && args[1] == "run" && args[2] == "--windows-service" {
+		if err := serviceEntry(args[3:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if name := filepath.Base(os.Args[0]); name == "nemo-open" || name == "rex-open" {
 		args = append([]string{"open"}, args...)
 	}
@@ -332,14 +341,22 @@ func waitForServer(ctx context.Context, exited <-chan error, dial func() (*clien
 			if failure == nil {
 				failure = errors.New("exited before listening")
 			}
-			return nil, fmt.Errorf("server stopped during startup (%w), see %s", failure, filepath.Join(defaultStateDir(), "server.log"))
+			return nil, fmt.Errorf("server stopped during startup (%w), see %s", failure, filepath.Join(serverLogDir(), "server.log"))
 		}
 	}
 }
 
 type serverLaunch struct {
-	pid    int
-	exited <-chan error
+	pid     int
+	process *os.Process
+	exited  <-chan error
+}
+
+func serverLogDir() string {
+	if runtime.GOOS == "windows" && env("STATE_DIR") == "" {
+		return filepath.Join(windowsRoot(), "servers")
+	}
+	return defaultStateDir()
 }
 
 // startDetachedServer runs "nemo server run" in its own session, logging to
@@ -352,11 +369,21 @@ func startDetachedEnv(extra []string, runArgs ...string) (*serverLaunch, error) 
 	if err != nil {
 		return nil, err
 	}
-	logDir := defaultStateDir()
+	return launchServerProcess(self, append(serverLaunchEnv(), extra...), runArgs)
+}
+func launchServerProcess(self string, env, runArgs []string) (*serverLaunch, error) {
+	logDir := serverLogDir()
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return nil, err
 	}
-	logf, err := os.OpenFile(filepath.Join(logDir, "server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	name := filepath.Join(logDir, "server.log")
+	mode := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if runtime.GOOS == "windows" {
+		if st, e := os.Stat(name); e == nil && st.Size() >= 50<<20 {
+			mode |= os.O_TRUNC
+		}
+	}
+	logf, err := os.OpenFile(name, mode, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -370,13 +397,13 @@ func startDetachedEnv(extra []string, runArgs ...string) (*serverLaunch, error) 
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
-	cmd.Env = append(serverLaunchEnv(), extra...)
+	cmd.Env = env
 	if err := launchDetached(cmd); err != nil {
 		return nil, err
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	return &serverLaunch{pid: cmd.Process.Pid, exited: exited}, nil
+	return &serverLaunch{pid: cmd.Process.Pid, process: cmd.Process, exited: exited}, nil
 }
 
 // Keep launch settings selected through either CLI name. Strip identity

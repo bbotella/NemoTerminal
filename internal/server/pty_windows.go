@@ -182,6 +182,10 @@ func (d *terminalDevice) launch(cmd *exec.Cmd) error {
 	}
 	var si windows.StartupInfoEx
 	si.Cb = uint32(unsafe.Sizeof(si))
+	// Explicit null handles select the console's own streams. Otherwise
+	// Windows can copy a redirected server log into the child even when
+	// handle inheritance is disabled (microsoft/terminal issue 11276).
+	si.Flags = windows.STARTF_USESTDHANDLES
 	si.ProcThreadAttributeList = attrs.List()
 	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_SUSPENDED)
 	var pi windows.ProcessInformation

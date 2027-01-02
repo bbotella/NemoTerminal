@@ -491,6 +491,9 @@ func sameBuild(s string) string {
 
 // ---- commands -------------------------------------------------------------------
 
+var platformInstall func(*globals, context.Context, bool, []string, bool) (*localInstall, error)
+var platformUninstall func(*globals, bool) error
+
 func newServerInstallCmd(g *globals) *cobra.Command {
 	var user, asJSON, yes bool
 	var label, binary string
@@ -522,6 +525,20 @@ shown before it runs and waits for a yes, unless --yes.`,
 					if set {
 						return exitErr(exitUsage, fmt.Errorf("%s goes with an ssh:// address", name))
 					}
+				}
+				if platformInstall != nil {
+					r, e := platformInstall(g, ctx, user, flags, keep)
+					if e != nil {
+						return e
+					}
+					if asJSON {
+						return printJSON(g.stdout, r)
+					}
+					fmt.Fprintf(g.stdout, "%s (%s)\n", r.Unit, r.Status)
+					for _, note := range r.Notes {
+						fmt.Fprintln(g.stdout, note)
+					}
+					return nil
 				}
 				r, err := g.installLocal(ctx, user, flags, keep)
 				if r != nil {
@@ -571,6 +588,9 @@ The nemo copied there and the machine's entry in your hosts both stay.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_ = user
 			if len(args) == 0 {
+				if platformUninstall != nil {
+					return platformUninstall(g, asJSON)
+				}
 				return g.uninstallLocal(asJSON)
 			}
 			t, err := parseSSHTarget(args[0])

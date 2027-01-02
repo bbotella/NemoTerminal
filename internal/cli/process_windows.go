@@ -48,7 +48,7 @@ var restrictToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRest
 // launch must always drop administrator groups, privileges and integrity.
 func backgroundToken() (windows.Token, error) {
 	var current windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &current); err != nil {
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_DEFAULT, &current); err != nil {
 		return 0, err
 	}
 	defer current.Close()
@@ -74,7 +74,7 @@ func backgroundToken() (windows.Token, error) {
 	const disableMaxPrivilege = 1
 	ok, _, err := restrictToken.Call(uintptr(current), disableMaxPrivilege, uintptr(len(disable)), uintptr(unsafe.Pointer(&disable[0])), 0, 0, 0, 0, uintptr(unsafe.Pointer(&restricted)))
 	if ok == 0 {
-		return 0, err
+		return 0, fmt.Errorf("restricting account privileges: %w", err)
 	}
 	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
 	if err == nil {
@@ -83,7 +83,7 @@ func backgroundToken() (windows.Token, error) {
 	}
 	if err != nil {
 		restricted.Close()
-		return 0, err
+		return 0, fmt.Errorf("setting medium integrity: %w", err)
 	}
 	return restricted, nil
 }

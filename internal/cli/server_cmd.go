@@ -24,10 +24,15 @@ import (
 // Platform policy for the server process and its future children.
 var prepareServerProcess func() error
 
+var platformCommands func(*cobra.Command)
+
 func newServerCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "server", Short: "Run and manage the nemo server"}
 	cmd.AddCommand(newServerRunCmd(g), newServerStartCmd(g), newServerStopCmd(g), newServerStatusCmd(g),
 		newServerInstallCmd(g), newServerUninstallCmd(g), newDevicePolicyCmd(g))
+	if platformCommands != nil {
+		platformCommands(cmd)
+	}
 	return cmd
 }
 
