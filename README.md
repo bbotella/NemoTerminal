@@ -12,7 +12,7 @@ nemo is an independent project, not affiliated with or endorsed by Superlogical.
 
 ## Status
 
-The **0.11.0-rc.1** release candidate targets **Rex Server 1.1.0-preview.5** (API revision 77).
+The **0.11.0-rc.2** release candidate targets **Rex Server 1.1.0-preview.5** (API revision 77).
 Server and client negotiate a common revision. The test suite also exercises older clients
 at revision 31. See the [preview guide](docs/rex-preview.md) for examples and the
 [compatibility notes](spec/deviations.md) for remaining differences. See the
@@ -89,7 +89,7 @@ archives for macOS on Apple Silicon (`darwin-arm64`) and for Linux on x86-64 and
 and put `nemo` on your `PATH`, for example:
 
 ```sh
-v=0.11.0-rc.1 t=darwin-arm64
+v=0.11.0-rc.2 t=darwin-arm64
 curl -fsSLO https://github.com/bbotella/NemoTerminal/releases/download/v$v/nemo-$v-$t.tar.gz
 tar -xzf nemo-$v-$t.tar.gz
 install nemo-$v-$t/nemo ~/.local/bin/
@@ -103,13 +103,13 @@ has an ad hoc signature and is not notarized. macOS may block a downloaded binar
 To build it from source you need Go 1.27 or later:
 
 ```sh
-go install github.com/bbotella/NemoTerminal/cmd/nemo@v0.11.0-rc.1
+go install github.com/bbotella/NemoTerminal/cmd/nemo@v0.11.0-rc.2
 ```
 
 or, from a checkout:
 
 ```sh
-git clone --branch v0.11.0-rc.1 https://github.com/bbotella/NemoTerminal.git
+git clone --branch v0.11.0-rc.2 https://github.com/bbotella/NemoTerminal.git
 cd NemoTerminal
 go build -o nemo ./cmd/nemo
 ```
