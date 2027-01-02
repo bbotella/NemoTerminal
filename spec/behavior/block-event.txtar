@@ -2,18 +2,24 @@
 # block.event turns a client's input events into what a terminal sends its
 # program: focus reports, pastes, keys, mouse and wheel reports.
 
-cli new ev -- /bin/sh -c 'stty raw -echo; printf "\033[?1004h\033[?2004h\033[?1000h\033[?1006hREADY\r\n"; exec cat -v'
+# Wait until both clients have attached before enabling focus reports.
+# Otherwise the initial application focus can arrive before this test's
+# first event and appear at the start of the captured data.
+cli new ev -- /bin/sh -c 'stty raw -echo; printf "ARMED\r\n"; read gate; printf "\033[?1004h\033[?2004h\033[?1000h\033[?1006hREADY\r\n"; exec cat -v'
 cli ls -q
 stdoutvar SID
 cli block ls -s ev -q
 stdoutvar BLK
-until 20s 'READY' cli capture -s ev
+until 20s 'ARMED' cli capture -s ev
 ctl open a
 ctl call a session.attach '{"session_id":"'$SID'"}'
 # Another client owns the block; a's events reach it all the same.
 ctl open b
 ctl call b session.attach '{"session_id":"'$SID'"}'
 ctl call b session.own_block '{"session_id":"'$SID'"}'
+
+ctl call b block.method '{"session_id":"'$SID'","block_id":"'$BLK'","method":"write","args":{"data":"\n"}}'
+until 20s 'READY' cli capture -s ev
 
 ! ctl call a block.event '{"session_id":"'$SID'","block_id":"'$BLK'","event":{"type":"bell","payload":{}}}'
 stdout 'event type \\"bell\\" is not supported by this server'
@@ -45,6 +51,7 @@ until 20s 'end' cli capture -s ev
 cmp stdout want.txt
 
 -- want.txt --
+ARMED
 READY
 ^[[200~[1]^[[201~^[[O^[[I^[[200~a
                                  b^[[201~a^[[<0;4;6M^[[<0;4;6m^[[<22;1;1M^[[<64;
