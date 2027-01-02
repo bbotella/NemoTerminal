@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
@@ -404,7 +405,7 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	local := localClient(c)
 	tail := proto.TailscaleStatus{State: "disabled"}
 	pair := proto.PairingStatus{State: "off"}
-	listeners := []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", s.endpoint.Network, "admission", "peer_credentials", "primary", true)}
+	listeners := []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", localipc.Transport, "admission", "peer_credentials", "primary", true)}
 	if s.mesh != nil {
 		tail = s.mesh.TailStatus(local)
 		pair = s.mesh.PairStatus(local)

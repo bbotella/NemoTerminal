@@ -226,7 +226,7 @@ func (s *Server) mPluginRestart(c *conn, payload json.RawMessage) (any, *proto.E
 	if req.Name == "" {
 		return nil, proto.Errorf("bad_request", "name is required")
 	}
-	if c != nil && c.principal.Transport != "" && c.principal.Transport != localipc.Network {
+	if c != nil && c.principal.Transport != "" && c.principal.Transport != localipc.Transport {
 		return nil, proto.Errorf("refused", "plugin restart requires a local caller")
 	}
 	if ok, e := s.restartProgram(req.Name); ok {

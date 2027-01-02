@@ -37,5 +37,5 @@ func localPrincipal(c net.Conn) (Principal, error) {
 	if sid == "" {
 		return Principal{}, errors.New("missing named pipe identity")
 	}
-	return Principal{Kind: "windows_peer", Transport: "npipe", Display: sid, SID: sid, UID: os.Getuid(), GID: os.Getgid(), PID: pid}, nil
+	return Principal{Kind: "windows_peer", Transport: localipc.Transport, Display: sid, SID: sid, UID: os.Getuid(), GID: os.Getgid(), PID: pid}, nil
 }

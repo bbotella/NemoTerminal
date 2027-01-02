@@ -12,6 +12,7 @@ import (
 )
 
 const Network = "unix"
+const Transport = Network
 
 func Address(dir string) string                { return filepath.Join(dir, "server.sock") }
 func Listen(path string) (net.Listener, error) { return net.Listen(Network, path) }

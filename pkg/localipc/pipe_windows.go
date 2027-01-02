@@ -16,7 +16,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Network is the address scheme. The API uses a different transport name.
 const Network = "npipe"
+const Transport = "named_pipe"
 
 func identity() (string, error) {
 	info, err := windows.GetCurrentProcessToken().GetTokenUser()

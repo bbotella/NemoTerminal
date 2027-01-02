@@ -16,7 +16,7 @@ The CLI MUST accept `npipe:////./pipe/NAME` and use the same local transport for
 control, data and local network requests. A named pipe on a different host
 MUST be rejected. A client MUST let a local server identify the caller
 without allowing impersonation or delegation. The wire identity MUST be
-`windows_peer` with a SID and the local pipe client PID. It MUST NOT carry
+`windows_peer` over `named_pipe` with a SID and the local pipe client PID. It MUST NOT carry
 synthetic Unix user or group identifiers.
 
 ### WIN-PTY-001 — Terminal

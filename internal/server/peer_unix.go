@@ -21,7 +21,7 @@ func localPrincipal(c net.Conn) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	p := Principal{Kind: "peer", Transport: "unix", Display: fmt.Sprintf("uid %d", uid), UID: uid, GID: gid, PID: pid}
+	p := Principal{Kind: "peer", Transport: localipc.Transport, Display: fmt.Sprintf("uid %d", uid), UID: uid, GID: gid, PID: pid}
 	if addr := uc.RemoteAddr(); addr != nil {
 		p.RemoteAddr = addr.String()
 	}

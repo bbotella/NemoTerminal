@@ -74,9 +74,19 @@ func TestInteropWindows(t *testing.T) {
 				t.Helper()
 				return run(client, append([]string{"-S", started.Endpoint}, args...)...)
 			}
-			if !json.Valid(cli("server", "status", "--json")) {
-				t.Fatal("invalid server status")
+			var status struct {
+				Listeners []struct {
+					Transport, Admission string
+					Primary              bool
+					Addresses            []string
+				}
+				Pairing, Tailscale struct{ State string }
 			}
+			if e := json.Unmarshal(cli("server", "status", "--json"), &status); e != nil || len(status.Listeners) == 0 {
+				t.Fatal("missing server listener", e)
+			}
+			l := status.Listeners[0]
+			t.Logf("listener transport=%q admission=%q primary=%v addresses=%d pairing=%q tailscale=%q", l.Transport, l.Admission, l.Primary, len(l.Addresses), status.Pairing.State, status.Tailscale.State)
 			var who struct {
 				Principal struct {
 					Kind, Transport, SID string
@@ -89,7 +99,7 @@ func TestInteropWindows(t *testing.T) {
 			}
 			p := who.Principal
 			t.Logf("identity kind=%q transport=%q SID=%t PID=%t", p.Kind, p.Transport, p.SID != "", p.PID > 0)
-			if p.Kind != "windows_peer" || p.SID == "" || p.PID <= 0 || p.UID != nil || p.GID != nil {
+			if p.Kind != "windows_peer" || p.Transport != "named_pipe" || p.SID == "" || p.PID <= 0 || p.UID != nil || p.GID != nil {
 				t.Fatal("wrong Windows identity")
 			}
 			cli("new", "studio", "--cwd", work, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")

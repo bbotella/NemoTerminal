@@ -17,6 +17,7 @@ import (
 
 	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 	"github.com/bbotella/NemoTerminal/internal/mesh"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"github.com/bbotella/NemoTerminal/pkg/proto"
 )
 
@@ -103,7 +104,7 @@ func (s *Server) startMesh(ctx context.Context) error {
 func (p Principal) local() bool {
 	// The local listener already matched the UID or SID to its account.
 	return p.UID == os.Getuid() && (p.Kind == "peer" ||
-		p.Kind == "windows_peer" && p.Transport == "npipe" && p.SID != "")
+		p.Kind == "windows_peer" && p.Transport == localipc.Transport && p.SID != "")
 }
 
 func localClient(c *conn) bool {
