@@ -32,4 +32,6 @@
   output stays unchanged. When the host already grants input permission,
   use synthetic samples on both routes with each CLI. Repeat after reattaching.
 - Verify generated archives, notices, build provenance, conformance, the race
-  detector and the documented manual cases.
+  detector and the documented manual cases. Read tar members independently
+  of the host extractor to check that macOS metadata and build-account
+  attributes stay out of packages, also when cross-compiling for Linux.

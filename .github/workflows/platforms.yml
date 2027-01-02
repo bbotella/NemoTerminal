@@ -113,6 +113,7 @@ jobs:
         run: |
           test "$(go env GOARCH)" = '${{ matrix.arch }}'
           tools/release/build.sh 0.11.0-dev.test linux-${{ matrix.arch }} "$RUNNER_TEMP"
+          python3 tools/release/verify-tar.py "$RUNNER_TEMP/nemo-0.11.0-dev.test-linux-${{ matrix.arch }}.tar.gz"
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/nemo-0.11.0-dev.test-linux-${{ matrix.arch }}.tar.gz"
       - name: Verify the pinned reference client and server
         run: |

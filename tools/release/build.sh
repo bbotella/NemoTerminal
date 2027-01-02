@@ -89,7 +89,7 @@ if [ "$GOOS" = windows ]; then
 	# Windows ZIP extractors do not reliably preserve symbolic links.
 	cp "$dir/nemo.exe" "$dir/nemo-open.exe"
 	if command -v zip >/dev/null 2>&1; then
-		(cd "$stage" && zip -q -r "$name.zip" "$name")
+		(cd "$stage" && zip -Xq -r "$name.zip" "$name")
 	else
 		# Stock Windows runners provide Git Bash and PowerShell.
 		# shellcheck disable=SC2016 # PowerShell expands its own variables.
@@ -99,6 +99,15 @@ if [ "$GOOS" = windows ]; then
 	echo "$OUT/$name.zip"
 else
 	ln -s nemo "$dir/nemo-open"
-	tar -C "$stage" -czf "$OUT/$name.tar.gz" "$name"
+	# macOS may add hidden AppleDouble files and extended attributes,
+	# even to a Linux archive. Keep the builder's uid and name out too.
+	if [ "$(uname -s)" = Darwin ]; then
+		set -- /usr/bin/tar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0
+	elif tar --version | grep -q 'GNU tar'; then
+		set -- tar --owner=0 --group=0
+	else
+		set -- tar --uid 0 --gid 0
+	fi
+	COPYFILE_DISABLE=1 "$@" --numeric-owner -C "$stage" -czf "$OUT/$name.tar.gz" "$name"
 	echo "$OUT/$name.tar.gz"
 fi

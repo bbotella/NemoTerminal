@@ -23,6 +23,7 @@ finish() {
 }
 trap finish EXIT
 tools/release/build.sh 0.11.0-dev.test darwin-arm64 "$lab"
+python3 tools/release/verify-tar.py "$lab/nemo-0.11.0-dev.test-darwin-arm64.tar.gz"
 tar -C "$lab" -xzf "$lab/nemo-0.11.0-dev.test-darwin-arm64.tar.gz" --strip-components 1
 [[ -x "$lab/nemo-net" && -x "$TEST_REX_EXE" ]]
 codesign --verify --strict "$lab/nemo"
