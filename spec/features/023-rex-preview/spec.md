@@ -498,3 +498,11 @@ in authorisation. An unnamed Linux peer appears as `@`. On Linux,
 identify a program status owner by the executable name when available,
 including when reached through a symlink. Retain the process name fallback
 when procfs restricts access.
+
+### MEDIA-SILENT-001 — Speaker data and WAV duration
+
+The Linux speaker MUST suppress wholly silent PCM buffers, preserve
+silence within a nonempty audio buffer and relay short stereo buffers
+without waiting for 20 ms of data. Recording time is a wall-clock limit.
+Finalize the WAV header and displayed duration from received stereo samples.
+A quiet stream can produce a 44-byte WAV file with no sample data.

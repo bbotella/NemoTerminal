@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -266,13 +267,35 @@ func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block
 	drained := ws.CloseRead(ctx)
 	done := context.AfterFunc(drained, cancel)
 	defer done()
-	frame := make([]byte, 3840) // 20ms at 48k stereo
+	_ = relaySpeaker(f, func(samples []byte) error {
+		return ws.Write(ctx, websocket.MessageBinary, samples)
+	})
+}
+
+// A virtual output can supply continuous silence even when no program is
+// playing. Suppress only complete silent buffers. The partial stereo sample
+// carried to the next read can be at most three bytes long.
+func relaySpeaker(r io.Reader, send func([]byte) error) error {
+	var buf, silence [3840]byte // up to 20 ms of 48 kHz stereo
+	pending := 0
 	for {
-		if _, e := io.ReadFull(f, frame); e != nil {
-			return
+		n, err := r.Read(buf[pending:])
+		n += pending
+		complete := n - n%4
+		if !bytes.Equal(buf[:complete], silence[:complete]) {
+			if e := send(buf[:complete]); e != nil {
+				return e
+			}
 		}
-		if e := ws.Write(ctx, websocket.MessageBinary, frame); e != nil {
-			return
+		pending = copy(buf[:], buf[complete:n])
+		if err == io.EOF {
+			if pending != 0 {
+				return io.ErrUnexpectedEOF
+			}
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 	}
 }

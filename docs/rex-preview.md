@@ -161,6 +161,12 @@ under the server account. Only install code you trust.
   on Linux needs a PulseAudio-compatible server and `pactl`. The macOS virtual
   audio driver is unavailable in nemo.
 
+For a session with an audio block, check `nemo speaker status -s lab` before
+recording. The duration in `nemo speaker record -s lab --duration 5s lab.wav`
+sets a time limit. The virtual speaker skips silent buffers, so five seconds
+of wall time can produce a shorter WAV file. Recording never replaces an
+existing file.
+
 When you have finished with the example, use `nemo kill lab` to close the test
 session and its panes. Remove the example declaration and binding from `init.lua`
 if you no longer want the plugin.

@@ -4,8 +4,9 @@
 package server
 
 import (
-	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 	"testing"
+
+	"github.com/bbotella/NemoTerminal/internal/devicepolicy"
 )
 
 // covers: CLI-POLICY-001

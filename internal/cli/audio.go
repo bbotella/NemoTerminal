@@ -160,10 +160,11 @@ func newAudioCmd(g *globals, mic bool) *cobra.Command {
 					return e
 				}
 				defer dc.Close()
-				if e := receiveSamples(ctx, dc.WS(), args[0], duration); e != nil {
+				n, e := receiveSamples(ctx, dc.WS(), args[0], duration)
+				if e != nil {
 					return e
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "Saved %.1fs to %s.\n", duration.Seconds(), safe(args[0]))
+				fmt.Fprintf(cmd.OutOrStdout(), "Saved %.1fs to %s.\n", float64(n)/(48000*4), safe(args[0]))
 				return nil
 			}, nil, nil
 		}, true)
@@ -263,56 +264,59 @@ func sendSamples(ctx context.Context, ws *websocket.Conn, r io.Reader) (int64, e
 	}
 }
 
-func receiveSamples(ctx context.Context, ws *websocket.Conn, path string, duration time.Duration) error {
+type audioFrameReader interface {
+	Read(context.Context) (websocket.MessageType, []byte, error)
+}
+
+// The recording deadline bounds wall time. The speaker can omit silent
+// buffers, so only received samples contribute to a recording's duration.
+func receiveSamples(ctx context.Context, ws audioFrameReader, path string, duration time.Duration) (int64, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ok := false
 	defer func() {
-		_ = f.Close()
 		if !ok {
+			_ = f.Close()
 			_ = os.Remove(path)
 		}
 	}()
-	left := int64(duration) * 48000 / int64(time.Second) * 4
-	if _, err = f.Write(wavHeader(48000, 2, uint32(left))); err != nil {
-		return err
+	if _, err = f.Write(wavHeader(48000, 2, 0)); err != nil {
+		return 0, err
 	}
 	live, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
-	for left > 0 {
+	var size int64
+	for {
 		kind, b, e := ws.Read(live)
-		if live.Err() == context.DeadlineExceeded && ctx.Err() == nil {
-			break
-		}
 		if e != nil {
-			return e
+			if live.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+				break
+			}
+			return 0, e
 		}
 		if kind != websocket.MessageBinary || len(b)%4 != 0 {
-			return fmt.Errorf("invalid stereo PCM frame")
+			return 0, fmt.Errorf("invalid stereo PCM frame")
 		}
 		if len(b) == 0 {
 			break
 		}
-		n, e := f.Write(b[:min(int64(len(b)), left)])
+		if size+int64(len(b)) > 1<<32-1-36 {
+			return 0, fmt.Errorf("recording exceeds WAV size limit")
+		}
+		n, e := f.Write(b)
 		if e != nil {
-			return e
+			return 0, e
 		}
-		left -= int64(n)
+		size += int64(n)
 	}
-	// A silent virtual sink need not emit a frame until playback begins.
-	if left > 0 {
-		pos, e := f.Seek(0, io.SeekCurrent)
-		if e != nil {
-			return e
-		}
-		if err = f.Truncate(pos + left); err != nil {
-			return err
-		}
+	if _, err = f.WriteAt(wavHeader(48000, 2, uint32(size)), 0); err != nil {
+		return 0, err
 	}
-	if err = f.Close(); err == nil {
-		ok = true
+	if err = f.Close(); err != nil {
+		return 0, err
 	}
-	return err
+	ok = true
+	return size, nil
 }

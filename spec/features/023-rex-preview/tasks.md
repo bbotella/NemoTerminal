@@ -127,3 +127,7 @@ explicit and pre-preview responses.
 
 - SRV-UNIX-001 — Check server.whoami and layout snapshots against both servers on
 Linux. Run a process through a symlink and check its owner name.
+
+- MEDIA-SILENT-001 — Exercise short and split samples, silence between packets and a mixed
+packet. Check lengths, no replacement of existing files and cleanup on error.
+Use both CLI/server combinations against isolated synthetic Linux pipes.
