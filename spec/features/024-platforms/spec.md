@@ -14,7 +14,8 @@ servers of the same account. The pipe MUST reject network clients, grant access
 only to its owner and the operating system, and fail if it is already in use.
 The CLI MUST accept `npipe:////./pipe/NAME` and use the same local transport for
 control, data and local network requests. A named pipe on a different host
-MUST be rejected.
+MUST be rejected. A client MUST let a local server identify the caller
+without allowing impersonation or delegation.
 
 ### WIN-PTY-001 — Terminal
 

@@ -97,7 +97,10 @@ func Dial(ctx context.Context, path string) (net.Conn, error) {
 	if !ValidPipe(path) {
 		return nil, errors.New("expected a local named pipe")
 	}
-	c, err := winio.DialPipeContext(ctx, path)
+	// A Rex server checks the calling SID when opening the WebSocket.
+	// The winio default makes the client anonymous. Identification lets the
+	// server query that identity but not execute operations on its behalf.
+	c, err := winio.DialPipeAccessImpLevel(ctx, path, windows.GENERIC_READ|windows.GENERIC_WRITE, winio.PipeImpLevelIdentification)
 	if err != nil {
 		return nil, err
 	}
