@@ -76,7 +76,11 @@ func networkFixture(t *testing.T, target string) (*testServer, clientcore.Endpoi
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	path := filepath.Join(home, ".config", "rex", "net", "rex-net-demo")
+	// CI and desktop sessions can set this independently of HOME.
+	// Keep both discovery and installation inside this test's directory.
+	config := filepath.Join(home, ".config")
+	t.Setenv("XDG_CONFIG_HOME", config)
+	path := filepath.Join(config, "rex", "net", "rex-net-demo")
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		t.Fatal(e)
 	}
