@@ -388,7 +388,7 @@ func (s *Server) mStatus(c *conn, _ json.RawMessage) (any, *proto.Error) {
 	policy := s.devicePolicy
 	preview := c != nil && c.revision > 31
 	s.mu.Unlock()
-	out := o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", "unix", "admission", "peer_credentials", "primary", true)})
+	out := o("pid", os.Getpid(), "instance_id", s.instanceID, "host_id", s.hostID, "started_at", s.startedAt.Format(time.RFC3339Nano), "exit_empty", s.cfg.ExitEmpty, "session_count", n, "tailscale", o("state", "disabled", "allow_tailnet_members", false), "pairing", o("state", "off"), "api_revision", proto.APIRevision, "config", o("generation", 1, "hash", s.configHash), "listeners", []any{o("endpoint", s.endpoint.String(), "addresses", []string{s.endpoint.Address}, "transport", s.endpoint.Network, "admission", "peer_credentials", "primary", true)})
 	if preview {
 		if policy.Managed {
 			out = append(out, kv{"device_policy", policy})

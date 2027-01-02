@@ -6,6 +6,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func (g *globals) hostLabels(parent context.Context, prefix, suffix string) []st
 	}
 	home, err := g.home()
 	// Never start a local server or make a remote connection for Tab.
-	if err != nil || home.ep.Network != "unix" {
+	if err != nil || home.ep.Network != localipc.Network {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(parent, 350*time.Millisecond)

@@ -3,6 +3,7 @@ module github.com/bbotella/NemoTerminal
 go 1.27.5
 
 require (
+	github.com/Microsoft/go-winio v0.6.4
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4
 	github.com/charmbracelet/x/ansi v0.12.1

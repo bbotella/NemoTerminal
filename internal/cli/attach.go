@@ -95,8 +95,7 @@ func attachBlock(cmd *cobra.Command, g *globals, sess, blk string) error {
 	}
 	resize()
 	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
+	defer watchResize(winch)()
 	// A hang-up (Ghostty closing the tab or surface) or a termination
 	// request ends the attach cleanly, so the server sees the client leave
 	// rather than lose its connection (ATTACH-HUP-001).

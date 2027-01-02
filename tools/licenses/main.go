@@ -111,7 +111,7 @@ func defaultCache() string {
 
 func collect(tags, cache, libc string) ([]component, error) {
 	comps := map[string]component{}
-	for _, goos := range []string{"darwin", "linux"} {
+	for _, goos := range []string{"darwin", "linux", "windows"} {
 		mods, err := goModules(tags, goos)
 		if err != nil {
 			return nil, err

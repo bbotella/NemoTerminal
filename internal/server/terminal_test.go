@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,8 +17,7 @@ import (
 
 // processExists reports whether pid names a process (a zombie counts).
 func processExists(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return osutil.Alive(pid)
 }
 
 // TestPTYCloseRace is a regression test: under -race it failed when a

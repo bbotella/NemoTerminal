@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/pprof"
-	"syscall"
 )
 
 // startProfiles starts a CPU profile into cpu and arranges a heap profile
@@ -38,8 +37,7 @@ func startProfiles(cpu, mem string) (func(), error) {
 		}
 	}
 	usr1 := make(chan os.Signal, 1)
-	if mem != "" {
-		signal.Notify(usr1, syscall.SIGUSR1)
+	if mem != "" && heapSignal(usr1) {
 		go func() {
 			for range usr1 {
 				writeHeap()
@@ -48,6 +46,7 @@ func startProfiles(cpu, mem string) (func(), error) {
 	}
 	return func() {
 		signal.Stop(usr1)
+		close(usr1)
 		if cf != nil {
 			pprof.StopCPUProfile()
 			cf.Close()

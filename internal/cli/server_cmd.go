@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -34,6 +35,7 @@ func newServerCmd(g *globals) *cobra.Command {
 // (CLI-START-001).
 func newServerStartCmd(g *globals) *cobra.Command {
 	var asJSON, exitEmpty, restore, noFS bool
+	var extraEnv []string
 	var stateDir, config, logLevel string
 	c := &cobra.Command{
 		Use:   "start",
@@ -66,7 +68,11 @@ func newServerStartCmd(g *globals) *cobra.Command {
 						args = append(args, "--"+name+"="+fl.Value.String())
 					}
 				}
-				child, launchErr := startDetachedServer(args...)
+				extra, envErr := extraVariables(extraEnv)
+				if envErr != nil {
+					return envErr
+				}
+				child, launchErr := startDetachedEnv(extra, args...)
 				if launchErr != nil {
 					return exitErr(1, fmt.Errorf("starting server: %w", launchErr))
 				}
@@ -98,6 +104,9 @@ func newServerStartCmd(g *globals) *cobra.Command {
 		},
 	}
 	f := c.Flags()
+	if runtime.GOOS == "windows" {
+		f.StringArrayVar(&extraEnv, "env", nil, "pass NAME or NAME=value to a new background server")
+	}
 	f.BoolVar(&asJSON, "json", false, "write the server's status as JSON, with \"started\" saying whether this command started it")
 	f.StringVar(&stateDir, "state-dir", "", "for a new server: keep saved sessions and other server files under DIR")
 	f.StringVar(&config, "config", "", "for a new server: load init.lua from PATH")
@@ -141,7 +150,10 @@ func newServerRunCmd(g *globals) *cobra.Command {
 					logger.Warn("could not enable on-demand files for terminals", "err", err)
 				}
 			}
-			term := terminfo.Decide(terminfo.FromOS())
+			term := terminfo.Decision{Term: "xterm-256color", Reason: "Windows ConPTY"}
+			if runtime.GOOS != "windows" {
+				term = terminfo.Decide(terminfo.FromOS())
+			}
 			if term.TimedOut {
 				logger.Warn("terminal type for new panes: ssh was too slow to answer", "term", term.Term, "reason", term.Reason)
 			} else {

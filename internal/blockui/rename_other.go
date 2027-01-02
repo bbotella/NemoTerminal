@@ -1,7 +1,7 @@
 // Copyright 2027 The nemo Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package blockui
 

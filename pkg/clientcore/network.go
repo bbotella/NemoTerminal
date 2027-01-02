@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"net"
 	"net/http"
@@ -48,8 +49,7 @@ func dialNetwork(ctx context.Context, ep Endpoint) (net.Conn, error) {
 	if err := CheckSocketPath(ep.NetworkSocket); err != nil {
 		return nil, err
 	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", ep.NetworkSocket)
+	conn, err := localipc.Dial(ctx, ep.NetworkSocket)
 	if err != nil {
 		return nil, err
 	}

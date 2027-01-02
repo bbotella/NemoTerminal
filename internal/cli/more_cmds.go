@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"os"
 	"path/filepath"
@@ -116,7 +117,7 @@ func notImplementedCmd(use, short string) *cobra.Command {
 func noServerError(ep clientcore.Endpoint, isDefault, autostartOff bool, err error) error {
 	// EINVAL is what connect gives for a path too long for a socket.
 	tooLong := errors.Is(err, clientcore.ErrSocketPathTooLong)
-	if ep.Network != "unix" || !(tooLong || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EINVAL)) {
+	if ep.Network != localipc.Network || !(tooLong || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EINVAL)) {
 		return err
 	}
 	switch {

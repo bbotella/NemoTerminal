@@ -153,7 +153,7 @@ func startProc(argv []string, o execOptions, onChunk func(stream int, data []byt
 			}
 		}
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareProc(cmd)
 	p := &proc{cmd: cmd, done: make(chan struct{}), detach: o.detach}
 	switch {
 	case o.keepIn:
@@ -218,14 +218,7 @@ func (p *proc) kill(sig syscall.Signal) {
 	if p.cmd.Process == nil {
 		return
 	}
-	signal := func(signal syscall.Signal) {
-		if attr := p.cmd.SysProcAttr; attr != nil && attr.Setpgid {
-			if err := syscall.Kill(-p.cmd.Process.Pid, signal); err == nil {
-				return
-			}
-		}
-		_ = p.cmd.Process.Signal(signal)
-	}
+	signal := func(s syscall.Signal) { signalProc(p.cmd, s) }
 	signal(sig)
 	if sig == syscall.SIGKILL {
 		return
@@ -276,12 +269,6 @@ func (p *proc) result(L *lua.LState) *lua.LTable {
 	}
 	t.RawSetString("ok", lua.LBool(code == 0 && !timedOut))
 	return t
-}
-
-var signalNames = map[syscall.Signal]string{
-	syscall.SIGHUP: "SIGHUP", syscall.SIGINT: "SIGINT", syscall.SIGQUIT: "SIGQUIT", syscall.SIGKILL: "SIGKILL",
-	syscall.SIGTERM: "SIGTERM", syscall.SIGUSR1: "SIGUSR1", syscall.SIGUSR2: "SIGUSR2", syscall.SIGPIPE: "SIGPIPE",
-	syscall.SIGABRT: "SIGABRT", syscall.SIGALRM: "SIGALRM", syscall.SIGSEGV: "SIGSEGV",
 }
 
 func signalName(s syscall.Signal) string {

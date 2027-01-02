@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/internal/blockplugin"
@@ -120,19 +119,8 @@ func helperProgram(name string) string {
 		}
 		dirs = append(dirs, filepath.Join(base, "nemo", "net"), filepath.Join(base, "rex", "net"))
 	}
-	installed := func(path string, dir bool) bool {
-		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm()&0022 != 0 || info.IsDir() != dir {
-			return false
-		}
-		attrs, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || attrs.Uid != 0 && int(attrs.Uid) != os.Getuid() {
-			return false
-		}
-		return dir || info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
-	}
 	for _, dir := range dirs {
-		candidate := filepath.Join(dir, "rex-net-"+name)
+		candidate := filepath.Join(dir, "rex-net-"+name+executableExt)
 		if installed(dir, true) && installed(candidate, false) {
 			return candidate
 		}

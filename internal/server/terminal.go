@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,7 +61,7 @@ type termBlock struct {
 	srv       *Server
 	block     *Block
 	cmd       *exec.Cmd
-	ptmx      *os.File
+	ptmx      *terminalDevice
 	// tty is the server's own handle on the program's side of the PTY,
 	// kept until the program's last output has been read (pty.go).
 	tty     *os.File
@@ -169,7 +170,7 @@ func (s *Server) startTerminal(b *Block, sess *Session, opts TerminalOptions) er
 	env := s.childEnv(b, sess, opts.Env, t.token, pwd)
 	pathEnv := ""
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+		if k, v, ok := strings.Cut(kv, "="); ok && envKey(k) == "PATH" {
 			pathEnv = v // the last one wins, as for the program
 		}
 	}
@@ -223,6 +224,9 @@ const fishRunScript = `exec $argv`
 // such as /bin/sh, the name of the file it points to. It is "" for a shell
 // nemo cannot hand a command to safely (csh, tcsh, elvish, ...).
 func shellKind(path string) string {
+	if runtime.GOOS == "windows" {
+		return windowsShellKind(path)
+	}
 	if k := shellKinds[strings.TrimPrefix(baseName(path), "-")]; k != "" {
 		if k == "nu" && !nativeNu(path) {
 			return ""
@@ -254,6 +258,9 @@ func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) 
 		return "", nil, "", errors.New("shell options: interactive is only for a command started through a shell")
 	}
 	shell := opts.Shell
+	if runtime.GOOS == "windows" {
+		return windowsSpawn(opts, lookPath)
+	}
 	if shell == "" {
 		if shell = os.Getenv("SHELL"); shell == "" {
 			shell = "/bin/sh"
@@ -326,10 +333,16 @@ func spawnArgsWith(opts TerminalOptions, lookPath func(string) (string, error)) 
 // symbolic link then goes up from where the link leads, as the kernel
 // resolves it, not lexically (TERM-SPAWN-001, observed).
 func joinRaw(dir, rel string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(dir, rel)
+	}
 	return strings.TrimSuffix(dir, "/") + "/" + rel
 }
 
 func lookPathIn(name, dir, pathEnv string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return windowsLookPath(name, dir, pathEnv, os.Getenv("PATHEXT"))
+	}
 	if strings.Contains(name, "/") {
 		// A relative name must exist at the cleaned path, but runs as
 		// given from the directory, so the kernel resolves a ".." after a
@@ -368,7 +381,7 @@ func executable(p string) error {
 	if fi.IsDir() {
 		return syscall.EISDIR
 	}
-	if fi.Mode()&0o111 == 0 {
+	if runtime.GOOS != "windows" && fi.Mode()&0o111 == 0 {
 		return syscall.EACCES
 	}
 	return nil
@@ -392,6 +405,9 @@ func creationError(flavor string, err error) *proto.Error {
 }
 
 func baseName(p string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Base(p)
+	}
 	if i := strings.LastIndexByte(p, '/'); i >= 0 {
 		return p[i+1:]
 	}
@@ -411,6 +427,7 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 	}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
+		k = envKey(k)
 		// The terminal-type override is kept, so a server started inside
 		// a pane makes the same choice (TI-PICK-003).
 		if (strings.HasPrefix(k, "REX_") || strings.HasPrefix(k, "NEMO_")) && k != "REX_TERM" && k != "NEMO_TERM" && k != "REX_APP" && k != "NEMO_APP" ||
@@ -433,7 +450,7 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 	for k, v := range extra {
 		// PWD names the directory the program starts in, whatever the
 		// client sends (TERM-ENV-001, observed).
-		if reservedEnv(k) || k == "PWD" && dir != "" {
+		if reservedEnv(k) || envKey(k) == "PWD" && dir != "" || strings.ContainsAny(k, "=\x00") || k == "" {
 			continue
 		}
 		env = append(env, k+"="+v)
@@ -462,8 +479,14 @@ func (s *Server) childEnv(b *Block, sess *Session, extra map[string]string, toke
 	return env
 }
 
+func envKey(key string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
+}
 func reservedEnv(k string) bool {
-	switch k {
+	switch envKey(k) {
 	case "REX_BLOCK", "NEMO_BLOCK", "REX_SESSION", "NEMO_SESSION", "REX_SERVER", "NEMO_SERVER", resume.EnvToken,
 		"TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION":
 		return true
@@ -738,20 +761,7 @@ func (t *termBlock) kill() {
 		// end now, and no new one registers while the engine closes
 		// (DATA-TERM-007).
 		t.endRexStreams(closeBlockClosed, reasonBlockClosed)
-		pid := t.cmd.Process.Pid
-		select {
-		case <-t.procDone:
-		default:
-			_ = syscall.Kill(-pid, syscall.SIGHUP)
-			go func() {
-				select {
-				case <-t.procDone:
-				case <-time.After(killGrace):
-					_ = syscall.Kill(-pid, syscall.SIGKILL)
-					_ = syscall.Kill(pid, syscall.SIGKILL)
-				}
-			}()
-		}
+		t.endProgram()
 		t.closePTY()
 		go t.vt.Close()
 	})
@@ -842,7 +852,7 @@ func (t *termBlock) resizeThen(cols, rows int, between func()) {
 	if t.ptmx != nil {
 		t.fdMu.RLock()
 		if !t.fdClosed {
-			_ = pty.Setsize(t.ptmx, winsize(cols, rows, cw, ch))
+			_ = resizePTY(t.ptmx, winsize(cols, rows, cw, ch))
 		}
 		t.fdMu.RUnlock()
 	}

@@ -5,12 +5,13 @@ package server
 
 import (
 	"bytes"
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	nlua "github.com/bbotella/NemoTerminal/internal/lua"
@@ -197,6 +198,9 @@ func (t *termBlock) inspectOwner(pid int, reported []string, cwd string) *resume
 
 func isShell(name string) bool {
 	name = strings.TrimPrefix(filepath.Base(name), "-")
+	if runtime.GOOS == "windows" && windowsShellKind(name) != "" {
+		return true
+	}
 	_, ok := shellKinds[name]
 	return ok
 }
@@ -219,7 +223,7 @@ func (t *termBlock) watchOwner(pid int) {
 			return // the pane ended: its records go with it, or the server is stopping
 		case <-tick.C:
 		}
-		if err := syscall.Kill(pid, 0); err == nil || err == syscall.EPERM {
+		if osutil.Alive(pid) {
 			st := t.rs()
 			st.mu.Lock()
 			_, ok := st.store.Get(pid)
@@ -526,6 +530,9 @@ func (s *Server) startResumes(list []*pendingResume) {
 
 // shellLine quotes argv for the shell kind (RESUME-SRV-004).
 func shellLine(kind string, argv []string) string {
+	if kind == "powershell" || kind == "cmd" {
+		return windowsShellLine(kind, argv)
+	}
 	if kind == "nu" {
 		return "^" + nuWords(argv)
 	}

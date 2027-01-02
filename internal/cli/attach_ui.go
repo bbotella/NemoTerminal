@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"os"
 	"os/signal"
 	"syscall"
@@ -67,8 +68,7 @@ func attachUI(cmd *cobra.Command, g *globals, sess string) error {
 
 	resize := make(chan [2]int, 1)
 	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
+	defer watchResize(winch)()
 	go func() {
 		for range winch {
 			if w, h, err := term.GetSize(int(out.Fd())); err == nil {
@@ -193,9 +193,5 @@ func uiServerKey(g *globals) string {
 
 // processAlive reports whether a process pid runs; 0 is none.
 func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return osutil.Alive(pid)
 }

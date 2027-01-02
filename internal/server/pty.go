@@ -1,15 +1,22 @@
 // Copyright 2026 The nemo Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build !windows
+
 package server
 
 import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 )
+
+type terminalDevice = os.File
+
+func resizePTY(dev *terminalDevice, size *pty.Winsize) error { return pty.Setsize(dev, size) }
 
 // startPTY starts cmd on a new PTY of size ws, in a session of its own with
 // the PTY as its controlling terminal, and returns both of the PTY's ends:
@@ -54,4 +61,21 @@ func (t *termBlock) closeTTY() {
 			_ = t.tty.Close()
 		}
 	})
+}
+
+func (t *termBlock) endProgram() {
+	pid := t.cmd.Process.Pid
+	select {
+	case <-t.procDone:
+	default:
+		_ = syscall.Kill(-pid, syscall.SIGHUP)
+		go func() {
+			select {
+			case <-t.procDone:
+			case <-time.After(killGrace):
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}()
+	}
 }

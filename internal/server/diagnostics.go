@@ -12,9 +12,6 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"slices"
-	"strconv"
-	"strings"
-	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -167,9 +164,8 @@ func (s *Server) mDiagnostics(_ *conn, raw json.RawMessage) (any, *proto.Error) 
 	d["counts"] = counts
 	limits := o("sessions", s.sessionLimit(), "blocks", serverBlockLimit,
 		"windows_per_session", s.windowLimit(), "panes_per_window", s.paneLimit())
-	var lim syscall.Rlimit
-	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim) == nil {
-		limits = append(limits, kv{"open_files", lim.Cur})
+	if n, ok := openFileLimit(); ok {
+		limits = append(limits, kv{"open_files", n})
 	}
 	d["limits"] = limits
 	state := "ok"
@@ -248,45 +244,6 @@ func runtimeStats() (map[string]any, obj) {
 		"heap_live_bytes", r["/gc/heap/live:bytes"], "heap_goal_bytes", r["/gc/heap/goal:bytes"],
 		"gc_cycles", r["/gc/cycles/total:gc-cycles"], "gc_percent", r["/gc/gogc:percent"], "gc_cpu_seconds", r["/cpu/classes/gc/total:cpu-seconds"])
 }
-
-func processStats() obj {
-	var u syscall.Rusage
-	if syscall.Getrusage(syscall.RUSAGE_SELF, &u) != nil {
-		return nil
-	}
-	peak := u.Maxrss
-	if runtime.GOOS != "darwin" {
-		peak *= 1024
-	}
-	p := o("cpu_user_us", u.Utime.Nano()/1000, "cpu_system_us", u.Stime.Nano()/1000, "peak_rss_bytes", peak)
-	dir := "/dev/fd"
-	if runtime.GOOS == "linux" {
-		dir = "/proc/self/fd"
-		if tasks, e := os.ReadDir("/proc/self/task"); e == nil {
-			p = append(p, kv{"threads", len(tasks)})
-		}
-		if data, err := os.ReadFile("/proc/self/statm"); err == nil {
-			fields := strings.Fields(string(data))
-			if len(fields) > 1 {
-				v, _ := strconv.ParseUint(fields[0], 10, 64)
-				r, _ := strconv.ParseUint(fields[1], 10, 64)
-				pg := uint64(os.Getpagesize())
-				p = append(p, o("virtual_bytes", v*pg, "rss_bytes", r*pg, "memory_bytes", r*pg, "memory_kind", "rss")...)
-			}
-		}
-	}
-	if files, err := os.ReadDir(dir); err == nil {
-		p = append(p, kv{"open_files", max(0, len(files)-1)})
-	}
-	if nativeProcessStats != nil {
-		p = append(p, nativeProcessStats(peak)...)
-	} else {
-		p = append(p, kv{"peak_memory_bytes", peak})
-	}
-	return p
-}
-
-var nativeProcessStats func(int64) obj
 
 func goroutineStats(top int) map[string]any {
 	var records []runtime.StackRecord

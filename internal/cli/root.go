@@ -11,13 +11,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/clientcore"
@@ -173,6 +173,9 @@ func defaultRuntimeDir() string {
 	if runtime.GOOS == "darwin" {
 		return filepath.Join(home, "Library", "Application Support", "nemo")
 	}
+	if runtime.GOOS == "windows" {
+		return windowsRoot()
+	}
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
 		return filepath.Join(d, "nemo")
 	}
@@ -181,7 +184,11 @@ func defaultRuntimeDir() string {
 
 // defaultEndpoint implements SRV-LISTEN-001.
 func defaultEndpoint() clientcore.Endpoint {
-	return clientcore.Endpoint{Network: "unix", Address: filepath.Join(defaultRuntimeDir(), "server.sock")}
+	dir := defaultRuntimeDir()
+	if localipc.Network == "npipe" {
+		dir = env("RUNTIME_DIR")
+	}
+	return clientcore.Endpoint{Network: localipc.Network, Address: localipc.Address(dir)}
 }
 
 func defaultStateDir() string {
@@ -192,15 +199,30 @@ func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
 		return filepath.Join(home, "Library", "Application Support", "nemo", "state")
 	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(windowsRoot(), "state")
+	}
 	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
 		return filepath.Join(d, "nemo")
 	}
 	return filepath.Join(home, ".local", "state", "nemo")
 }
 
+func windowsRoot() string {
+	d, err := os.UserCacheDir()
+	if err != nil {
+		home, _ := os.UserHomeDir()
+		d = filepath.Join(home, "AppData", "Local")
+	}
+	return filepath.Join(d, "nemo")
+}
+
 func defaultConfigPath() string {
 	if p := env("CONFIG"); p != "" {
 		return p
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(windowsRoot(), "init.lua")
 	}
 	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
 		return filepath.Join(d, "nemo", "init.lua")
@@ -323,6 +345,9 @@ type serverLaunch struct {
 // startDetachedServer runs "nemo server run" in its own session, logging to
 // the state directory.
 func startDetachedServer(runArgs ...string) (*serverLaunch, error) {
+	return startDetachedEnv(nil, runArgs...)
+}
+func startDetachedEnv(extra []string, runArgs ...string) (*serverLaunch, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -338,15 +363,15 @@ func startDetachedServer(runArgs ...string) (*serverLaunch, error) {
 	defer logf.Close()
 	cmd := exec.Command(self, append([]string{"server", "run"}, runArgs...)...)
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+
 	// A relative --cwd is taken from the server's working directory
 	// (TERM-SPAWN-001): start it in the home directory, not wherever this
 	// command happened to run.
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
-	cmd.Env = serverLaunchEnv()
-	if err := cmd.Start(); err != nil {
+	cmd.Env = append(serverLaunchEnv(), extra...)
+	if err := launchDetached(cmd); err != nil {
 		return nil, err
 	}
 	exited := make(chan error, 1)
@@ -360,6 +385,12 @@ func serverLaunchEnv() []string {
 	var result []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			k = strings.ToUpper(k)
+			if !passWindowsVar(k) {
+				continue
+			}
+		}
 		switch k {
 		case "NEMO_BLOCK", "NEMO_SESSION", "NEMO_SERVER", "NEMO_CLIENT",
 			"NEMO_RUNTIME_DIR", "NEMO_STATE_DIR", "NEMO_CONFIG", "NEMO_BROWSER", "NEMO_APP", "NEMO_TERM":

@@ -143,7 +143,7 @@ func (x fileCall) run(ctx context.Context) (any, error) {
 		}
 		return filepath.EvalSymlinks(abs)
 	case "list":
-		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
+		f, err := clientcore.OpenDir(path)
 		if err != nil {
 			return nil, err
 		}

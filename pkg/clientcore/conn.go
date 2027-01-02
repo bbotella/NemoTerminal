@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,7 +26,7 @@ import (
 
 // Endpoint is a parsed server address.
 type Endpoint struct {
-	Network       string // "unix", "ssh" or "plugin"
+	Network       string // "unix", "npipe", "ssh" or "plugin"
 	NetworkSocket string // local server socket for a custom network
 	Address       string // socket path; for ssh, ssh://[USER@]HOST[:PORT]
 	Socket        string // ssh: the far server's socket, when the address names one
@@ -37,6 +38,9 @@ type Endpoint struct {
 }
 
 func (e Endpoint) String() string {
+	if e.Network == "npipe" {
+		return localipc.Scheme + strings.TrimPrefix(e.Address, localipc.PipePrefix)
+	}
 	if e.Network == "plugin" {
 		return e.Address
 	}
@@ -49,6 +53,16 @@ func (e Endpoint) String() string {
 // ParseEndpoint accepts "unix://PATH" (percent-encoded), a bare path, or
 // "ssh://[USER@]HOST[:PORT][/SOCKET]" (SSH-ADDR-001).
 func ParseEndpoint(s string) (Endpoint, error) {
+	if strings.HasPrefix(s, localipc.Scheme) || strings.HasPrefix(s, localipc.PipePrefix) {
+		path := s
+		if name, ok := strings.CutPrefix(s, localipc.Scheme); ok {
+			path = localipc.PipePrefix + name
+		}
+		if !localipc.ValidPipe(path) {
+			return Endpoint{}, fmt.Errorf("invalid local pipe endpoint %q", s)
+		}
+		return Endpoint{Network: "npipe", Address: path}, nil
+	}
 	if strings.HasPrefix(s, "ssh://") {
 		return parseSSH(s)
 	}
@@ -198,6 +212,12 @@ func dialWS(ctx context.Context, ep Endpoint, path, subprotocol string) (*websoc
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			if ep.Network == "plugin" {
 				return dialNetwork(ctx, ep)
+			}
+			if ep.Network == "npipe" {
+				if localipc.Network != "npipe" {
+					return nil, fmt.Errorf("named pipes require Windows")
+				}
+				return localipc.Dial(ctx, ep.Address)
 			}
 			var d net.Dialer
 			c, err := d.DialContext(ctx, ep.Network, ep.Address)

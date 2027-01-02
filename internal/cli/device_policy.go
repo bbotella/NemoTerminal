@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"io"
 	"os"
 	"slices"
@@ -30,7 +31,7 @@ func (g *globals) checkPolicy(ctx context.Context, want devicepolicy.Policy) (*p
 	if err != nil {
 		return nil, err
 	}
-	if ep.Network != "unix" {
+	if ep.Network != localipc.Network {
 		return nil, fmt.Errorf("device-policy --check requires a local socket")
 	}
 	out := &policyCheck{Endpoint: ep.String(), Problems: []string{}}
@@ -71,7 +72,7 @@ func (g *globals) checkPolicy(ctx context.Context, want devicepolicy.Policy) (*p
 		out.Problems = append(out.Problems, "server has not applied the current policy")
 	}
 	for _, l := range status.Listeners {
-		if l.Transport == "unix" {
+		if l.Transport == localipc.Network {
 			continue
 		}
 		if !want.Remote.Allowed || !want.Anonymous.Allowed && l.Admission == "anonymous" || !want.Tailscale.Allowed && strings.HasPrefix(l.Transport, "tail") {

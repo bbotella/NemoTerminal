@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -153,7 +154,7 @@ func (g *remoteSession) connect(ctx context.Context) (*clientcore.Conn, *proto.E
 		if ep.Network == "plugin" {
 			ep.NetworkSocket = s.endpoint.Address
 		}
-		if ep.Network == "unix" && ep.Address == s.endpoint.Address {
+		if ep.Network == localipc.Network && ep.Address == s.endpoint.Address {
 			return nil, proto.Errorf("conflict", "host %q is this server", h.label)
 		}
 		peer, err := clientcore.Dial(ctx, ep, clientcore.DefaultClientInfo(s.cfg.Version))

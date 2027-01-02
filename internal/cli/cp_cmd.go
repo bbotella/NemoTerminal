@@ -45,7 +45,7 @@ func (g *globals) splitCpArgs(ctx context.Context, args []string) ([]cpArg, erro
 			continue
 		}
 		j := strings.Index(a, ":")
-		if j <= 0 || strings.ContainsAny(a[:j], `/\`) {
+		if j <= 0 || filepath.VolumeName(a) != "" || strings.ContainsAny(a[:j], `/\`) {
 			continue
 		}
 		if labels == nil {

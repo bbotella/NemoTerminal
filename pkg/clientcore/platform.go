@@ -6,6 +6,7 @@ package clientcore
 import (
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"runtime"
 )
 
@@ -37,6 +38,9 @@ func MaxSocketPath() int {
 // CheckSocketPath refuses a socket path the system cannot bind or connect
 // to because it is too long, naming both lengths (CLI-CONN-003).
 func CheckSocketPath(path string) error {
+	if localipc.Network == "npipe" && localipc.ValidPipe(path) {
+		return nil
+	}
 	if max := MaxSocketPath(); len(path) > max {
 		return fmt.Errorf("%w: %s is %d bytes, and this system allows at most %d",
 			ErrSocketPathTooLong, path, len(path), max)

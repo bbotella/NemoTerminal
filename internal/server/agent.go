@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 )
 
 // agentLinks keeps the symbolic links that give every terminal its own
@@ -54,7 +53,7 @@ func newAgentLinks(runtimeDir, endpoint, ambient string) (*agentLinks, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+	if !fi.IsDir() || !ownAgentDir(dir, fi) {
 		return nil, fmt.Errorf("%s must be a directory of this account's", dir)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {

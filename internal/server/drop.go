@@ -10,6 +10,7 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
 	"io"
 	"os"
 	"path/filepath"
@@ -530,7 +531,7 @@ func (s *Server) terminalFiles(c *conn, sid string, b *Block, m string, raw json
 		entries := []obj{}
 		status := "ok"
 		more := false
-		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+		f, err := clientcore.OpenDir(path)
 		if err != nil {
 			switch {
 			case os.IsNotExist(err):

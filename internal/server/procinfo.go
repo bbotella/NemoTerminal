@@ -4,11 +4,8 @@
 package server
 
 import (
-	"os"
 	"os/user"
 	"strconv"
-
-	"golang.org/x/sys/unix"
 )
 
 // ProcInfo describes a process (TERM-PROCESS-001).
@@ -33,16 +30,4 @@ func procInfo(pid int, argv0Hint string) *ProcInfo {
 		p.User = u.Username
 	}
 	return p
-}
-
-// foregroundPgrp returns the foreground process group of the PTY, or 0.
-func foregroundPgrp(ptmx *os.File) int {
-	if ptmx == nil {
-		return 0
-	}
-	pg, err := unix.IoctlGetInt(int(ptmx.Fd()), unix.TIOCGPGRP)
-	if err != nil {
-		return 0
-	}
-	return pg
 }

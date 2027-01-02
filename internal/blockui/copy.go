@@ -5,11 +5,11 @@ package blockui
 
 import (
 	"fmt"
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // CopyExclusive stages a local drop next to its target. It never follows
@@ -57,7 +57,7 @@ func CopyExclusive(src, dst string) error {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("cannot copy %s", path)
 		}
-		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		f, err := osutil.OpenNoFollow(path)
 		if err != nil {
 			return err
 		}

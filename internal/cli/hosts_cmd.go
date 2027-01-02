@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,7 +46,7 @@ func (g *globals) home() (homeInfo, error) {
 	}
 	h := homeInfo{ep: ep, thisMachine: ep == defaultEndpoint()}
 	if !h.thisMachine {
-		if ep.Network == "unix" {
+		if ep.Network == localipc.Network {
 			h.label = filepath.Base(ep.Address)
 		} else {
 			h.label = strings.TrimPrefix(ep.Address, "ssh://")
@@ -69,7 +70,7 @@ func parseAddress(s string) (clientcore.Endpoint, error) {
 
 // isLabel tells a host label from an address (HOSTS-CLI-006).
 func isLabel(s string) bool {
-	return s != "" && !strings.Contains(s, ":") && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".")
+	return s != "" && !strings.HasPrefix(s, localipc.PipePrefix) && !strings.Contains(s, ":") && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".")
 }
 
 func (g *globals) dialHome(ctx context.Context) (*clientcore.Conn, homeInfo, error) {

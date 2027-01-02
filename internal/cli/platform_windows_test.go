@@ -1,0 +1,119 @@
+// Copyright 2027 The nemo Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/clientcore"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
+)
+
+// covers: WIN-SHELL-001, WIN-PIPE-001, WIN-OPS-001
+func TestWindowsOptions(t *testing.T) {
+	t.Setenv("NEMO_RUNTIME_DIR", t.TempDir())
+	ep := defaultEndpoint()
+	round, err := clientcore.ParseEndpoint(ep.String())
+	if err != nil || round != ep || ep.Network != "npipe" {
+		t.Fatalf("endpoint round trip: %v", err)
+	}
+	for _, bad := range []string{"npipe:////evil/pipe/foo", "npipe:////./pipe/a%2fb", "npipe:////./pipe/", `\\evil\pipe\other`} {
+		if _, err := clientcore.ParseEndpoint(bad); err == nil {
+			t.Error("accepted a non-local name")
+		}
+	}
+	t.Setenv("NEMO_TEST_OPT", "one")
+	vals, e := extraVariables([]string{"NEMO_TEST_OPT", "TWO=a=b"})
+	if e != nil || strings.Join(vals, ",") != "NEMO_TEST_OPT=one,TWO=a=b" || passWindowsVar("CI_ACCESS_TOKEN") {
+		t.Fatal("bad variable filter")
+	}
+	g := &globals{}
+	items, e := g.splitCpArgs(t.Context(), []string{`C:\lab\file`, "D:/nemo", ":remote"})
+	if e != nil || items[0].remote || items[1].remote || !items[2].remote {
+		t.Fatal("drive paths were not kept local")
+	}
+}
+
+// covers: WIN-OPS-001, WIN-PIPE-001, WIN-PTY-001, WIN-SHELL-001
+func TestWindowsLifecycle(t *testing.T) {
+	exe := os.Getenv("NEMO_TEST_EXE")
+	if exe == "" {
+		t.Skip("requires a standalone CLI")
+	}
+	dir := filepath.Join(t.TempDir(), "Nemo café")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"NEMO_SERVER", "REX_SERVER", "NEMO_SESSION", "REX_SESSION", "NEMO_BLOCK", "REX_BLOCK"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("NEMO_RUNTIME_DIR", filepath.Join(dir, "run"))
+	t.Setenv("NEMO_STATE_DIR", filepath.Join(dir, "state"))
+	t.Setenv("NEMO_CONFIG", filepath.Join(dir, "init.lua"))
+	t.Setenv("NEMO_AUTOSTART", "0")
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("INVOCATION_ONLY", "not-for-children")
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.WaitDelay = 2 * time.Second
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v: %.600s", args, err, out)
+		}
+		return string(out)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, exe, "server", "stop", "--discard").Run()
+	})
+	var start struct{ Started bool }
+	if err := json.Unmarshal([]byte(run("server", "start", "--json", "--env", "SAMPLE=approved")), &start); err != nil || !start.Started {
+		t.Fatalf("first start %v: %v", start, err)
+	}
+	if err := json.Unmarshal([]byte(run("server", "start", "--json")), &start); err != nil || start.Started {
+		t.Fatalf("duplicate start %v: %v", start, err)
+	}
+	if !strings.Contains(run("server", "status", "--json", "--diagnostics"), localipc.Scheme) {
+		t.Fatal("missing pipe")
+	}
+	if !strings.Contains(run("-S", defaultEndpoint().String(), "whoami", "--json"), "npipe") {
+		t.Fatal("wrong identity")
+	}
+	run("new", "studio", "--cwd", dir, "--shell=none", "--", "cmd.exe", "/d", "/q", "/v:off")
+	capture := func(want string) {
+		t.Helper()
+		end := time.Now().Add(8 * time.Second)
+		var out string
+		for time.Now().Before(end) {
+			out = run("capture", "-s", "studio", "--trim")
+			if strings.Contains(out, want) {
+				return
+			}
+			time.Sleep(80 * time.Millisecond)
+		}
+		t.Fatalf("no %q in %.600s", want, out)
+	}
+	run("send", "-s", "studio", "--submit", "echo TEST-%SAMPLE%")
+	capture("TEST-approved")
+	run("block", "call", "-s", "studio", "resize", `{"columns":95,"rows":33,"cell_width_px":11,"cell_height_px":21}`)
+	run("new", "default-shell")
+	run("server", "stop")
+	run("server", "start")
+	out := run("ls", "--json")
+	if !strings.Contains(out, "studio") || !strings.Contains(out, "default-shell") {
+		t.Fatalf("restore: %.600s", out)
+	}
+	run("server", "stop", "--discard")
+}

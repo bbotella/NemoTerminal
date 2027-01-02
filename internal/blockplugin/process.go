@@ -9,13 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bbotella/NemoTerminal/pkg/localipc"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/bbotella/NemoTerminal/pkg/proto"
@@ -78,7 +78,7 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(scratch) > 91 {
+	if localipc.Network == "unix" && len(scratch) > 91 {
 		_ = os.Remove(scratch)
 		scratch, err = os.MkdirTemp("/tmp", "nemo-plugin-")
 		if err != nil {
@@ -99,7 +99,10 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 		return nil, err
 	}
 	sock := filepath.Join(scratch, "io.sock")
-	ln, err := net.Listen("unix", sock)
+	if localipc.Network == "npipe" {
+		sock = localipc.Address(scratch)
+	}
+	ln, err := localipc.Listen(sock)
 	if err != nil {
 		return nil, err
 	}
@@ -129,14 +132,11 @@ func Start(ctx context.Context, c Config) (*Process, error) {
 		}
 	}()
 	cmd := exec.Command(c.Command[0], c.Command[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.ExtraFiles = []*os.File{input, output}
 	cmd.Env = os.Environ()
 	for k, v := range c.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	cmd.Env = append(cmd.Env, "REX_PLUGIN_PIPES=3,4")
-	if err := cmd.Start(); err != nil {
+	if err := startChild(cmd, input, output); err != nil {
 		return nil, fmt.Errorf("could not start plugin %q: %w", c.Name, err)
 	}
 	p := &Process{
@@ -220,9 +220,7 @@ func (p *Process) abort() {
 		select {
 		case <-p.wait:
 		default:
-			if err := syscall.Kill(-p.PID, syscall.SIGKILL); err != nil {
-				_ = p.cmd.Process.Kill()
-			}
+			killChild(p.cmd.Process)
 		}
 		_ = p.reader.Close()
 		_ = p.writer.Close()

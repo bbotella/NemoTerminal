@@ -1,0 +1,42 @@
+name: Platforms
+on:
+  push:
+    branches: [feature/platforms]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: "0"
+      GOMAXPROCS: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build the command and server
+        run: |
+          go version
+          go build -mod=readonly -o "$env:RUNNER_TEMP\nemo.exe" ./cmd/nemo
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\nemo.exe" version
+      - name: Run native Windows checks
+        run: |
+          $env:NEMO_TEST_EXE = "$env:RUNNER_TEMP\nemo.exe"
+          go test -count=1 -timeout=4m -v -run '^TestWindows' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
+      - name: Cross-build ARM64
+        if: always()
+        run: |
+          $env:GOARCH = "arm64"
+          go build -mod=readonly -o "$env:RUNNER_TEMP\nemo-arm64.exe" ./cmd/nemo

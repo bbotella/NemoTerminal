@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/bbotella/NemoTerminal/internal/terminfo"
 	"github.com/spf13/cobra"
@@ -141,6 +142,9 @@ because that entry promises features nemo's panes lack. --force replaces it afte
 files as FILE.orig, which "nemo terminfo remove" puts back.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if runtime.GOOS == "windows" {
+				return fmt.Errorf("terminfo setup is not available on Windows")
+			}
 			res, err := terminfo.Setup(terminfo.FromOS(), o)
 			return reportTerminfo(g, res, err, asJSON)
 		},
