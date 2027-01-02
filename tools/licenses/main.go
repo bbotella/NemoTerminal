@@ -9,8 +9,8 @@
 //
 //	go run ./tools/licenses [-tags ghostty -ghostty-cache DIR] [-o FILE]
 //
-// Go modules are those `go list -deps` finds for the command and network helper on darwin and
-// linux, plus the packages vendored under third_party/. With the ghostty
+// Go modules are those `go list -deps` finds for the command and network helper on darwin,
+// linux and windows, plus the packages vendored under third_party/. With the ghostty
 // tag, libghostty-vt and the code built into it are read from the cache
 // tools/ghostty/build-libghostty-vt.sh fills. Without -o it only checks.
 package main

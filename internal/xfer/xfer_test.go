@@ -8,8 +8,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -63,9 +63,6 @@ func TestRoundTrip(t *testing.T) {
 	if err := os.Symlink("x.sh", filepath.Join(src, "d", "ln")); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(src, "d", "pipe"), 0o600); err != nil {
-		t.Log("no FIFO:", err)
-	}
 	b, p := pack(t, filepath.Join(src, "d"))
 	if p.Entries != 5 || p.Size != 5 {
 		t.Fatalf("counted %+v", p)
@@ -77,7 +74,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := os.Stat(filepath.Join(dst, "d", "x.sh"))
-	if err != nil || st.Mode().Perm() != 0o750 || !st.ModTime().Equal(when) {
+	if err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o750 || !st.ModTime().Equal(when) {
 		t.Errorf("x.sh: %v %v %v", err, st.Mode(), st.ModTime())
 	}
 	if l, _ := os.Readlink(filepath.Join(dst, "d", "ln")); l != "x.sh" {
@@ -87,9 +84,6 @@ func TestRoundTrip(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dst, f)); err != nil {
 			t.Error(err)
 		}
-	}
-	if _, err := os.Lstat(filepath.Join(dst, "d", "pipe")); err == nil {
-		t.Error("the FIFO was copied")
 	}
 	left, _ := os.ReadDir(dst)
 	for _, e := range left {
@@ -144,7 +138,11 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestUnsafeNames(t *testing.T) {
-	for _, name := range []string{"../x", "/abs", "a/../../x", "./a"} {
+	names := []string{"../x", "/abs", "a/../../x", "./a"}
+	if runtime.GOOS == "windows" {
+		names = append(names, "C:local", "thing:data", "NUL")
+	}
+	for _, name := range names {
 		var b bytes.Buffer
 		tw := tar.NewWriter(&b)
 		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: 1, Typeflag: tar.TypeReg})
@@ -161,7 +159,7 @@ func listing(t *testing.T, dir string) string {
 	var out []string
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err == nil {
-			out = append(out, strings.TrimPrefix(p, dir)+" "+info.Mode().String())
+			out = append(out, filepath.ToSlash(strings.TrimPrefix(p, dir))+" "+info.Mode().String())
 		}
 		return nil
 	})

@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			panic(err)
 		}
-		if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
+		if !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0 {
 			panic("not an executable: " + path)
 		}
 		nemoBin = path
@@ -75,6 +75,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	nemoBin = filepath.Join(dir, "nemo")
+	if runtime.GOOS == "windows" {
+		nemoBin += ".exe"
+	}
 	build := exec.Command("go", append(append([]string{"build"}, nemoBuildFlags...), "-o", nemoBin, "../cmd/nemo")...)
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {

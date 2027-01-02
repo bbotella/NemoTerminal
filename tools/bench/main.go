@@ -1,6 +1,8 @@
 // Copyright 2026 The nemo Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build !windows
+
 // Command bench compares the performance of two Rex-protocol servers (the
 // reference and nemo) under the same workloads. Each workload runs on a
 // fresh, isolated server (its own socket, HOME and state directory), so the

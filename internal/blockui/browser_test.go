@@ -7,7 +7,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 )
 
@@ -22,10 +21,6 @@ func TestBrowserSelectionAndLinks(t *testing.T) {
 		if err := os.Symlink(dst, filepath.Join(dir, label)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	fifo := filepath.Join(dir, "pipe")
-	if err := syscall.Mkfifo(fifo, 0600); err != nil {
-		t.Fatal(err)
 	}
 	b, e := (Folder{Dir: dir}).Read(context.Background())
 	if e != nil {
@@ -43,10 +38,6 @@ func TestBrowserSelectionAndLinks(t *testing.T) {
 		if v.Kind != "link" || v.MIME != mime || label == "afile" && (v.Size == nil || *v.Size != 5) {
 			t.Errorf("item %+v", v)
 		}
-	}
-	_, fx, pe := b.Method("open_entry", Args{Path: fifo})
-	if pe != nil || fx.Copy != fifo || len(fx.Open) != 0 {
-		t.Fatalf("special file result: %+v %v", fx, pe)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

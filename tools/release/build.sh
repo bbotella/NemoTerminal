@@ -2,18 +2,12 @@
 # Copyright 2026 The nemo Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Builds one release archive of nemo with the libghostty-vt engine
-# (spec/architecture/libghostty-vt.md, step 6):
-#
 #   tools/release/build.sh VERSION TARGET [OUTDIR]
 #
-# VERSION is the release version without a leading "v" (0.1.0). TARGET is
-# darwin-arm64, linux-amd64 or linux-arm64. Linux binaries are static (musl),
-# built with the pinned Zig as the C compiler, so they can be built on any
-# host the build script supports; darwin-arm64 is built on an Apple Silicon
-# Mac. The archive, OUTDIR/nemo-VERSION-TARGET.tar.gz (OUTDIR defaults to
-# dist), holds the binary, README.md, LICENSE, NOTICE and
-# THIRD_PARTY_LICENSES.
+# Include a separately launched network helper. macOS and Linux use
+# libghostty-vt (static musl on Linux). The Windows ZIP uses the pure Go
+# engine and needs no compiler runtime. Cross-build Windows or Linux on a
+# POSIX build host. macOS requires Apple Silicon and the macOS SDK.
 set -eu
 
 if [ $# -lt 2 ]; then
@@ -28,7 +22,9 @@ case "$TARGET" in
 darwin-arm64) GOOS=darwin GOARCH=arm64 ZIG_TARGET=native ;;
 linux-amd64) GOOS=linux GOARCH=amd64 ZIG_TARGET=x86_64-linux-musl ;;
 linux-arm64) GOOS=linux GOARCH=arm64 ZIG_TARGET=aarch64-linux-musl ;;
-*) echo "build: unknown target $TARGET (darwin-arm64, linux-amd64, linux-arm64)" >&2; exit 2 ;;
+windows-amd64) GOOS=windows GOARCH=amd64 ;;
+windows-arm64) GOOS=windows GOARCH=arm64 ;;
+*) echo "build: unknown target $TARGET (darwin-arm64, linux-amd64, linux-arm64, windows-amd64, windows-arm64)" >&2; exit 2 ;;
 esac
 if [ "$GOOS" = darwin ] && [ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]; then
 	echo "build: darwin-arm64 is built on an Apple Silicon Mac" >&2
@@ -37,14 +33,26 @@ fi
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
-pc=$(NEMO_GHOSTTY_TARGET=$ZIG_TARGET tools/ghostty/build-libghostty-vt.sh | sed -n 's/^PKG_CONFIG_PATH=//p')
-
 pkg=github.com/bbotella/NemoTerminal/internal/cli
 commit=$(git rev-parse HEAD)
 built=$(git show -s --format=%cI HEAD)
 ldflags="-s -w -X $pkg.Version=$VERSION -X $pkg.Commit=$commit -X $pkg.BuiltAt=$built"
 
-set -- env PKG_CONFIG_PATH="$pc" CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH
+case "$VERSION" in
+""|*[!0-9A-Za-z.+-]*) echo "build: invalid version" >&2; exit 2 ;;
+esac
+tags=
+ext=
+if [ "$GOOS" = windows ]; then
+	ext=.exe
+	set -- env CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH
+else
+	tags=ghostty
+	config=$(NEMO_GHOSTTY_TARGET=$ZIG_TARGET tools/ghostty/build-libghostty-vt.sh)
+	pc=$(printf '%s\n' "$config" | sed -n 's/^PKG_CONFIG_PATH=//p')
+	test -n "$pc"
+	set -- env PKG_CONFIG_PATH="$pc" CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH
+fi
 libc=
 if [ "$GOOS" = linux ]; then
 	# The Zig the build script fetched cross-compiles C for musl.
@@ -63,9 +71,20 @@ name=nemo-$VERSION-$TARGET
 stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
 mkdir -p "$stage/$name" "$OUT"
-"$@" go build -trimpath -tags ghostty -ldflags "$ldflags" -o "$stage/$name/nemo" ./cmd/nemo
-ln -s nemo "$stage/$name/nemo-open"
-go run ./tools/licenses -tags ghostty ${libc:+-libc "$libc"} -o "$stage/$name/THIRD_PARTY_LICENSES"
-cp README.md LICENSE NOTICE "$stage/$name/"
-tar -C "$stage" -czf "$OUT/$name.tar.gz" "$name"
-echo "$OUT/$name.tar.gz"
+dir="$stage/$name"
+"$@" go build -mod=readonly -trimpath -tags "$tags" -ldflags "$ldflags" -o "$dir/nemo$ext" ./cmd/nemo
+CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -mod=readonly -trimpath \
+	-tags ts_omit_logtail,ts_omit_netlog -ldflags "-s -w" -o "$dir/nemo-net$ext" ./cmd/nemo-net
+go run ./tools/licenses -tags "$tags" -libc "$libc" -o "$dir/THIRD_PARTY_LICENSES"
+cp README.md LICENSE NOTICE "$dir/"
+if [ "$GOOS" = windows ]; then
+	# Windows ZIP extractors do not reliably preserve symbolic links.
+	cp "$dir/nemo.exe" "$dir/nemo-open.exe"
+	(cd "$stage" && zip -q -r "$name.zip" "$name")
+	mv "$stage/$name.zip" "$OUT/$name.zip"
+	echo "$OUT/$name.zip"
+else
+	ln -s nemo "$dir/nemo-open"
+	tar -C "$stage" -czf "$OUT/$name.tar.gz" "$name"
+	echo "$OUT/$name.tar.gz"
+fi

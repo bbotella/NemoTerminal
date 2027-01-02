@@ -330,7 +330,7 @@ func receive(r io.Reader, x Plan, drop *dropPlan) error {
 			return err
 		}
 		rel := strings.TrimSuffix(h.Name, "/")
-		if rel == "" || rel == "." || strings.HasPrefix(rel, "/") || rel != filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))) || rel == ".." || strings.HasPrefix(rel, "../") {
+		if rel == "." || !filepath.IsLocal(filepath.FromSlash(rel)) || rel != filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))) || filepath.Separator == '\\' && strings.Contains(rel, ":") {
 			return fmt.Errorf("entry %q is not a clean relative path", h.Name)
 		}
 		top, _, _ := strings.Cut(rel, "/")

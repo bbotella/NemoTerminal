@@ -9,8 +9,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"syscall"
 	"time"
+
+	"github.com/bbotella/NemoTerminal/internal/osutil"
 )
 
 var rePID = regexp.MustCompile(`"pid":\s*(\d+)`)
@@ -38,9 +39,12 @@ func stopLeftover(bin, runtime string, env []string) {
 		return
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if syscall.Kill(pid, 0) != nil {
+		if !osutil.Alive(pid) {
 			return
 		}
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Kill()
+		_ = p.Release()
+	}
 }

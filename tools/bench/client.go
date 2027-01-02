@@ -1,6 +1,8 @@
 // Copyright 2026 The nemo Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build !windows
+
 package main
 
 // Workloads that go through each implementation's own CLI or an attached

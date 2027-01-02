@@ -37,6 +37,9 @@ jobs:
         run: |
           $env:TEST_NEMO_EXE = "$env:RUNNER_TEMP\nemo.exe"
           go test -count=1 -timeout=4m -v -run '^Test(Windows|RemoteAccessRules|PairingSelectors|NetworkStart)' ./pkg/localipc ./internal/blockplugin ./internal/devicepolicy ./internal/server ./internal/cli ./pkg/clientcore
+      - name: Exercise Windows transfers and file blocks
+        if: always()
+        run: go test -mod=readonly -count=1 -timeout=3m ./internal/xfer ./internal/blockui
       - name: Run isolated Windows networking and terminal tests
         if: always()
         run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=1 -timeout=5m -v ./cmd/nemo-net ./internal/mesh
@@ -47,6 +50,27 @@ jobs:
           go build -mod=readonly -o "$env:RUNNER_TEMP\nemo-arm64.exe" ./cmd/nemo
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go build -mod=readonly -tags ts_omit_logtail,ts_omit_netlog -o "$env:RUNNER_TEMP\nemo-net-arm64.exe" ./cmd/nemo-net
+
+  windows-ghostty:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Locate pkg-config for native Windows
+        run: |
+          if (!(Get-Command pkg-config.exe -ErrorAction SilentlyContinue) -and
+              !(Test-Path C:\msys64\mingw64\bin\pkg-config.exe) -and
+              !(Test-Path C:\msys64\ucrt64\bin\pkg-config.exe)) {
+            C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pkgconf"
+          }
+      - name: Test Windows x64 with libghostty-vt
+        run: ./tools/ghostty/test-windows.ps1 -Cache "$env:RUNNER_TEMP\vt"
 
   network:
     runs-on: ubuntu-latest

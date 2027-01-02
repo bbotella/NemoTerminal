@@ -99,7 +99,11 @@ func Main(args []string) int {
 		}
 		return 0
 	}
-	if name := filepath.Base(os.Args[0]); name == "nemo-open" || name == "rex-open" {
+	name := filepath.Base(os.Args[0])
+	if runtime.GOOS == "windows" {
+		name = strings.TrimSuffix(strings.ToLower(name), ".exe")
+	}
+	if name == "nemo-open" || name == "rex-open" {
 		args = append([]string{"open"}, args...)
 	}
 	g := &globals{stdout: os.Stdout, stderr: os.Stderr}
