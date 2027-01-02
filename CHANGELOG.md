@@ -2,10 +2,14 @@
 
 Each release's section is also its notes on GitHub.
 
-## Unreleased
+## 0.11.0-rc.1
+
+This release candidate targets [Rex Server 1.1.0-preview.5](https://www.superlogical.com/rex/changelog?platform=server).
+The [preview guide](https://github.com/bbotella/NemoTerminal/blob/v0.11.0-rc.1/docs/rex-preview.md)
+includes a sample session, a remote pane and a custom Lua block. The stable release is 0.10.1.
 
 - Target Rex Server 1.1.0-preview.5 (revision 77). Older clients can still negotiate
-  revision 31. See [the preview guide](docs/rex-preview.md) for examples and limitations.
+  revision 31. Scripts that compare command output verbatim may need updates.
 - Send input as one batch with `send --submit`, capture an area, and choose how long a
   closed item can be reopened. Improve focus when a program exits, shell startup, Program
   Resume, and handling of terminal colors, images and mouse gestures.
@@ -18,6 +22,12 @@ Each release's section is also its notes on GitHub.
 - Add server diagnostics, device policy reporting and enforcement, outbound network
   helpers, `app` and `open`, host completion, Nushell support and topic-based agent help.
   Check a staged server binary on a remote machine before replacing the installed one.
+
+These builds support macOS on Apple Silicon and Linux on arm64 and amd64.
+Audio devices require a PulseAudio-compatible server on Linux. Local pairing,
+Tailscale integration, native macOS audio and Windows support are outside this RC.
+See the [compatibility notes](https://github.com/bbotella/NemoTerminal/blob/v0.11.0-rc.1/spec/deviations.md)
+for details. The macOS build has an ad hoc signature and is not notarized.
 
 ## 0.10.1
 
