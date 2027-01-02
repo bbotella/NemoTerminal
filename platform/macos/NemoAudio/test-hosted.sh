@@ -25,6 +25,11 @@ trap finish EXIT
 platform/macos/NemoAudio/build.sh "$lab"
 xcrun clang -Wall -Wextra -Werror -O2 -framework CoreAudio -framework CoreFoundation \
 	platform/macos/NemoAudio/Verify.c -o "$lab/verify"
+xcrun clang -Wall -Wextra -Werror -Wno-unused-parameter -fobjc-arc -O2 \
+    -framework AVFoundation -framework Foundation -framework CoreAudio -framework CoreFoundation \
+    -Wl,-sectcreate,__TEXT,__info_plist,platform/macos/NemoAudio/Bridge.plist \
+    platform/macos/NemoAudio/Exercise.m -o "$lab/exercise"
+cp platform/macos/NemoAudio/exercise.py "$lab/"
 pin=$(go run ./tools/audiopack "$lab/NemoAudio.driver")
 go build -mod=readonly -trimpath -ldflags "-X github.com/bbotella/NemoTerminal/internal/coreaudio.BundleHash=$pin" \
 	-o "$lab/nemo" ./cmd/nemo
@@ -59,5 +64,10 @@ dd if=/dev/zero bs=640 count=70 2>/dev/null | "$adapter" stream mic
 dd if=/dev/zero bs=640 count=15 2>/dev/null | ./nemo microphone send -s audio -
 ./nemo microphone status -s audio | tee status
 grep 'Nemo Microphone' status
+if [[ "$speaker" = permission_required ]]; then
+    echo "SKIP virtual input tests because this runner has no pre-existing input permission"
+else
+    python3 -Bu exercise.py
+fi
 ./nemo server stop
 echo "PASS installed HAL, idempotent install, virtual microphone and server shutdown"
