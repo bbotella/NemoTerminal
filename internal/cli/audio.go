@@ -138,16 +138,39 @@ func newAudioCmd(g *globals, mic bool) *cobra.Command {
 			}, cleanup, nil
 		}, true)
 		sub.Flags().BoolVar(&wait, "wait", false, "wait for a program to listen")
-		// Core Audio setup belongs to the signed native device provider.
-		for _, name := range []string{"access", "install"} {
-			cmd := &cobra.Command{Use: name, Short: "Check availability of native microphone setup", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-				return fmt.Errorf("Nemo has no Core Audio device provider. Native microphone setup is unavailable")
-			}}
-			if name == "install" {
-				cmd.Flags().String("from", "", "driver bundle (requires a native provider)")
-			}
-			parent.AddCommand(cmd)
+		var from string
+		var keep bool
+		var check bool
+		access := &cobra.Command{
+			Use: "access", Short: "Request audio input permission on this Mac", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				granted, e := audioAccess(cmd.Context())
+				if e != nil {
+					return e
+				}
+				if !granted {
+					fmt.Fprintln(cmd.OutOrStdout(), "denied")
+					return silentExit(1)
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "granted")
+				return nil
+			},
 		}
+		install := &cobra.Command{
+			Use: "install", Short: "Install both virtual devices on this Mac (requires sudo and briefly interrupts audio)", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				result, e := audioInstall(cmd.Context(), from, !keep, check)
+				if e != nil {
+					return e
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), result)
+				return nil
+			},
+		}
+		install.Flags().StringVar(&from, "from", "", "path to the NemoAudio.driver bundle from this build")
+		install.Flags().BoolVar(&keep, "no-restart", false, "leave Core Audio running until the next manual reload")
+		install.Flags().BoolVar(&check, "check", false, "check the bundle without installing or restarting anything")
+		parent.AddCommand(access, install)
 	} else {
 		var duration time.Duration
 		rec := add("record FILE", "Write the session speaker's stereo output to a WAV file", cobra.ExactArgs(1), func(cmd *cobra.Command, args []string) (operation, func(), error) {

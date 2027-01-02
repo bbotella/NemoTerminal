@@ -1,0 +1,53 @@
+#!/bin/bash
+# Copyright 2027 The nemo Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Only for the disposable macos-latest job. Installs the virtual devices
+# in an empty location on this VM, then removes only that installation.
+set -euo pipefail
+[[ "$GITHUB_ACTIONS" = true && "$NEMO_RUNNER_TYPE" = github-hosted &&
+   "$RUNNER_OS" = macOS && "$GITHUB_REPOSITORY" = bbotella/NemoTerminal &&
+   "$GITHUB_EVENT_NAME" = push && "$GITHUB_REF" = refs/heads/feature/platforms ]]
+driver=/Library/Audio/Plug-Ins/HAL/NemoAudio.driver
+[[ ! -e "$driver" && ! -L "$driver" ]]
+lab=$(mktemp -d /tmp/na.XXXXXXXX)
+created=0
+finish() {
+	if [[ -x "$lab/nemo" ]]; then HOME="$lab" "$lab/nemo" --timeout 5s server stop >/dev/null 2>&1 || true; fi
+	if [[ "$created" = 1 && -d "$driver" ]] && cmp -s "$driver/Contents/MacOS/NemoAudio" "$lab/NemoAudio.driver/Contents/MacOS/NemoAudio"; then
+		sudo -n /bin/mv "$driver" "$lab/removed.driver"
+		sudo -n /usr/bin/killall -TERM coreaudiod
+		sudo -n /bin/rm -rf "$lab/removed.driver"
+	fi
+	rm -rf "$lab"
+}
+trap finish EXIT
+platform/macos/NemoAudio/build.sh "$lab"
+xcrun clang -Wall -Wextra -Werror -O2 -framework CoreAudio -framework CoreFoundation \
+	platform/macos/NemoAudio/Verify.c -o "$lab/verify"
+pin=$(go run ./tools/audiopack "$lab/NemoAudio.driver")
+go build -mod=readonly -trimpath -ldflags "-X github.com/bbotella/NemoTerminal/internal/coreaudio.BundleHash=$pin" \
+	-o "$lab/nemo" ./cmd/nemo
+cd "$lab"
+export HOME="$lab" NEMO_RUNTIME_DIR="$lab/run" NEMO_STATE_DIR="$lab/state" NEMO_CONFIG="$lab/config.lua"
+./nemo microphone install --check
+./verify default > before
+created=1
+sudo -n ./nemo microphone install --from "$lab/NemoAudio.driver"
+sudo -n ./nemo microphone install | grep 'already installed'
+for _ in {1..30}; do
+	if ./verify > devices 2> reason; then break; fi
+	sleep 1
+done
+cat devices reason
+./verify
+./verify default > after
+if [[ -s before ]]; then cmp before after; fi
+"$driver/Contents/Helpers/nemo-audio" probe mic
+./nemo new audio -- /bin/sleep 120
+# Send only synthetic samples to the hidden output of the virtual mic.
+dd if=/dev/zero bs=640 count=15 2>/dev/null | ./nemo microphone send -s audio -
+./nemo microphone status -s audio | tee status
+grep 'Nemo Microphone' status
+./nemo server stop
+echo "PASS installed HAL, idempotent install, virtual microphone and server shutdown"

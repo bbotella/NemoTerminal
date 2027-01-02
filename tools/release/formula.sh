@@ -79,6 +79,7 @@ class Nemo < Formula
   def install
     bin.install "nemo"
     bin.install "nemo-net" if File.exist?("nemo-net")
+    bin.install "NemoAudio.driver" if OS.mac? && File.directory?("NemoAudio.driver")
     bin.install_symlink "nemo" => "nemo-open"
     generate_completions_from_executable(bin/"nemo", "completion")
   end

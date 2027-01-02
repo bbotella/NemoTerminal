@@ -90,3 +90,22 @@ jobs:
         run: go test -mod=readonly -tags networktest,ts_omit_logtail,ts_omit_netlog -count=2 -timeout=6m -race -v ./cmd/nemo-net ./internal/mesh
       - name: Verify the file transfer lifecycle
         run: go test -mod=readonly -race -count=5 ./internal/xfer
+
+  mac-audio:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Test bundle and synthetic samples in a local host
+        run: go test -mod=readonly -race -v -count=1 -run 'HAL|Audio|PCM' ./internal/coreaudio ./internal/server ./internal/cli
+      - name: Verify the virtual devices on a disposable GitHub runner
+        if: github.repository == 'bbotella/NemoTerminal' && runner.environment == 'github-hosted'
+        env:
+          NEMO_RUNNER_TYPE: ${{ runner.environment }}
+        run: platform/macos/NemoAudio/test-hosted.sh

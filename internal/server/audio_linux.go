@@ -4,17 +4,68 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/bbotella/NemoTerminal/pkg/proto"
 
 	"golang.org/x/sys/unix"
 )
 
-func (a *audioBlock) loadDevice() (pipe *os.File, device string, cleanup func(), err error) {
+type systemAudio struct{}
+
+func (systemAudio) status(st proto.AudioStatus, mic, active bool, issue error) proto.AudioStatus {
+	problem := func(code, text string) proto.AudioStatus {
+		st.Problems = []proto.AudioProblem{{Code: code, Message: text}}
+		return st
+	}
+	if _, err := exec.LookPath("pactl"); err != nil || os.Getenv("XDG_RUNTIME_DIR") == "" {
+		return problem("sound_server_unavailable", "A running user sound server and pactl are required.")
+	}
+	if issue != nil {
+		return problem("sound_server_unavailable", issue.Error())
+	}
+	if st.Device == "" {
+		if _, err := pulseCommand("info"); err != nil {
+			return problem("sound_server_unavailable", "The sound server did not respond.")
+		}
+	} else if active {
+		what := "sinks"
+		if mic {
+			what = "sources"
+		}
+		out, _ := pulseCommand("list", "short", what)
+		for _, line := range strings.Split(out, "\n") {
+			cells := strings.Fields(line)
+			if len(cells) >= 3 && cells[1] == st.Device && cells[len(cells)-1] == "RUNNING" {
+				st.Listening = mic
+				st.Playing = !mic
+				break
+			}
+		}
+	}
+	st.Ready = true
+	return st
+}
+
+func pulseCommand(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pactl", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.WaitDelay = 500 * time.Millisecond
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (systemAudio) open(_ context.Context, _ context.CancelFunc, mic bool) (pipe *os.File, device string, cleanup func(), err error) {
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
 		return nil, "", nil, errors.New("no audio backend available")
 	}
@@ -44,7 +95,7 @@ func (a *audioBlock) loadDevice() (pipe *os.File, device string, cleanup func(),
 		return
 	}
 	kind, rate, channels := "sink", "48000", "2"
-	if a.mic {
+	if mic {
 		kind, rate, channels = "source", "16000", "1"
 	}
 	device = "nemo_" + kind + "_" + strings.TrimPrefix(filepath.Base(dir), "nemo-audio-")

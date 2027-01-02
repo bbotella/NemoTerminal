@@ -72,6 +72,12 @@ stage=$(mktemp -d)
 trap 'rm -r "$stage"' EXIT
 mkdir -p "$stage/$name" "$OUT"
 dir="$stage/$name"
+if [ "$GOOS" = darwin ]; then
+	platform/macos/NemoAudio/build.sh "$dir"
+	digest=$(go run ./tools/audiopack "$dir/NemoAudio.driver")
+	test -n "$digest"
+	ldflags="$ldflags -X github.com/bbotella/NemoTerminal/internal/coreaudio.BundleHash=$digest"
+fi
 "$@" go build -mod=readonly -trimpath -tags "$tags" -ldflags "$ldflags" -o "$dir/nemo$ext" ./cmd/nemo
 CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -mod=readonly -trimpath \
 	-tags ts_omit_logtail,ts_omit_netlog -ldflags "-s -w" -o "$dir/nemo-net$ext" ./cmd/nemo-net

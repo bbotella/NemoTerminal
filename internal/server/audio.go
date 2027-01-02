@@ -9,9 +9,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,19 +20,25 @@ import (
 // Neither listing the device nor restoring the tree connects to a sound
 // source. All samples use the private virtual device made for this block.
 type audioBlock struct {
+	backend  audioProvider
 	mic      bool
 	mu       sync.Mutex
 	closed   bool
 	owner    *conn
 	cancel   context.CancelFunc
 	device   string
-	issue    string
+	issue    error
 	failedAt time.Time
+}
+
+type audioProvider interface {
+	status(st proto.AudioStatus, mic, active bool, issue error) proto.AudioStatus
+	open(ctx context.Context, cancel context.CancelFunc, mic bool) (*os.File, string, func(), error)
 }
 
 func newAudioBlock(b *Block) {
 	b.Creator = AudioCreator
-	b.audio = &audioBlock{mic: b.Flavor == MicrophoneFlavor}
+	b.audio = &audioBlock{backend: systemAudio{}, mic: b.Flavor == MicrophoneFlavor}
 }
 
 func (a *audioBlock) protocol() string {
@@ -66,10 +69,10 @@ func (s *Server) audioStatus(b *Block) proto.AudioStatus {
 
 func (a *audioBlock) status(owner *conn) proto.AudioStatus {
 	a.mu.Lock()
-	if a.issue != "" && time.Since(a.failedAt) >= time.Second {
-		a.issue = ""
+	if a.issue != nil && time.Since(a.failedAt) >= time.Second {
+		a.issue = nil
 	}
-	device, active, issue := a.device, a.cancel != nil && owner == a.owner, a.issue
+	backend, device, active, issue := a.backend, a.device, a.cancel != nil && owner == a.owner, a.issue
 	a.mu.Unlock()
 	st := proto.AudioStatus{Flavor: "speaker", Backend: "pipe_sink", Device: device}
 	if a.mic {
@@ -78,54 +81,7 @@ func (a *audioBlock) status(owner *conn) proto.AudioStatus {
 	if owner != nil {
 		st.Source = &proto.AudioSource{ClientID: owner.id, Streaming: active}
 	}
-	problem := func(code, text string) proto.AudioStatus {
-		st.Problems = []proto.AudioProblem{{Code: code, Message: text}}
-		return st
-	}
-	if runtime.GOOS == "darwin" {
-		st.Backend = "coreaudio_driver"
-		return problem("driver_not_installed", "Nemo has no native Core Audio driver. Use a Linux server with PulseAudio or PipeWire for audio.")
-	}
-	if runtime.GOOS != "linux" {
-		return problem("sound_server_unavailable", "Audio streaming requires a Linux sound server.")
-	}
-	if _, err := exec.LookPath("pactl"); err != nil || os.Getenv("XDG_RUNTIME_DIR") == "" {
-		return problem("sound_server_unavailable", "A running user sound server and pactl are required.")
-	}
-	if issue != "" {
-		return problem("sound_server_unavailable", issue)
-	}
-	if device == "" {
-		if _, err := pulseCommand("info"); err != nil {
-			return problem("sound_server_unavailable", "The sound server did not respond.")
-		}
-	} else if active {
-		what := "sinks"
-		if a.mic {
-			what = "sources"
-		}
-		out, _ := pulseCommand("list", "short", what)
-		for _, line := range strings.Split(out, "\n") {
-			cells := strings.Fields(line)
-			if len(cells) >= 3 && cells[1] == device && cells[len(cells)-1] == "RUNNING" {
-				st.Listening = a.mic
-				st.Playing = !a.mic
-				break
-			}
-		}
-	}
-	st.Ready = true
-	return st
-}
-
-func pulseCommand(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "pactl", args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	cmd.WaitDelay = 500 * time.Millisecond
-	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err
+	return backend.status(st, a.mic, active, issue)
 }
 
 func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block, tk *ticket, sub string) {
@@ -154,7 +110,8 @@ func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block
 		reject(proto.RejectBusy)
 		return
 	}
-	a.cancel, a.owner, a.issue = cancel, tk.client, ""
+	a.cancel, a.owner, a.issue = cancel, tk.client, nil
+	backend := a.backend
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
@@ -162,14 +119,15 @@ func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block
 		a.mu.Unlock()
 		s.announceAudio(b)
 	}()
-	f, name, cleanup, err := a.loadDevice()
+	f, name, cleanup, err := backend.open(ctx, cancel, a.mic)
 	if err != nil {
 		a.mu.Lock()
-		a.issue, a.failedAt = err.Error(), time.Now()
+		a.issue, a.failedAt = err, time.Now()
 		a.mu.Unlock()
 		reject(proto.RejectBusy)
 		return
 	}
+	cleanup = sync.OnceFunc(cleanup)
 	defer cleanup()
 	a.mu.Lock()
 	a.device = name
@@ -193,6 +151,8 @@ func (s *Server) serveAudio(parent context.Context, ws *websocket.Conn, b *Block
 				return
 			}
 			if len(p) == 0 {
+				// Drain final microphone samples before acknowledging EOF.
+				cleanup()
 				_ = ws.Close(websocket.StatusNormalClosure, "")
 				return
 			}
